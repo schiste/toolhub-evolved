@@ -174,14 +174,16 @@ def _paged_entries(
 
 def load_ldap_rows() -> list[Mapping[str, Any]]:
     """Read all Toolforge project members through LDAP's paged-search control."""
-    if public_identity.Connection is None or public_identity.Server is None:
+    from backend import ldap_client  # noqa: PLC0415 - defer the optional directory driver
+
+    if ldap_client.Connection is None or ldap_client.Server is None:
         raise _ldap_unavailable_error()
-    server = public_identity.Server(
+    server = ldap_client.Server(
         public_identity.TOOLFORGE_LDAP_URI,
         use_ssl=True,
         connect_timeout=public_identity.TOOLFORGE_LDAP_TIMEOUT,
     )
-    connection = public_identity.Connection(
+    connection = ldap_client.Connection(
         server,
         receive_timeout=max(30, public_identity.TOOLFORGE_LDAP_TIMEOUT),
         auto_bind=True,

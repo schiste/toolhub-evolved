@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
 
-from backend import public_identity  # noqa: E402
+from backend import ldap_client, public_identity  # noqa: E402
 
 
 def wikimedia_provider(global_id="160", username="Magnus Manske"):
@@ -124,9 +124,9 @@ def test_toolforge_lookup_queries_global_id_and_reads_stable_identity_fields(mon
         def unbind(self):
             calls["unbind"] = True
 
-    monkeypatch.setattr(public_identity, "Server", FakeServer)
-    monkeypatch.setattr(public_identity, "Connection", FakeConnection)
-    monkeypatch.setattr(public_identity, "escape_filter_chars", lambda value: f"escaped:{value}")
+    monkeypatch.setattr(ldap_client, "Server", FakeServer)
+    monkeypatch.setattr(ldap_client, "Connection", FakeConnection)
+    monkeypatch.setattr(ldap_client, "escape_filter_chars", lambda value: f"escaped:{value}")
 
     identity = public_identity.ToolforgeIdentityProvider().lookup_global(
         "160",
@@ -355,7 +355,7 @@ def test_probe_schema_returns_false_when_probe_raises():
 
 
 def test_ldap_search_returns_empty_when_ldap3_is_unavailable(monkeypatch):
-    monkeypatch.setattr(public_identity, "Connection", None)
+    monkeypatch.setattr(ldap_client, "Connection", None)
 
     assert public_identity.ToolforgeIdentityProvider().lookup_global("160") is None
 
@@ -389,8 +389,8 @@ def test_toolforge_schema_probe_uses_the_real_bridge_attributes(monkeypatch):
         def unbind(self):
             pass
 
-    monkeypatch.setattr(public_identity, "Server", FakeServer)
-    monkeypatch.setattr(public_identity, "Connection", FakeConnection)
+    monkeypatch.setattr(ldap_client, "Server", FakeServer)
+    monkeypatch.setattr(ldap_client, "Connection", FakeConnection)
 
     assert public_identity.ToolforgeIdentityProvider().probe_schema() is True
     assert calls["search"][1] == "(&(objectClass=posixAccount)(wikimediaGlobalAccountId=*))"

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
 
 import backend  # noqa: E402
-from backend import account_linking, db, identity_graph, people_index  # noqa: E402
+from backend import account_linking, db, identity_graph, ldap_client, people_index  # noqa: E402
 from backend.models import (  # noqa: E402
     AccountLinkChallenge,
     PersonAccountBinding,
@@ -352,14 +352,14 @@ class _FakeLdapConnection:
 
 def _install_fake_ldap(monkeypatch, entries):
     connection = _FakeLdapConnection(entries)
-    monkeypatch.setattr(account_linking.public_identity, "Connection", lambda *_a, **_k: connection)
-    monkeypatch.setattr(account_linking.public_identity, "Server", lambda *_a, **_k: object())
-    monkeypatch.setattr(account_linking.public_identity, "escape_filter_chars", lambda value: value)
+    monkeypatch.setattr(ldap_client, "Connection", lambda *_a, **_k: connection)
+    monkeypatch.setattr(ldap_client, "Server", lambda *_a, **_k: object())
+    monkeypatch.setattr(ldap_client, "escape_filter_chars", lambda value: value)
     return connection
 
 
 def test_load_toolforge_ssh_keys_returns_empty_when_ldap_client_unavailable(monkeypatch):
-    monkeypatch.setattr(account_linking.public_identity, "Connection", None)
+    monkeypatch.setattr(ldap_client, "Connection", None)
     assert account_linking.load_toolforge_ssh_keys("9001") == []
 
 

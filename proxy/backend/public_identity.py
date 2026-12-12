@@ -13,19 +13,6 @@ import requests
 
 from backend import outbound, toolhub
 
-try:  # pragma: no cover - production uses ldap3; tests inject a lookup.
-    from ldap3 import Connection, Server
-    from ldap3.core.exceptions import LDAPException
-    from ldap3.utils.conv import escape_filter_chars
-except ImportError:  # pragma: no cover - local tests do not require ldap3.
-    Connection = None
-    Server = None
-    escape_filter_chars = None
-
-    class LDAPException(Exception):  # noqa: N818 - mirrors ldap3's public name
-        """Fallback exception used when ldap3 is unavailable."""
-
-
 CENTRALAUTH_API_URL = "https://meta.wikimedia.org/w/api.php"
 # Wikimedia's published backpressure mechanisms: decline the request when
 # replication is lagging, and obey an explicit wait when asked.
@@ -263,9 +250,11 @@ class ToolforgeIdentityProvider:
         expected_id = _clean(global_user_id, 64)
         if not expected_id:
             return None
+        from backend import ldap_client  # noqa: PLC0415 - defer the optional directory driver
+
         try:
             rows = self.lookup(expected_id)
-        except (LDAPException, OSError, TimeoutError, ValueError):
+        except (ldap_client.LDAPException, OSError, TimeoutError, ValueError):
             return None
         exact = []
         for row in rows:
@@ -291,17 +280,21 @@ class ToolforgeIdentityProvider:
 
     def probe_schema(self) -> bool:
         """Confirm that production LDAP exposes the identity bridge we consume."""
+        from backend import ldap_client  # noqa: PLC0415 - defer the optional directory driver
+
         try:
             return bool(self.schema_probe())
-        except (LDAPException, OSError, TimeoutError, ValueError):
+        except (ldap_client.LDAPException, OSError, TimeoutError, ValueError):
             return False
 
     @staticmethod
     def _ldap_search(ldap_filter: str, *, size_limit: int) -> list[Mapping[str, Any]]:
-        if Connection is None or Server is None or escape_filter_chars is None:
+        from backend import ldap_client  # noqa: PLC0415 - defer the optional directory driver
+
+        if ldap_client.Connection is None or ldap_client.Server is None or ldap_client.escape_filter_chars is None:
             return []
-        server = Server(TOOLFORGE_LDAP_URI, use_ssl=True, connect_timeout=TOOLFORGE_LDAP_TIMEOUT)
-        conn = Connection(server, receive_timeout=TOOLFORGE_LDAP_TIMEOUT, auto_bind=True)
+        server = ldap_client.Server(TOOLFORGE_LDAP_URI, use_ssl=True, connect_timeout=TOOLFORGE_LDAP_TIMEOUT)
+        conn = ldap_client.Connection(server, receive_timeout=TOOLFORGE_LDAP_TIMEOUT, auto_bind=True)
         try:
             conn.search(
                 TOOLFORGE_LDAP_BASE_DN,
@@ -321,7 +314,11 @@ class ToolforgeIdentityProvider:
             conn.unbind()
 
     def _lookup_ldap(self, global_user_id: str) -> list[Mapping[str, Any]]:
-        escaped_id = escape_filter_chars(global_user_id) if escape_filter_chars is not None else ""
+        from backend import ldap_client  # noqa: PLC0415 - defer the optional directory driver
+
+        escaped_id = (
+            ldap_client.escape_filter_chars(global_user_id) if ldap_client.escape_filter_chars is not None else ""
+        )
         return self._ldap_search(
             f"(&(objectClass=posixAccount)(wikimediaGlobalAccountId={escaped_id}))",
             size_limit=2,
