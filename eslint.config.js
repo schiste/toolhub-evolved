@@ -338,6 +338,7 @@ export default [
 		rules: {
 			...sharedRules,
 			...importRules,
+			"no-restricted-imports": ["error", { paths: ["lodash", "moment"] }],
 			"no-console": "off"
 		}
 	},
