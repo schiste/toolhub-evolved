@@ -232,19 +232,17 @@ def start_toolforge_challenge(session: Session, user: User, username: str) -> di
 
 def load_toolforge_ssh_keys(uid_number: str) -> list[str]:
     """Read public SSH keys for exactly one immutable developer account."""
-    if (
-        public_identity.Connection is None
-        or public_identity.Server is None
-        or public_identity.escape_filter_chars is None
-    ):
+    from backend import ldap_client  # noqa: PLC0415 - defer the optional directory driver
+
+    if ldap_client.Connection is None or ldap_client.Server is None or ldap_client.escape_filter_chars is None:
         return []
-    escaped = public_identity.escape_filter_chars(_clean(uid_number, 64))
-    server = public_identity.Server(
+    escaped = ldap_client.escape_filter_chars(_clean(uid_number, 64))
+    server = ldap_client.Server(
         public_identity.TOOLFORGE_LDAP_URI,
         use_ssl=True,
         connect_timeout=public_identity.TOOLFORGE_LDAP_TIMEOUT,
     )
-    connection = public_identity.Connection(
+    connection = ldap_client.Connection(
         server,
         receive_timeout=public_identity.TOOLFORGE_LDAP_TIMEOUT,
         auto_bind=True,
