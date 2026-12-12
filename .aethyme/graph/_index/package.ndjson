@@ -20,6 +20,7 @@
 {"module":"package","symbol":"devDependencies.jscpd","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:gpfak7r2bupp7prrwc7bnxjrju","file":"package.json"}
 {"module":"package","symbol":"devDependencies.knip","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:oamdvvrvy3odcdkhwybcfhayfy","file":"package.json"}
 {"module":"package","symbol":"devDependencies.lint-staged","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:gtdbfctm7u6szutug5yu4vi7p4","file":"package.json"}
+{"module":"package","symbol":"devDependencies.postcss-selector-parser","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:bzy3saywwv5wyglxvvfbintgvm","file":"package.json"}
 {"module":"package","symbol":"devDependencies.prettier","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:msqj24qzgrdkqiqd5l72qg6l64","file":"package.json"}
 {"module":"package","symbol":"devDependencies.stylelint","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:3ksbqs4tmuoydge7c5dpabvpaa","file":"package.json"}
 {"module":"package","symbol":"devDependencies.stylelint-config-standard","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:vl2qlokuaeh7b4fscn5jcccasa","file":"package.json"}
