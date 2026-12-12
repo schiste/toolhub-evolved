@@ -60,7 +60,6 @@
 	--border-transparent: var(--border-width-base) solid transparent;
 	--border-heavy: var(--border-width-heavy) solid var(--color-border);
 	--border-progressive-strong: var(--border-width-strong) solid var(--color-progressive);
-	--border-pattern: var(--border-width-base) solid var(--color-surface-pattern);
 	--border-dashed: var(--border-width-base) dashed var(--color-border);
 
 	/* Text — derived neutrals tuned for AA on white */

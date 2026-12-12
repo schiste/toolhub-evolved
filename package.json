@@ -82,6 +82,7 @@
 		"jscpd": "5.0.11",
 		"knip": "6.29.0",
 		"lint-staged": "17.0.8",
+		"postcss-selector-parser": "7.1.6",
 		"prettier": "3.8.4",
 		"stylelint": "17.14.0",
 		"stylelint-config-standard": "40.0.0",

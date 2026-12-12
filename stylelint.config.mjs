@@ -27,8 +27,9 @@ const tokenizedProperties = [
 
 export default {
 	extends: ["stylelint-config-standard"],
-	plugins: ["stylelint-declaration-strict-value"],
+	plugins: ["stylelint-declaration-strict-value", "./tools/unused-selectors.mjs"],
 	rules: {
+		"toolhub/no-unused-style": true,
 		"alpha-value-notation": "number",
 		"at-rule-empty-line-before": null,
 		"color-function-notation": "modern",
