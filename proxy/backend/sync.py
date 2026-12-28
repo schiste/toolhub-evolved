@@ -54,12 +54,6 @@ PERSON_REL_AUTHOR = "author"
 PERSON_REL_MAINTAINER = "maintainer"
 PERSON_REL_RECORD_OWNER = "record_owner"
 PERSON_REL_CATALOG_ACTOR = "catalog_actor"
-PERSON_REL_VALUES = {
-    PERSON_REL_AUTHOR,
-    PERSON_REL_MAINTAINER,
-    PERSON_REL_RECORD_OWNER,
-    PERSON_REL_CATALOG_ACTOR,
-}
 # Public product relationships are deliberately narrower than the internal
 # evidence graph. Record authority and catalog activity remain available to
 # authorization, contributor eligibility, reconciliation, and audit code.

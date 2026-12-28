@@ -36,7 +36,6 @@ PROVIDER_TOOLFORGE = "toolforge"
 STATUS_VERIFIED = "verified"
 STATUS_CANDIDATE = "candidate"
 STATUS_CONFLICT = "conflict"
-STATUS_REVOKED = "revoked"
 
 PROOF_TOOLHUB_ACCOUNT = "official_toolhub_account"
 PROOF_TOOLHUB_WIKIMEDIA = "toolhub_wikimedia_global_id"
