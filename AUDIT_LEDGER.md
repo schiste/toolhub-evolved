@@ -152,10 +152,12 @@ The existing CI entry point `tools/check_dead_python.py` now checks module const
 - The configured coverage scope in `pyproject.toml:38–39` covers `app`, `backend`, `crawl` and `repository_enrichment`. The measured run covered 22,775 statements and 6,506 branches, with zero missed statements or partial branches. The separate app and crawler coverage check also passed. These measurements do not cover every job script or the browser.
 - A per-module comparison of the Python syntax trees before and after the cleanup confirmed that all eight runtime files differ only by the nine named assignments. Three repeat runs of the full dead-code check under Python 3.11 returned zero findings in 0.687, 0.626 and 0.475 seconds.
 - [PR #758](https://github.com/schiste/toolhub-evolved/pull/758) at `c6a6ece61783581e6a81d3974b4efa17fce80fa7` passed all eight GitHub checks, including JS coverage, browser tests, Python quality, graph verification and the secret scan. Three source files and seven required generated files were committed in groups of three, three and four.
-- [PR #757](https://github.com/schiste/toolhub-evolved/pull/757) contains the original discovery ledger. The [constant cleanup branch](https://github.com/schiste/toolhub-evolved/tree/agent/audit-4-backend-unused-constant-gate) is published at `ca9ee7517a4be25bd697700a5a92681ac25019bb`. The graph must be refreshed against the integrated base before submitting the cleanup.
+- [PR #757](https://github.com/schiste/toolhub-evolved/pull/757) contains the original discovery ledger. The [constant cleanup branch](https://github.com/schiste/toolhub-evolved/tree/agent/audit-4-backend-unused-constant-gate) is published at `ca9ee7517a4be25bd697700a5a92681ac25019bb`. The cleanup was reapplied to the linear ledger base in three batches.
 
 ### Integration checkpoint
 
 GitHub confirmed that PR #758 merged by fast-forward at `c6a6ece61783581e6a81d3974b4efa17fce80fa7` after all eight checks passed. The maintainer authorized GitHub CI and equivalent local checks in place of broker submission for this virtual environment. Machine trust and branch protections are unchanged.
 
 Audit #4 remains open for the test-only Python paths, browser and CSS findings, further regression checks and integration. The dependency repair unblocks CI and does not complete audit #13.
+
+[PR #759](https://github.com/schiste/toolhub-evolved/pull/759) landed the discovery ledger at `33fcf82496cf6b7f610af68585ee392ed0a5048e`. Its tree matches #757. The replacement commit satisfies linear history. A combined checkout with the three constant batches passed all nine gate tests, Ruff lint and formatting. The gate returned zero findings in 0.80 seconds. GitHub CI runs the same command at `.github/workflows/ci.yml:134`.

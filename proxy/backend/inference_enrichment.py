@@ -187,19 +187,6 @@ AUDIENCE_VOCABULARY = ("editor", "developer", "reader", "researcher", "admin", "
 PUBLISHABLE_AUDIENCES = frozenset({"editor", "developer", "reader"})
 MAX_AUDIENCES = 3
 
-# Which set of questions the prompts currently ask. Bumped whenever a field is
-# added to `FIELDS_BY_LANE`, and never for a wording change: it decides whether
-# a stored answer is missing something, not whether it could be phrased better.
-#
-# `source_fingerprint` says the source has not moved. That is not the same as
-# the answer being complete, and conflating them is how `audiences` shipped to a
-# corpus it could not reach: 36,545 user-script rows and 9,946 gadget rows sat
-# `ready` with no audience, current on their fingerprints, and no window would
-# ever have offered them again. A row answered by an older prompt is re-asked
-# once, in the tier below untried pages so it can only use slots nothing newer
-# wanted.
-PROMPT_VERSION = 1
-
 
 class Candidate(NamedTuple):
     """One thing the sweep may ask about, with everything the request needs.
