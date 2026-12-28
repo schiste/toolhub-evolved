@@ -31,6 +31,12 @@ python3.11 -m venv .venv
 .venv/bin/python -m pip install -r tools/python-quality-requirements.txt
 ```
 
+After updating JavaScript dependencies, run `npm run audit:js` and
+`npm ls semver`. Stryker 9 requires an older 7.x range.
+Keep its override scoped to `semver@7` so Babel can still resolve a patched
+6.x release. Remove the override when Stryker accepts a patched
+version directly.
+
 The browser application needs the Flask proxy for local API requests:
 
 ```sh
