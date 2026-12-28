@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check unreferenced module definitions and direct runtime dependencies before pytest."""
 
+import ast
 import re
 from collections import Counter
 from pathlib import Path
 from string import ascii_letters, digits
-
-from vulture import Vulture
 
 # Split ASCII identifiers in C instead of matching millions of words in Python.
 IDENTIFIERS = bytes(i if chr(i) in ascii_letters + digits + "_" else 32 for i in range(256))
@@ -20,28 +19,141 @@ REGISTERED = re.compile(
 )
 
 
-def check():
-    sources = {path: path.read_bytes() for path in Path("proxy").rglob("*.py")}
-    # Count identifiers once, including string lookups and test callers. Only
-    # parse files with a candidate. Same-name symbols can mask a dead export.
-    names = Counter()
-    for root in ("tests", "tools"):
-        for path in Path(root).rglob("*.py"):
-            if path == Path("tools/check_dead_python.py"):
-                continue
-            names.update(path.read_bytes().translate(IDENTIFIERS).split())
-    imports = set()
-    for source in sources.values():
-        imports.update(IMPORT.findall(source))
-        names.update(source.translate(IDENTIFIERS).split())
+# Restrict the quick index to top-level names. Verify candidates against the
+# syntax tree before reporting them, so examples in docstrings never count.
+CONSTANT = re.compile(rb"^([A-Z_][A-Z_0-9]*)[ \t]*(?::[^=\n]+)?=(?!=)", re.M)
+COMPATIBILITY = {
+    ("backend.facet_names", b"PUBLIC_TO_STORAGE"),  # Legacy public alias.
+    ("backend.v1", b"AUTHOR_NAME_PROVIDER"),  # Legacy provider injection point.
+}
 
+
+IMPORT_LINES = re.compile(rb"^[ \t]*((?:from[ \t]+[\w.]+[ \t]+)?import[ \t]+(?:\([^)]*\)|[^\n]+))", re.M)
+DYNAMIC = re.compile(rb"""\bcompat\.value\(["'](\w+)["']""")
+# Only strip unambiguous single-line comments. A quote after a hash could
+# close a string literal, so leave that line for the conservative name index.
+COMMENTS = re.compile(rb'#[^"\'\n]*(?=\n|$)|"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'')
+
+
+def qualified(source, qualifier, name):
+    key = qualifier + b"." + name
+    return key in source and re.search(rb"\b" + re.escape(key) + rb"\b", source) is not None
+
+
+def imported_constants(source, module, names):
+    """Parse import statements only for ambiguous or aliased references."""
+    package, _, stem = module.rpartition(".")
+    for line in IMPORT_LINES.findall(source):
+        try:
+            statement = ast.parse(line).body[0]
+        except SyntaxError:
+            # Leave unusual continued imports for manual review.
+            yield from names
+            return
+        if isinstance(statement, ast.ImportFrom):
+            if statement.module == module or (statement.level and statement.module == stem):
+                for alias in statement.names:
+                    if alias.name == "*":
+                        yield from names
+                        return
+                    yield alias.name.encode()
+            if statement.module not in {package, None}:
+                continue
+        for alias in statement.names:
+            if alias.name == module or (isinstance(statement, ast.ImportFrom) and alias.name == stem):
+                qualifier = (alias.asname or alias.name).encode()
+                yield from (name for name in names if qualified(source, qualifier, name))
+
+
+def unused_constants(sources, counts=None):
+    """Resolve top-level candidates against their own module and consumers."""
+    if counts is None:
+        counts = index_names(sources)
+    registered = {
+        name
+        for path, source in sources.items()
+        if path.parts[0] == "proxy" and b"compat.value(" in source
+        for name in DYNAMIC.findall(COMMENTS.sub(b" ", source))
+    }
+    for path, source in sorted(sources.items()):
+        if path.parts[0] != "proxy":
+            continue
+        module = ".".join(path.with_suffix("").parts[1:])
+        local = counts[path]
+        names = {name for name in CONSTANT.findall(source) if local[name] <= 1 and (module, name) not in COMPATIBILITY}
+        if module == "backend.v1":
+            names -= registered
+        if not names:
+            continue
+        stem = path.stem.encode()
+        for consumer, identifiers in counts.items():
+            if consumer == path or stem not in identifiers:
+                continue
+            possible = names.intersection(identifiers.keys())
+            if not possible:
+                continue
+            code = COMMENTS.sub(b" ", sources[consumer])
+            names -= {
+                name
+                for name in possible
+                if qualified(code, stem, name) or b'"' + name + b'"' in code or b"'" + name + b"'" in code
+            }
+            if possible & names:
+                names.difference_update(imported_constants(code, module, possible & names))
+            if not names:
+                break
+        if names:
+            yield from confirm_constants(path, source, names)
+
+
+def confirm_constants(path, source, names):
+    tree = ast.parse(source)
+    pending = {name.decode() for name in names}
+    # Recheck possible reads in formatted string expressions before reporting.
+    if any(source.count(name) > 1 for name in names):
+        pending.difference_update(
+            node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)
+        )
+    for node in tree.body:
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                if isinstance(target, ast.Name) and target.id in pending:
+                    yield f"{path}:{target.lineno}: unused constant {target.id}"
+
+
+def index_names(sources):
+    return {
+        path: Counter(COMMENTS.sub(b" ", source).translate(IDENTIFIERS).split()) for path, source in sources.items()
+    }
+
+
+def check():
+    sources = {
+        path: path.read_bytes()
+        for root in ("proxy", "tools", "tests")
+        for path in Path(root).rglob("*.py")
+        if path != Path("tools/check_dead_python.py")
+    }
+    counts = index_names(sources)
+    yield from unused_constants(sources, counts)
+    names = Counter()
+    for local in counts.values():
+        names.update(local)
+    imports = set()
     for path, source in sources.items():
+        if path.parts[0] != "proxy":
+            continue
+        imports.update(IMPORT.findall(source))
         candidates = {name.decode() for name in DEFINITION.findall(source) if names[name] == 1}
         candidates.difference_update(name.decode() for name in REGISTERED.findall(source))
         if path == Path("proxy/backend/models.py"):
             candidates.discard("ToolHealthCheck")  # Registered through Base metadata.
         if not candidates:
             continue
+        # The broker runs tooling tests in a pytest-only environment. Load
+        # Vulture only for candidate definitions that need it.
+        from vulture import Vulture
+
         scanner = Vulture(ignore_decorators=["@*.route", "@*.get", "@*.post"])
         scanner.scan(source.decode(), filename=str(path))
         for item in scanner.get_unused_code():

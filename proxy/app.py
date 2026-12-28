@@ -33,8 +33,6 @@ def _static_root() -> Path:
     return _DIST_DIR if _DIST_DIR.is_dir() else _SOURCE_DIR
 
 
-UA = "toolhub-evolved/0.2 (https://toolhub-evolved.toolforge.org; christophe@aeptus.com)"
-
 # Types the edge does not already compress, plus text/* handled by prefix.
 _COMPRESSIBLE_TYPES = {
     "application/json",
