@@ -39,7 +39,6 @@ DISCOVERY_STORAGE_TO_PUBLIC = MappingProxyType(
 )
 
 DETECTED_PUBLIC = frozenset({"dependency", "api", "detected_technology", "technology"})
-DECLARED_PUBLIC = frozenset(DISCOVERY_CANONICAL_TO_STORAGE) - DETECTED_PUBLIC
 
 # Toolhub-compatible local catalog reads preserve Toolhub's plural parameter
 # names because browser URLs and API consumers already use them.
