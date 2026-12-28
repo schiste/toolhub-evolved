@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Regression cases for module-level Python constants in the proxy."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools import check_dead_python
+
+
+def findings(modules):
+    sources = {Path("proxy", path): source.encode() for path, source in modules.items()}
+    return sorted(check_dead_python.unused_constants(sources))
+
+
+def test_homonyms_and_comments_do_not_rescue_dead_constants():
+    assert findings(
+        {
+            "backend/unused.py": "# STATUS is obsolete\nSTATUS = 409\n",
+            "backend/used.py": "STATUS = 202\n",
+            "worker.py": "from backend import used\nprint(used.STATUS)\n",
+        }
+    ) == ["proxy/backend/unused.py:2: unused constant STATUS"]
+
+
+def test_imports_aliases_local_reads_and_exports_are_live():
+    assert not findings(
+        {
+            "backend/values.py": (
+                "DIRECT = 1\nALIASED = 2\nREAD = 3\nEXPORTED = 4\n"
+                "__all__ = ['EXPORTED']\n"
+                "def current():\n    return READ\n"
+            ),
+            "worker.py": (
+                "from backend.values import DIRECT as value\n"
+                "import backend.values as settings\n"
+                "print(value, settings.ALIASED)\n"
+            ),
+        }
+    )
+
+
+def test_nested_constants_are_out_of_scope():
+    assert findings(
+        {"worker.py": ("class Handler:\n    LEVEL = 2\ndef configure():\n    LOCAL = 3\nUNUSED: int = 5\n")}
+    ) == ["proxy/worker.py:5: unused constant UNUSED"]
+
+
+def test_dynamic_v1_providers_and_compatibility_aliases_are_kept():
+    assert not findings(
+        {
+            "backend/v1.py": ("PUBLIC_IDENTITY_RESOLVER = Resolver()\nAUTHOR_NAME_PROVIDER = Provider()\n"),
+            "backend/v1_tools.py": 'compat.value("PUBLIC_IDENTITY_RESOLVER")\n',
+            "backend/facet_names.py": "PUBLIC_TO_STORAGE = legacy\n",
+        }
+    )
+
+
+def test_namesake_in_consumer_is_not_a_reference():
+    assert findings(
+        {
+            "backend/source.py": "MISSING = 0\n",
+            "backend/other.py": "from backend import source\nMISSING = 1\nprint(source.load(), MISSING)\n",
+        }
+    ) == ["proxy/backend/source.py:1: unused constant MISSING"]
+
+
+def test_prefix_and_comment_are_not_references():
+    assert findings(
+        {
+            "backend/source.py": "LIMIT = 1\nLIMIT_TOTAL = 2\n",
+            "worker.py": "from backend import source\n# source.LIMIT\nLIMIT = source.LIMIT_TOTAL\nprint(LIMIT)\n",
+        }
+    ) == ["proxy/backend/source.py:1: unused constant LIMIT"]
+
+
+def test_dynamic_lookup_and_reads_after_hash_literals_are_preserved():
+    assert not findings(
+        {
+            "backend/source.py": "LIMIT = 1\nMODE = 2\n",
+            "worker.py": 'from backend import source\nprint("#", source.LIMIT, getattr(source, "MODE"))\n',
+        }
+    )
+
+
+def test_multiline_and_relative_imports_are_live():
+    assert not findings(
+        {
+            "backend/source.py": "LIMIT = 1\nEXTRA = 2\n",
+            "backend/worker.py": (
+                "from .source import (\n    LIMIT as size,\n)\n"
+                "from backend import source as settings\n"
+                "print(size, settings.EXTRA)\n"
+            ),
+        }
+    )
+
+
+def test_cli_checks_production_files_and_honors_test_callers(tmp_path):
+    import subprocess
+
+    proxy = tmp_path / "proxy"
+    tests = tmp_path / "tests"
+    proxy.mkdir()
+    tests.mkdir()
+    (proxy / "requirements.txt").write_text("", encoding="utf-8")
+    (proxy / "settings.py").write_text("LIMIT = 10\n", encoding="utf-8")
+    command = [sys.executable, check_dead_python.__file__]
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 1
+    assert result.stdout.splitlines() == ["proxy/settings.py:1: unused constant LIMIT"]
+
+    (tests / "test_settings.py").write_text("import settings\nassert settings.LIMIT == 10\n", encoding="utf-8")
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=True)
+    assert not result.stdout
