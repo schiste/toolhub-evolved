@@ -34,7 +34,6 @@ MAX_URL = 2000
 RECONCILIATION_FLUSH_SOURCE_COUNT = 10
 RECONCILIATION_FLUSH_TOOL_NAMES = 2000
 _CALLER = outbound.Caller(UA, "application/json", "only public http or https crawler URLs are indexed")
-SOURCE_STATUS_PENDING = "pending"
 SOURCE_STATUS_VALID = "valid"
 SOURCE_STATUS_INVALID = "invalid"
 SOURCE_STATUS_ERROR = "error"

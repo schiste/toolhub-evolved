@@ -292,9 +292,7 @@ def talk_url(domain: str, title: str) -> str:
     return page_url(domain, venue) if venue else ""
 
 
-#: The Terms of Use every Wikimedia wiki publishes under, and the one document
-#: that says anything at all about the licence of a script or gadget page.
-TERMS_OF_USE_URL = "https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use"
+#: https://foundation.wikimedia.org/wiki/Policy:Terms_of_Use
 #: The day the current Terms took effect and moved new contributions from
 #: CC BY-SA 3.0 to 4.0. Everything published before it was licensed under 3.0
 #: and was never relicensed, so this date -- not today's Terms -- decides which
