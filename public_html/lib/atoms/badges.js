@@ -18,12 +18,10 @@ function statusClasses(level) {
 
 /**
  * @param {{ level: string; label: string }} state
- * @param {string} [extraClass]
  */
-function statusMarkup(state, extraClass = "") {
+function statusMarkup(state) {
 	const classes = statusClasses(state.level);
-	const extra = extraClass ? ` ${extraClass}` : "";
-	return `<span class="status ${classes.status}${extra}"><span class="dot ${classes.dot}"></span>${esc(state.label)}</span>`;
+	return `<span class="status ${classes.status}"><span class="dot ${classes.dot}"></span>${esc(state.label)}</span>`;
 }
 
 /** @param {Tool} t */

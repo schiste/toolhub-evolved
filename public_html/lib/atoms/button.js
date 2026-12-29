@@ -71,12 +71,12 @@ function withRelToken(attrs, token) {
 		return input.replace(
 			rel,
 			/**
-			 * @param {string} match
+			 * @param {string} _match
 			 * @param {string} prefix
 			 * @param {string} quote
 			 * @param {string} value
 			 */
-			(match, prefix, quote, value) => {
+			(_match, prefix, quote, value) => {
 				// Stryker disable next-line Regex: `\s+` → `\s` only changes how runs of whitespace split, but .filter(Boolean) drops the resulting empty tokens either way, so the token list is identical — equivalent.
 				const tokens = value.split(/\s+/).filter(Boolean);
 				const seen = new Set(tokens.map((t) => t.toLowerCase()));

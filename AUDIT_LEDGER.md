@@ -163,3 +163,18 @@ Audit #4 remains open for the test-only Python paths, browser and CSS findings, 
 [PR #759](https://github.com/schiste/toolhub-evolved/pull/759) landed the discovery ledger at `33fcf82496cf6b7f610af68585ee392ed0a5048e`. Its tree matches #757. The replacement commit satisfies linear history. A combined checkout with the three constant batches passed all nine gate tests, Ruff lint and formatting. The gate returned zero findings in 0.80 seconds. GitHub CI runs the same command at `.github/workflows/ci.yml:134`.
 
 Review of `tools/check_dead_python.py:90–106` reproduced two false positives for aliased constants read in a multiline formatted string or with whitespace around a dot. The new test failed on both names before the fix. Unresolved candidates now receive a syntax tree check against potential consumers. Ten tests passed, the full gate took 0.60 seconds and a mixed control correctly identified only the unused name in 0.23 seconds.
+
+### Frontend follow-up · #4
+
+[PR #760](https://github.com/schiste/toolhub-evolved/pull/760) merged the Python gate and nine removals at `d56d373bd1b5c51eea7b49a2fc300ffd5860445f`. The combined local run passed 4,210 tests with 25 skips. The additional regression passed in a separate ten-test run and final GitHub CI.
+
+Additional discovery found `.acct__loading` and `.acct__spinner` at `public_html/styles/molecules.css:1500,1513` and `public_html/index.html:444,460,484`. Both appear only in CSS. No live account renderer produces these classes. Confidence is high and risk is low if the shared login and account selectors are retained.
+
+The export scan found five more private implementation details. `tools/audit-js.mjs:24,26` exports `AUDIT_LEVEL` and `BLOCKING`, `tools/i18n-extract.mjs:12,341` exports `MESSAGE_KEY_PATTERN` and `extractCatalogFromFiles`, and `tools/js-coverage-ratchet.mjs:10` exports `METRICS`. Repository searches found only local JS consumers. None is a published package entry. Remove just the export modifiers with high confidence and low risk.
+
+### Frontend gate and verification · #4
+
+- The export check found 11 internal declarations in 0.85 seconds. The selector scan found five unmatched selectors in 0.44 seconds. The snapshot check found four unused values in 0.91 seconds. Each had a passing control. The combined export and selector check took 1.46 seconds after cleanup. Knip and Stylelint remain authoritative for module and CSS syntax.
+- The stricter compiler flags flagged the unused callback argument. Its slot is retained to preserve capture ordering. No published exports, routes or response formats changed. An AST comparison verified that the four template literals were the only snapshot changes and all assertions stayed intact.
+- Type checks and 1,474 baseline tests passed. After cleanup, 1,477 tests passed across 93 files. Coverage cleared all configured floors with 91.36% statements, 81.31% branches, 94.79% functions and 93.67% lines. Lint, spell check, formatting, duplication, production, budget, language and feature documentation checks passed.
+- These checks are conservative. Unrelated names can mask an unused export, dynamic modifier families are retained and computed snapshot keys prevent deletion. Keep compatibility and test-only helpers pending caller review.
