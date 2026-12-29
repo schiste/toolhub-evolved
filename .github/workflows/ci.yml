@@ -140,9 +140,16 @@ jobs:
               run: pip-audit -r proxy/requirements.txt --strict
             - name: Quality-tool dependency audit
               run: pip-audit -r tools/python-quality-requirements.txt --strict
+            - name: Install runtime dependencies
+              run: pip install -r proxy/requirements.txt
+            - name: Check HTTP and provider boundary types
+              run: |
+                  mypy --follow-imports=skip proxy/backend/v1*.py proxy/repository_scan.py proxy/backend/outbound.py
+                  mypy --follow-imports=skip --disallow-any-explicit \
+                    proxy/backend/{request_body,mcp_server,config,job_config,gadget_source,wiki_api}.py \
+                    proxy/backend/{toolinfo_discovery,oauth,toolhub,github_issues,wiki_replica,toolinfo_authors}.py
             - name: Proxy tests + whole-tree coverage ratchet
               run: |
-                  pip install -r proxy/requirements.txt
                   PYTHONPATH=proxy pytest tests/proxy -q --cov --cov-report=term-missing --durations=25
             # tests/tools was written and then run by nothing: this job named
             # tests/proxy only, and .aethyme/gates.toml triggered on the same path.

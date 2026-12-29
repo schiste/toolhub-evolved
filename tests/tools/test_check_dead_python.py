@@ -190,3 +190,14 @@ def test_ingress_gate_ignores_examples_and_protocol_adapters():
         "proxy/backend/v1_sample.py:2: use the typed request body reader",
         "proxy/backend/runtime.py:1: replace suppressed type with narrowing",
     ]
+
+
+def test_decoded_responses_require_narrowing_before_a_typed_return():
+    sources = {
+        Path("proxy/client.py"): b"def read() -> dict:\n    return reply.json()",
+        Path("proxy/model.py"): b"async def read() -> object:\n    return reply.json()",
+        Path("proxy/token.py"): b"def read() -> Grant:\n    return parse_grant(reply.json())",
+    }
+    assert list(check_dead_python.unchecked_ingress(sources)) == [
+        "proxy/client.py:2: validate decoded JSON or return untrusted object"
+    ]

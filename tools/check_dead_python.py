@@ -230,8 +230,29 @@ def environment_reads(sources):
                 yield f"{path}:{node.lineno}: use backend.config"
 
 
+def unchecked_replies(sources):
+    """External JSON is unknown until decoded. Never promise a shape by annotation."""
+    for path, source in sources.items():
+        if path.parts[0] != "proxy" or not re.search(rb"\.\s*json\s*\(", source):
+            continue
+        tree = ast.parse(source)
+        parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Return) or not isinstance(node.value, ast.Call):
+                continue
+            method = node.value.func
+            if not isinstance(method, ast.Attribute) or method.attr != "json":
+                continue
+            scope = parents[node]
+            while not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                scope = parents[scope]
+            if not isinstance(scope.returns, ast.Name) or scope.returns.id != "object":
+                yield f"{path}:{node.lineno}: validate decoded JSON or return untrusted object"
+
+
 def unchecked_ingress(sources):
     """Report direct HTTP decoders in REST views and runtime typing suppressions."""
+    yield from unchecked_replies(sources)
     for path, source in sources.items():
         if path.parts[0] != "proxy":
             continue

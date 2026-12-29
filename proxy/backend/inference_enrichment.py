@@ -1096,7 +1096,7 @@ def _counts() -> dict[str, int]:
 
 def _ask(
     candidate: Candidate,
-    ask: Callable[[dict[str, Any]], Any],
+    ask: Callable[[dict[str, Any]], object],
     *,
     model: str,
 ) -> Outcome:
@@ -1140,7 +1140,7 @@ def _ask(
 def ask_one(
     session: Session,
     candidate: Candidate,
-    ask: Callable[[dict[str, Any]], Any],
+    ask: Callable[[dict[str, Any]], object],
     *,
     model: str,
     counts: dict[str, int],
@@ -1159,7 +1159,7 @@ def ask_one(
 
 def infer(
     session: Session,
-    ask: Callable[[dict[str, Any]], Any],
+    ask: Callable[[dict[str, Any]], object],
     *,
     model: str,
     limit: int = BATCH,
@@ -1178,7 +1178,7 @@ def infer(
     return counts
 
 
-def liftwing_caller() -> Callable[[dict[str, Any]], Any]:
+def liftwing_caller() -> Callable[[dict[str, Any]], object]:
     """Return an `ask` bound to the configured Lift Wing endpoint.
 
     Reuses `digests.clean_liftwing_endpoint`, which is the allowlist that keeps
@@ -1217,7 +1217,7 @@ def liftwing_caller() -> Callable[[dict[str, Any]], Any]:
     sessions: set[requests.Session] = set()
     sessions_lock = threading.Lock()
 
-    def ask(payload: dict[str, Any]) -> Any:  # noqa: ANN401 - the model's reply is untrusted JSON
+    def ask(payload: dict[str, Any]) -> object:
         http = getattr(local, "session", None)
         if http is None:
             http = local.session = requests.Session()
