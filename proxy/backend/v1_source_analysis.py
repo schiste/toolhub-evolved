@@ -44,8 +44,10 @@ v1_source_analysis_bp = Blueprint("v1_source_analysis", __name__)
 
 def _maintainer_context_from_summary(summary: dict) -> dict:
     """Translate normalized people relationships into source-analyzer context."""
-    counts = summary.get("healthCounts") if isinstance(summary.get("healthCounts"), dict) else {}
-    people = summary.get("people") if isinstance(summary.get("people"), list) else []
+    counts = summary.get("healthCounts")
+    counts = counts if isinstance(counts, dict) else {}
+    people = summary.get("people")
+    people = people if isinstance(people, list) else []
     if not people:
         return {}
     ages: list[int] = []

@@ -27,6 +27,7 @@ from backend.models import (
     User,
     utcnow,
 )
+from backend.request_body import json_object
 from backend.security import login_required, write_guard
 from backend.sync import (
     REVIEW_APPROVED,
@@ -182,8 +183,8 @@ def v1_catalog_curation_create(name: str) -> Response:
     clean_name = common.clean_name(name)
     if clean_name is None:
         return common.bad("tool name is required")
-    value = request.get_json(silent=True)
-    if not isinstance(value, dict):
+    value = json_object()
+    if value is None:
         return common.bad("curation body must be a JSON object")
     patch, errors = catalog_projection.validate_curation_patch(value.get("patch"))
     if errors:
@@ -286,8 +287,8 @@ def v1_catalog_owner_edit_create(name: str) -> Response:  # noqa: PLR0911 - fail
     clean_name = common.clean_name(name)
     if clean_name is None:
         return common.bad("tool name is required")
-    value = request.get_json(silent=True)
-    if not isinstance(value, dict):
+    value = json_object()
+    if value is None:
         return common.bad("owner edit body must be a JSON object")
     patch, errors = wiki_user_script_edits.validate_owner_patch(value.get("patch"))
     if errors:

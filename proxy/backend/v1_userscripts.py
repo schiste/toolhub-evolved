@@ -15,7 +15,7 @@ conclusion from a quiet result.
 from typing import Any
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from backend import db, security
@@ -177,6 +177,8 @@ def _asked_for(s: Session, script_id: int, wiki: str, title: str) -> tuple[Any, 
     for the same script, and a title reused after a deletion is the same title
     for a different one. The id is neither.
     """
+    where_entry: tuple[ColumnElement[bool], ...]
+    where_member: tuple[ColumnElement[bool], ...]
     if script_id:
         where_entry = (UserScriptDirectoryEntry.script_id == script_id,)
         where_member = (UserScriptDirectoryMember.script_id == script_id,)
