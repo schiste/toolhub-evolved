@@ -21,6 +21,13 @@ const STORAGE_GLOBALS = [
 	{ name: "localStorage", message: "Persistent storage belongs in core (store/session/theme/i18n/signals)." },
 	{ name: "sessionStorage", message: "Persistent storage belongs in core (store/session/theme/i18n/signals)." }
 ];
+const ENVIRONMENT_SYNTAX = [
+	{
+		selector:
+			"MemberExpression:matches([object.name='process'], [object.type='MetaProperty'][object.meta.name='import']):matches([property.name='env'], [property.value='env'])",
+		message: "Browser modules must use the public configuration API."
+	}
+];
 const DOM_INJECTION_SYNTAX = [
 	{
 		selector: "AssignmentExpression[left.property.name='innerHTML']",
@@ -259,6 +266,7 @@ export default [
 		rules: {
 			...sharedRules,
 			...importRules,
+			"no-restricted-syntax": ["error", ...ENVIRONMENT_SYNTAX],
 			"import/no-cycle": ["error", { maxDepth: 8 }],
 			"import/no-restricted-paths": ["error", { zones: LAYER_ZONES }],
 			"no-restricted-imports": [
@@ -300,7 +308,7 @@ export default [
 	// core + atoms must be DOM-free.
 	{
 		files: ["public_html/lib/core/**/*.js", "public_html/lib/atoms/**/*.js"],
-		rules: { "no-restricted-syntax": ["error", ...DOM_INJECTION_SYNTAX] }
+		rules: { "no-restricted-syntax": ["error", ...ENVIRONMENT_SYNTAX, ...DOM_INJECTION_SYNTAX] }
 	},
 	// api.js is the sole network module (storage still banned).
 	{

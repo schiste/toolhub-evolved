@@ -10,6 +10,8 @@ const CHECKS = [
 	{
 		path: "public_html",
 		patterns: [
+			[/\b(?:NEXT_PUBLIC_|VITE_|REACT_APP_)\w+/g, "browser build environment variable"],
+			[/\b(?:process|import\s*\.\s*meta)\s*(?:\??\.\s*env\b|\[\s*["']env["']\s*\])/g, "direct environment read"],
 			[/SAMPLE_TOOLINFO/g, "bundled sample Toolinfo payload"],
 			[/data-sample/g, "sample Toolinfo button"],
 			[/Sign in demo/g, "browser-local demo sign-in"],

@@ -11,7 +11,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 
 ## Wave 2 — Trust and architectural boundaries
 
-- [ ] #11 Configuration hygiene and secret isolation (Green)
+- [x] #11 Configuration hygiene and secret isolation (Green)
 - [ ] #5 Type safety and boundary validation (Green)
 - [ ] #12 Redundant defensive checks (Green)
 - [ ] #14 Architectural layer boundaries (Red)
@@ -307,3 +307,11 @@ PR #767 landed the browser budgets at `667c047c1a0227c65b9d83cfee399f006c5fd3ae`
 - #769 follow-up. CodeQL flagged `backend/oauth.py:53` because the error category retained the upstream string after membership validation. A provider string with custom formatting reproduced the problem. Return the matching local constant instead. The regression and all 42 selected login and OAuth tests passed.
 - The shared detail parameter still triggered CodeQL on the next run. Remove it, omit database exception names, and match the ten recognized protocol categories to literal labels. All 51 focused tests passed, including custom formatting for each known label.
 - CodeQL continued to flag the shared reason on the provider paths. Log recognized categories directly as static messages and numeric HTTP statuses separately. The updated tests require no formatting arguments on category records. All 51 focused tests passed again.
+
+#### Browser and production build
+
+- #769 merged at `5fb16e982357466de273c02d1b9d4d005edf4c8f`. All eight checks passed, including CodeQL.
+- Phase B. New cases failed on 21 build inputs and four browser tests before remediation. The production source gate checks browser environment markers. ESLint catches direct and bracket access even in modules that override DOM rules.
+- Phase C. Restrict explicit asset versions to 1–128 URL unreserved characters. Preserve the existing empty fallback. Reject symlinks, private file names, imports outside the public tree and known private markers in generated output before replacing the distribution. Copy and redact diagnostic metadata before review. Keep user-authored title and description unchanged.
+- Phase D. All 43 build tests and 17 focused browser tests passed. The full isolated browser run passed 1,483 tests. TypeScript, focused ESLint and the production build passed. The source check ran in 0.34 seconds. Review confirmed that preview and publication use the same snapshot, failed builds retain the previous distribution, and public routes and wire formats are unchanged.
+- Limits. Pattern checks supplement the redacted secret scan. They cannot detect arbitrary unlabeled credentials. Optional job settings are evaluated on job invocation so absent integrations do not prevent web startup. This Flask and browser project has no React server modules.

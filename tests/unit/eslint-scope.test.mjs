@@ -68,3 +68,20 @@ test("nothing git ignores is left for eslint to walk", async () => {
 	}
 	assert.deepEqual(linted, [], `git ignores these but eslint would lint them: ${linted.join(", ")}`);
 });
+
+test("browser modules cannot consume deployment settings", async () => {
+	for (const filePath of ["public_html/main.js", "public_html/lib/core/api.js", "public_html/lib/atoms/view.js"]) {
+		for (const source of [
+			"process.env.VALUE",
+			"import.meta.env.VALUE",
+			"process['env'].VALUE",
+			"import.meta['env'].VALUE"
+		]) {
+			const [result] = await eslint.lintText(source, { filePath });
+			assert.ok(
+				result.messages.some(({ ruleId }) => ruleId === "no-restricted-syntax"),
+				`${filePath} ${source}`
+			);
+		}
+	}
+});
