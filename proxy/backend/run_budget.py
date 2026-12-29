@@ -24,9 +24,10 @@ related.
 
 from __future__ import annotations
 
-import os
 import time
 from typing import TYPE_CHECKING
+
+from backend import config
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -77,7 +78,7 @@ def from_env(name: str, default: int) -> Budget:
     unbounded run: a typo in a job definition must not be the thing that lets a
     sweep run until the guard kills it.
     """
-    raw = os.environ.get(name, "").strip()
+    raw = config.budget_setting(name).strip()
     try:
         seconds = int(raw)
     except ValueError:

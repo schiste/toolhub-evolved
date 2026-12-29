@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import tempfile
 from datetime import timedelta
 from pathlib import Path
@@ -14,7 +13,7 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 import requests
 from sqlalchemy import select
 
-from backend import db, outbound, run_budget
+from backend import config, db, outbound, run_budget
 from backend.models import CatalogToolProjection, ToolAssetCache, utcnow
 
 ALLOWED_CONTENT_TYPES = {
@@ -70,7 +69,7 @@ CALLER = outbound.Caller(
 
 def cache_dir() -> Path:
     default = str(Path(tempfile.gettempdir()) / "toolhub-evolved-assets")
-    value = os.getenv("TOOLHUB_ASSET_CACHE_DIR", default)
+    value = config.toolhub_asset_cache_dir(default)
     return Path(value).expanduser().resolve()
 
 

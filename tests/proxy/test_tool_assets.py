@@ -98,6 +98,7 @@ def test_unsupported_content_type_is_recorded_without_a_file(monkeypatch):
 
 
 def test_job_keeps_per_tool_errors_as_data_quality_results(monkeypatch, capsys):
+    monkeypatch.setenv("TOOLHUB_DB_URL", "sqlite://")
     monkeypatch.setattr(
         tool_assets,
         "refresh_candidates",

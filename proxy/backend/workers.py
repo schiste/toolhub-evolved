@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import os
 import re
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +10,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 
-from backend import job_catalog, job_runs
+from backend import config, job_catalog, job_runs
 from backend.models import JobRun, utcnow
 
 # A schedule slips for ordinary reasons — contention, a slow upstream, a
@@ -69,7 +68,7 @@ def _guard_status(job: job_catalog.ScheduledJob, now: datetime) -> dict[str, Any
     """
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", job.name):
         return {}
-    state_dir = Path(os.environ.get("TOOLHUB_JOB_GUARD_DIR") or Path.home() / ".toolhub-job-guard")
+    state_dir = Path(config.toolhub_job_guard_dir() or Path.home() / ".toolhub-job-guard")
     state_file = state_dir / f"{job.name}.state"
     try:
         disabled = any(line.strip() == "disabled=1" for line in state_file.read_text(encoding="utf-8").splitlines())

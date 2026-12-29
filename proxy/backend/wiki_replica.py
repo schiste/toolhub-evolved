@@ -37,11 +37,12 @@ comments are still read by nothing here.
 from __future__ import annotations
 
 import configparser
-import os
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
+
+from backend import config
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -49,7 +50,7 @@ if TYPE_CHECKING:
 #: Where Toolforge writes a tool's replica credentials.
 DEFAULT_CONFIG_PATH = "~/replica.my.cnf"
 #: Overrides the above, for a deployment that keeps the file elsewhere.
-CONFIG_PATH_ENV = "TOOLHUB_REPLICA_CONFIG"
+CONFIG_PATH_ENV = config.CONFIG_PATH_ENV
 
 # The analytics replicas, not the web ones. These lag further behind but are the
 # ones sized for a GROUP BY over a whole table; the web replicas exist to keep
@@ -120,7 +121,7 @@ def target_for(dbname: str, section: str = "") -> Target:
 
 def config_path() -> Path:
     """Return the configured credentials path, expanded."""
-    return Path(os.environ.get(CONFIG_PATH_ENV, DEFAULT_CONFIG_PATH)).expanduser()
+    return Path(config.toolhub_replica_config(DEFAULT_CONFIG_PATH)).expanduser()
 
 
 def parse_credentials(text: str) -> Credentials | None:
