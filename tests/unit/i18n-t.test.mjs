@@ -6,7 +6,6 @@ import {
 	BOOT_MESSAGES,
 	LOCALE_KEY,
 	localizedField,
-	pickLocalized,
 	pseudoLocalize,
 	setLocale,
 	setKnownMessageKeys,
@@ -156,13 +155,13 @@ test("English always ships as an available locale", () => {
 	assert.ok(AVAILABLE_LOCALES.includes("en-x-pseudo"));
 });
 
-test("pickLocalized passes plain values through and resolves language maps", () => {
-	assert.equal(pickLocalized("plain"), "plain");
-	assert.equal(pickLocalized(null), null);
-	assert.deepEqual(pickLocalized(["a"]), ["a"]);
-	assert.equal(pickLocalized({ en: "English", fr: "Français" }), "English"); // active locale is en
-	assert.equal(pickLocalized({ fr: "Français" }), "Français"); // any-value fallback
-	assert.equal(pickLocalized({}), "");
+test("localizedField passes plain values through and resolves language maps", () => {
+	assert.equal(localizedField("plain").value, "plain");
+	assert.equal(localizedField(null).value, null);
+	assert.deepEqual(localizedField(["a"]).value, ["a"]);
+	assert.equal(localizedField({ en: "English", fr: "Français" }).value, "English"); // active locale is en
+	assert.equal(localizedField({ fr: "Français" }).value, "Français"); // any-value fallback
+	assert.equal(localizedField({}).value, "");
 });
 
 test("localizedField returns the chosen value and language metadata", () => {

@@ -28,7 +28,7 @@ test("i18n module loads with valid Intl config and a working en default", async 
 
 	// Formatters constructed with valid options produce the expected en output.
 	assert.equal(i18n.fmt(1500), "1,500");
-	assert.equal(i18n.compactFmt(1500), "1.5K");
+	assert.equal(i18n.fmt(1500.5), "1,500.5");
 	assert.equal(i18n.relativeTime(new Date().toISOString()), "today");
 	const tag = i18n.timeTag("2026-05-01T12:00:00Z", null, "x");
 	assert.ok(/^<time datetime="[^"]+" title="[^"]+">x<\/time>$/.test(tag), tag);

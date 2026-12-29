@@ -59,16 +59,13 @@ test("applyLocaleAttrs writes lang and dir onto the document element", () => {
 	assert.equal(document.documentElement.dir, "ltr");
 });
 
-test("fmt and compactFmt format en numbers and coerce junk to 0", () => {
+test("fmt formats en numbers and coerces junk to 0", () => {
 	assert.equal(i18n.fmt(1234), "1,234");
 	assert.equal(i18n.fmt(7), "7");
 	assert.equal(i18n.fmt(0), "0");
 	assert.equal(i18n.fmt(null), "0");
 	assert.equal(i18n.fmt("nope"), "0");
-	assert.equal(i18n.compactFmt(1500), "1.5K");
-	assert.equal(i18n.compactFmt(1234567), "1.2M");
-	assert.equal(i18n.compactFmt(7), "7");
-	assert.equal(i18n.compactFmt(null), "0");
+	assert.equal(i18n.fmt(1234567), "1,234,567");
 });
 
 test("{{PLURAL:}} selects the en category from the message's own forms", () => {

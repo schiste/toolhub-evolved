@@ -481,18 +481,7 @@ export function localizedField(value, fallbackLang) {
 	}
 	return { value, lang: fallback };
 }
-/**
- * Localized-field resolver for API data (audit §2.2 item 2): Toolhub fields
- * are usually plain strings, but when a per-language object arrives, prefer
- * the active locale, then its base language, then English, then anything.
- * @param {unknown} value
- * @returns {any}
- */
-export function pickLocalized(value) {
-	return localizedField(value).value;
-}
 const numberFmt = new Intl.NumberFormat(LOCALE);
-const compactNumberFmt = new Intl.NumberFormat(LOCALE, { notation: "compact", maximumFractionDigits: 1 });
 const relativeTimeFmt = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
 const dateTimeFmt = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
 const dateFmt = new Intl.DateTimeFormat(LOCALE, { dateStyle: "long" });
@@ -522,10 +511,6 @@ export function applyLocaleAttrs() {
 /** @param {unknown} n */
 export function fmt(n) {
 	return numberFmt.format(Number(n) || 0);
-}
-/** @param {unknown} n */
-export function compactFmt(n) {
-	return compactNumberFmt.format(Number(n) || 0);
 }
 /** @param {string | null | undefined} iso */
 export function relativeTime(iso) {
