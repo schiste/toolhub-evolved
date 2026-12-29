@@ -2,8 +2,10 @@
 {"module":"AUDIT_LEDGER","symbol":"Audit #4 disposition","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:unevhlbx7jx3szmlfz727fqaxy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3onadjmrvjztaz5ggdrjaslnbq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3f3ycm52xurynmxqpe6fdu4r4e","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Backend service settings","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aqsrb2jvjg62qkkjgygrtnasaq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fiy35mzqgvr3pdnpdisxohl6ji","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser forwarding exports · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5odxixgrc6coakwmzvxrdc46oi","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Discovery","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:nl4vqrahnxvz3ec32hcdl7mfe4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Exclusions and retained cases","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:de5h3ui45fzcfu5zu5bfvrsjzi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Existing gate results and gaps","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:qvhvrygae47nqlpknfd25gwdkq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Frontend and tooling manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:7kyl5wyuzb5hvfqqfqqeb64p3u","file":"AUDIT_LEDGER.md"}
@@ -19,6 +21,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 · #13 · Phase A","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wsdkycajd3njiosr353tts4s34","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 · #4 · Phase A","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:udbdnxg56autx35lrza5rqkru4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 — Subtract first","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6yiyjki25lax2z3anyk5weevli","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Wave 2 · #11 · Configuration and secret isolation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:khsngt3cokfsse5yvjq7u5ezq4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 2 — Trust and architectural boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fucxorgmkndhpuzycjnwon7zza","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 3 — Domain correctness and concurrency","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cva56h36vmylzbaswskjjdjjwe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 4 — Latency, CPU and memory","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:vg7rld2roxnmp4jc2mulrwgd3a","file":"AUDIT_LEDGER.md"}
