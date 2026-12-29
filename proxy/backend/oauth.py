@@ -27,30 +27,43 @@ _log = logging.getLogger(__name__)
 
 # Only known protocol errors can be logged. Upstream descriptions, arbitrary
 # error names and exception messages may contain credentials or user details.
-_OAUTH_ERRORS = frozenset(
-    {
-        "access_denied",
-        "invalid_client",
-        "invalid_grant",
-        "invalid_request",
-        "invalid_scope",
-        "redirect_uri_mismatch",
-        "server_error",
-        "temporarily_unavailable",
-        "unauthorized_client",
-        "unsupported_grant_type",
-    }
-)
-
-
 def _oauth_error_code(payload: object) -> str:
-    code = payload.get("error") if isinstance(payload, dict) else None
-    return next((label for label in _OAUTH_ERRORS if label == code), "") if isinstance(code, str) else ""
+    """Map recognized protocol errors to fixed local labels."""
+    match payload:
+        case {"error": "invalid_client"}:
+            return "invalid_client"
+        case {"error": "invalid_grant"}:
+            return "invalid_grant"
+        case {"error": "invalid_request"}:
+            return "invalid_request"
+        case {"error": "invalid_scope"}:
+            return "invalid_scope"
+        case {"error": "unsupported_grant_type"}:
+            return "unsupported_grant_type"
+        case _:
+            return _authorization_error_code(payload)
 
 
-def _login_failed(reason: str, detail: str = "") -> Response:
+def _authorization_error_code(payload: object) -> str:
+    """Recognize authorization and redirect failures separately from token errors."""
+    match payload:
+        case {"error": "access_denied"}:
+            return "access_denied"
+        case {"error": "redirect_uri_mismatch"}:
+            return "redirect_uri_mismatch"
+        case {"error": "server_error"}:
+            return "server_error"
+        case {"error": "temporarily_unavailable"}:
+            return "temporarily_unavailable"
+        case {"error": "unauthorized_client"}:
+            return "unauthorized_client"
+        case _:
+            return ""
+
+
+def _login_failed(reason: str) -> Response:
     """Keep operator diagnostics separate from the generic sign-in response."""
-    _log.warning("oauth sign-in failed: %s%s", reason, f" — {detail}" if detail else "")
+    _log.warning("oauth sign-in failed: %s", reason)
     return redirect("/?login=error")
 
 
@@ -62,7 +75,7 @@ def _token_rejected(response: requests.Response | None) -> Response:
     except (ValueError, RecursionError):
         # Non-JSON and deeply nested bodies still have a useful HTTP status.
         code = ""
-    return _login_failed(f"token endpoint returned HTTP {response.status_code}", code)
+    return _login_failed(f"token endpoint returned HTTP {response.status_code} {code}".rstrip())
 
 
 def configured() -> bool:
@@ -253,7 +266,8 @@ def oauth_callback() -> Response:
             toolhub_user_id, str(token_payload["access_token"])
         )
     except toolhub.ToolhubAPIError as exc:
-        return _login_failed(f"Toolhub rejected the exchange (HTTP {exc.status_code})", _oauth_error_code(exc.payload))
+        code = _oauth_error_code(exc.payload)
+        return _login_failed(f"Toolhub rejected the exchange (HTTP {exc.status_code}) {code}".rstrip())
     except requests.HTTPError as exc:
         return _token_rejected(exc.response)
     except (requests.RequestException, toolhub.ToolhubAuthError, KeyError, ValueError) as exc:
@@ -269,7 +283,7 @@ def oauth_callback() -> Response:
         reason = (
             "local database remained locked" if db.is_transient_lock_error(exc) else "local database rejected login"
         )
-        return _login_failed(reason, type(exc).__name__)
+        return _login_failed(reason)
     _set_session(uid, epoch)
     return redirect("/")
 

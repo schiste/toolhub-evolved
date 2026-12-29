@@ -8315,10 +8315,22 @@ def test_invalidating_the_graph_keeps_a_copy_to_serve_while_it_rebuilds(client, 
     graph_payload._REFRESHING.clear()
 
 
-def test_oauth_log_categories_are_local_strings():
+@pytest.mark.parametrize("label", [
+    "access_denied",
+    "invalid_client",
+    "invalid_grant",
+    "invalid_request",
+    "invalid_scope",
+    "redirect_uri_mismatch",
+    "server_error",
+    "temporarily_unavailable",
+    "unauthorized_client",
+    "unsupported_grant_type",
+])
+def test_oauth_log_categories_are_local_strings(label):
     class ProviderCode(str):
         def __format__(self, _spec):
             return "private-sentinel"
 
-    category = backend.oauth._oauth_error_code({"error": ProviderCode("invalid_client")})
-    assert f"{category}" == "invalid_client"
+    category = backend.oauth._oauth_error_code({"error": ProviderCode(label)})
+    assert f"{category}" == label
