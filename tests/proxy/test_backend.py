@@ -8327,10 +8327,11 @@ def test_invalidating_the_graph_keeps_a_copy_to_serve_while_it_rebuilds(client, 
     "unauthorized_client",
     "unsupported_grant_type",
 ])
-def test_oauth_log_categories_are_local_strings(label):
+def test_oauth_log_categories_are_local_strings(label, caplog):
     class ProviderCode(str):
         def __format__(self, _spec):
             return "private-sentinel"
 
-    category = backend.oauth._oauth_error_code({"error": ProviderCode(label)})
-    assert f"{category}" == label
+    backend.oauth._log_provider_failure({"error": ProviderCode(label)})
+    assert caplog.messages == [f"oauth sign-in failed: {label}"]
+    assert not caplog.records[0].args

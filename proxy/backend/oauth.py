@@ -27,38 +27,35 @@ _log = logging.getLogger(__name__)
 
 # Only known protocol errors can be logged. Upstream descriptions, arbitrary
 # error names and exception messages may contain credentials or user details.
-def _oauth_error_code(payload: object) -> str:
-    """Map recognized protocol errors to fixed local labels."""
+def _log_provider_failure(payload: object) -> None:
+    """Only log static messages, never provider text or exception details."""
     match payload:
         case {"error": "invalid_client"}:
-            return "invalid_client"
+            _log.warning("oauth sign-in failed: invalid_client")
         case {"error": "invalid_grant"}:
-            return "invalid_grant"
+            _log.warning("oauth sign-in failed: invalid_grant")
         case {"error": "invalid_request"}:
-            return "invalid_request"
+            _log.warning("oauth sign-in failed: invalid_request")
         case {"error": "invalid_scope"}:
-            return "invalid_scope"
+            _log.warning("oauth sign-in failed: invalid_scope")
         case {"error": "unsupported_grant_type"}:
-            return "unsupported_grant_type"
+            _log.warning("oauth sign-in failed: unsupported_grant_type")
         case _:
-            return _authorization_error_code(payload)
+            _log_authorization_failure(payload)
 
 
-def _authorization_error_code(payload: object) -> str:
-    """Recognize authorization and redirect failures separately from token errors."""
+def _log_authorization_failure(payload: object) -> None:
     match payload:
         case {"error": "access_denied"}:
-            return "access_denied"
+            _log.warning("oauth sign-in failed: access_denied")
         case {"error": "redirect_uri_mismatch"}:
-            return "redirect_uri_mismatch"
+            _log.warning("oauth sign-in failed: redirect_uri_mismatch")
         case {"error": "server_error"}:
-            return "server_error"
+            _log.warning("oauth sign-in failed: server_error")
         case {"error": "temporarily_unavailable"}:
-            return "temporarily_unavailable"
+            _log.warning("oauth sign-in failed: temporarily_unavailable")
         case {"error": "unauthorized_client"}:
-            return "unauthorized_client"
-        case _:
-            return ""
+            _log.warning("oauth sign-in failed: unauthorized_client")
 
 
 def _login_failed(reason: str) -> Response:
@@ -71,11 +68,13 @@ def _token_rejected(response: requests.Response | None) -> Response:
     if response is None:
         return _login_failed("token endpoint returned HTTP ?")
     try:
-        code = _oauth_error_code(response.json())
+        payload = response.json()
     except (ValueError, RecursionError):
         # Non-JSON and deeply nested bodies still have a useful HTTP status.
-        code = ""
-    return _login_failed(f"token endpoint returned HTTP {response.status_code} {code}".rstrip())
+        payload = None
+    _log_provider_failure(payload)
+    _log.warning("oauth sign-in failed: token endpoint returned HTTP %d", response.status_code)
+    return redirect("/?login=error")
 
 
 def configured() -> bool:
@@ -266,8 +265,9 @@ def oauth_callback() -> Response:
             toolhub_user_id, str(token_payload["access_token"])
         )
     except toolhub.ToolhubAPIError as exc:
-        code = _oauth_error_code(exc.payload)
-        return _login_failed(f"Toolhub rejected the exchange (HTTP {exc.status_code}) {code}".rstrip())
+        _log_provider_failure(exc.payload)
+        _log.warning("oauth sign-in failed: Toolhub rejected the exchange (HTTP %d)", exc.status_code)
+        return redirect("/?login=error")
     except requests.HTTPError as exc:
         return _token_rejected(exc.response)
     except (requests.RequestException, toolhub.ToolhubAuthError, KeyError, ValueError) as exc:
