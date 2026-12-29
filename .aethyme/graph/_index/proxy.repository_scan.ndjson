@@ -40,7 +40,6 @@
 {"module":"proxy.repository_scan","symbol":"RepositoryHostMetadata","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mu3nj2r7ersolgpjplwzqkictu","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"RepositoryScanError","kind":"class","node_id":"class:schiste/toolhub-evolved:dmfb4vbtyuobwcbxmzntg34ne4","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"RepositoryScanError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bqhcjqupbf7ywhqeuqihduuw5y","file":"proxy/repository_scan.py"}
-{"module":"proxy.repository_scan","symbol":"RepositoryScanError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dakyn47nj4d7bn54erg2fxld5y","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"RepositoryScanError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:j3uyzzlp6maxyyvg63weu6wova","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"RepositoryScanError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p64rw5uovspjzakkkosxod3gxe","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"RepositoryScanError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:t4qagj72uwlhw2minazg6jaevm","file":"proxy/repository_scan.py"}
@@ -298,7 +297,6 @@
 {"module":"proxy.repository_scan","symbol":"job_runs.record","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wyw3ei62cdkhw3znsfmcguj6ny","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"json","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hztvsgwtirmofs7jpf42nhsrem","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"json.dumps","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5pknaoq36fo3lbrpfof7ind5sm","file":"proxy/repository_scan.py"}
-{"module":"proxy.repository_scan","symbol":"json.loads","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3uuxuso7xkm6s7yauig5l2ecgy","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:36qycjtbavnifncr7ustuqmhdm","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3wzv4l6g46oyvr5y4wscg27rny","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7zizjlw2yfzgpqdsvam3kfmfmq","file":"proxy/repository_scan.py"}
@@ -479,7 +477,7 @@
 {"module":"proxy.repository_scan","symbol":"value.strip","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3nyrjztsykse2cuil2tu7ssici","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"value.strip","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qcmge6qhvy47znyg6c2fzn3sse","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"wiki_api","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:efmpfuktewn572xdtvzep4ngm4","file":"proxy/repository_scan.py"}
-{"module":"proxy.repository_scan","symbol":"wiki_api.api_error","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dcyod7oeu63epebou74pep5vza","file":"proxy/repository_scan.py"}
+{"module":"proxy.repository_scan","symbol":"wiki_api.decode_query","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:upajojtqn7mj2dnfkj6h7mfjb4","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"wiki_api.definition_text","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yew3znxf2y375g7hjv6llb5gg4","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"wiki_api.definition_url","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tb2gtbnt4zjiq7vhykykeopmya","file":"proxy/repository_scan.py"}
 {"module":"proxy.repository_scan","symbol":"wiki_api.head","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qbowm2ksiy637srcnzo54p5rkm","file":"proxy/repository_scan.py"}
