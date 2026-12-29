@@ -23,7 +23,7 @@ import socket
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urljoin, urlparse, urlunparse
 
 import requests
 
@@ -247,12 +247,18 @@ def require_allowed(url: str, policy: FetchPolicy, *, scheme_error: str) -> None
     if parsed.scheme not in policy.schemes or not host:
         msg = f"{url}: {scheme_error}"
         raise ValueError(msg)
+    if parsed.username is not None or "\\" in parsed.netloc or "%" in host or parsed.port == 0:
+        msg = "invalid public URL authority"
+        raise ValueError(msg)
     port = parsed.port or (443 if parsed.scheme == "https" else 80)
     try:
         infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
     except OSError as exc:
         msg = f"{url}: cannot resolve host ({exc})"
         raise ValueError(msg) from exc
+    if not infos:
+        msg = "cannot resolve host to any address"
+        raise ValueError(msg)
     if is_split_horizon_public_host(host):
         return
     for info in infos:
@@ -277,13 +283,30 @@ def fetch_bounded(session: requests.Session, url: str, *, policy: FetchPolicy, c
     return fetch_bounded_response(session, url, policy=policy, caller=caller).body
 
 
+def _public_destination(url: str, policy: FetchPolicy, caller: Caller) -> str:
+    """Pass only a checked HTTP destination to the transport on each hop."""
+    parts = urlparse(url)
+    scheme = {"https": "https", "http": "http"}.get(parts.scheme)
+    if not scheme or not parts.hostname:
+        msg = caller.scheme_error
+        raise ValueError(msg)
+    require_allowed(url, policy, scheme_error=caller.scheme_error)
+    # Rebuild the authority from the host and port that passed policy. Never
+    # pass through a raw authority or user information to the HTTP client.
+    host = parts.hostname
+    authority = f"[{host}]" if ":" in host else host
+    if parts.port is not None:
+        authority = f"{authority}:{parts.port}"
+    return urlunparse((scheme, authority, parts.path, parts.params, parts.query, parts.fragment))
+
+
 def fetch_bounded_response(
     session: requests.Session, url: str, *, policy: FetchPolicy, caller: Caller
 ) -> BoundedResponse:
     """Fetch one document and retain only bounded, non-sensitive metadata."""
     current_url = url
     for _hop in range(policy.max_redirects + 1):
-        require_allowed(current_url, policy, scheme_error=caller.scheme_error)
+        current_url = _public_destination(current_url, policy, caller)
         with session.get(
             current_url,
             headers={"User-Agent": caller.user_agent, "Accept": caller.accept},

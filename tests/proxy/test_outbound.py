@@ -171,3 +171,30 @@ def test_probe_reachable_propagates_a_non_redirect_http_error(monkeypatch):
 
     with pytest.raises(outbound.requests.HTTPError):
         outbound.probe_reachable(session, "https://tool.example/", caller=CALLER)
+
+
+def test_public_fetch_rejects_credentials_before_dns(monkeypatch):
+    monkeypatch.setattr(outbound.socket, "getaddrinfo", lambda *_a, **_kw: pytest.fail("unexpected DNS"))
+    with pytest.raises(ValueError, match="authority"):
+        guard("https://user@catalog.example/resource")
+
+
+def test_no_destination_addresses_is_a_refusal(monkeypatch):
+    monkeypatch.setattr(outbound.socket, "getaddrinfo", lambda *_a, **_kw: [])
+    with pytest.raises(ValueError, match="cannot resolve"):
+        guard("https://catalog.example/resource")
+
+
+def test_public_destination_limits_transport_and_preserves_query(monkeypatch):
+    monkeypatch.setattr(outbound.socket, "getaddrinfo", lambda *_a, **_kw: PUBLIC)
+    caller = outbound.Caller("unit-test", "application/json", "only public HTTPS")
+    url = "https://catalog.example:8443/path;param?tag=a&tag=b"
+    assert outbound._public_destination(url, outbound.STRICT_PUBLIC, caller) == url
+    with pytest.raises(ValueError, match="only public HTTPS"):
+        outbound._public_destination("file:///example", outbound.STRICT_PUBLIC, caller)
+
+
+def test_public_destination_preserves_ipv6_brackets(monkeypatch):
+    monkeypatch.setattr(outbound.socket, "getaddrinfo", lambda *_a, **_kw: PUBLIC)
+    url = "https://[2001:db8::1]/catalog"
+    assert outbound._public_destination(url, outbound.STRICT_PUBLIC, CALLER) == url

@@ -95,3 +95,9 @@ def test_a_linked_value_still_counts_as_a_listed_author():
     # parsing must never empty a record that previously had an attribution.
     assert _assertions("[[User:Ada]]")
     assert toolinfo_authors.author_names({"author": "[[User:Ada]]"}) == ["Ada"]
+
+
+def test_unclosed_author_link_does_not_absorb_a_following_valid_identity():
+    assertions = _assertions("[[User:Incomplete [[User:Ada|Display]]")
+    assert [row.wiki_username for row in assertions] == ["Ada"]
+    assert [row.display_name for row in _assertions(" Ada ; Grace , Katherine ")] == ["Ada", "Grace", "Katherine"]

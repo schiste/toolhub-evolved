@@ -5,13 +5,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Any
 
-LEGACY_AUTHOR_SEPARATOR = re.compile(r"\s*[,;]\s*")
+LEGACY_AUTHOR_SEPARATOR = re.compile(r"[,;]")
 MIN_MULTI_AUTHOR_PARTS = 2
 # ``[[User:Name]]`` and ``[[User:Name|shown]]``. The link target is the identity;
 # the pipe alias is display text and is deliberately discarded.
-WIKI_USER_LINK = re.compile(r"\[\[\s*user\s*:\s*([^\]|#]+?)\s*(?:\|[^\]]*)?\]\]", re.IGNORECASE)
+WIKI_USER_LINK = re.compile(r"\[\[\s*user\s*:([^\[\]|#]+)(?:\|[^\[\]]*)?\]\]", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -31,7 +30,7 @@ class AuthorAssertion:
         return self.display_name.casefold()
 
 
-def _clean(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - external JSON
+def _clean(value: object, limit: int = 255) -> str:
     return " ".join(str(value or "").split()).strip()[:limit]
 
 
@@ -96,7 +95,7 @@ def _legacy_string_assertions(value: str, position: int) -> list[AuthorAssertion
     ]
 
 
-def author_assertions(payload: dict[str, Any]) -> list[AuthorAssertion]:
+def author_assertions(payload: dict[str, object]) -> list[AuthorAssertion]:
     """Return every author as a separate, deterministically ordered assertion."""
     raw_authors = payload.get("author")
     authors = raw_authors if isinstance(raw_authors, list) else [raw_authors]
@@ -146,7 +145,7 @@ def author_assertions(payload: dict[str, Any]) -> list[AuthorAssertion]:
     return deduped
 
 
-def author_names(payload: dict[str, Any]) -> list[str]:
+def author_names(payload: dict[str, object]) -> list[str]:
     """Return all independent display/identity labels in first-seen order."""
     values: list[str] = []
     for assertion in author_assertions(payload):
