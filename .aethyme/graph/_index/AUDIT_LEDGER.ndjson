@@ -7,6 +7,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Browser dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fiy35mzqgvr3pdnpdisxohl6ji","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser forwarding exports · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5odxixgrc6coakwmzvxrdc46oi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Discovery","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:nl4vqrahnxvz3ec32hcdl7mfe4","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Discovery","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:t7xfoml3bcsxi3tdabhhggdb6e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Exclusions and retained cases","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:de5h3ui45fzcfu5zu5bfvrsjzi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Existing gate results and gaps","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:qvhvrygae47nqlpknfd25gwdkq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Frontend and tooling manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:7kyl5wyuzb5hvfqqfqqeb64p3u","file":"AUDIT_LEDGER.md"}
@@ -17,6 +18,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phase B and C progress · Python constants","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cqvjplnx27dmscnaeu6esflwuu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D · Python constants and CI prerequisite","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5toy2zrpau2ar5qahdkh36tqxi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Private Python helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q6ytkb4xk2jrzgdmavsjmcqtgm","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"REST and protocol boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:p3uv6ibtzcajawxnwyzgml6axm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Scope and method","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:4xop3pqbm6k5oljgilt3zgd5pq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Test-only browser helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:gfitisctejswinyqj7s3euoubq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Toolhub Evolved audit ledger","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:nyelsdvuhrpoe7n3oc5hasvnji","file":"AUDIT_LEDGER.md"}
@@ -24,6 +26,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 · #4 · Phase A","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:udbdnxg56autx35lrza5rqkru4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 — Subtract first","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6yiyjki25lax2z3anyk5weevli","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 2 · #11 · Configuration and secret isolation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:khsngt3cokfsse5yvjq7u5ezq4","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Wave 2 · #5 · Type safety and boundary validation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:epl4yrlar2udtnphqgpxtbylue","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 2 — Trust and architectural boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fucxorgmkndhpuzycjnwon7zza","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 3 — Domain correctness and concurrency","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cva56h36vmylzbaswskjjdjjwe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 4 — Latency, CPU and memory","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:vg7rld2roxnmp4jc2mulrwgd3a","file":"AUDIT_LEDGER.md"}
