@@ -1,8 +1,6 @@
-{"module":"proxy.backend.gadget_source","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hmfk7o2sryfupnigetuxnrmwde","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"COMMIT_CHUNK","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:q37xdgndcflcixqfghxuylyfxe","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"DEFAULT_LIMIT","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:cfodl4qpf665utput2thrmh55m","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"GadgetSourceError","kind":"class","node_id":"class:schiste/toolhub-evolved:52dwvjuugxm6tvxmxwghqe4p2y","file":"proxy/backend/gadget_source.py"}
-{"module":"proxy.backend.gadget_source","symbol":"GadgetSourceError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xpnhpfw5yvhvrgydes6bmfeqam","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"MAX_BODY_CHARS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:nio73fobmson5cb4svjhoigwue","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"TYPE_CHECKING","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kn6qdz43azrwkb7t3qge4yy2tu","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"WIKI_CALLER","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:zjxctp6hwiq22zsouvcwk7zy3y","file":"proxy/backend/gadget_source.py"}
@@ -32,8 +30,6 @@
 {"module":"proxy.backend.gadget_source","symbol":"fingerprint","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5bonbgbwcxvkmchcd74yh6ffxe","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"hashlib","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bbrqai4wog5ysnxopnulg3ltoe","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"hashlib.sha256","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:l6ruas2cdm35vnhsvbto354zg4","file":"proxy/backend/gadget_source.py"}
-{"module":"proxy.backend.gadget_source","symbol":"json","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5ylol7mkicc4akynzzr4kw3l2i","file":"proxy/backend/gadget_source.py"}
-{"module":"proxy.backend.gadget_source","symbol":"json.loads","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2grjogzuzlaapv4u2gwxetupou","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:34oym6jdgg2hgnjm5eapoca3jy","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"list","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:y7tigrh3rczgtgyrwevs25eemq","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"max","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:v47kg4lbhann54sa4xxgoqixbu","file":"proxy/backend/gadget_source.py"}
@@ -54,7 +50,7 @@
 {"module":"proxy.backend.gadget_source","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7qrsaiq4unq4ddnwmaptqdp6bu","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bfpwzlzkr6dvajqyd7e6fma2ai","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"wiki_api","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nr4xdzadenabwbj53iobh7iete","file":"proxy/backend/gadget_source.py"}
-{"module":"proxy.backend.gadget_source","symbol":"wiki_api.api_error","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:durs4knymi2hqbxcqyclv376zi","file":"proxy/backend/gadget_source.py"}
+{"module":"proxy.backend.gadget_source","symbol":"wiki_api.decode_query","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:upgxposvhjdf37dxihwrok64pu","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"wiki_api.pages_url","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fua2q6fth36o6npzmg6swm42qq","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"wiki_api.revisions","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:l5qjuxwli7xdadrqpdnj3l3ftq","file":"proxy/backend/gadget_source.py"}
 {"module":"proxy.backend.gadget_source","symbol":"wiki_sources","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:m6zxkaeluar4bopkue56karhie","file":"proxy/backend/gadget_source.py"}
