@@ -2,13 +2,12 @@
 """Small, server-only GitHub Issues publisher for authenticated user reports."""
 
 import json
-import os
 from http import HTTPStatus
 from typing import Any
 
 import requests
 
-from backend import outbound
+from backend import config, outbound
 
 DEFAULT_REPOSITORY = "schiste/toolhub-evolved"
 GITHUB_API = "https://api.github.com"
@@ -66,18 +65,16 @@ class IssueIncompleteError(IssuePublishError):
 
 def repository() -> str:
     """Return the configured owner/repository without exposing credentials."""
-    return str(os.environ.get("TOOLHUB_GITHUB_REPOSITORY") or DEFAULT_REPOSITORY).strip()
+    return str(config.toolhub_github_repository() or DEFAULT_REPOSITORY).strip()
 
 
 def configured() -> bool:
     """Return whether the server has enough configuration to publish issues."""
-    return bool(os.environ.get("TOOLHUB_GITHUB_TOKEN", "").strip() and repository())
+    return bool(config.toolhub_github_token().strip() and repository())
 
 
 def _labels() -> list[str]:
-    return [
-        label.strip()[:50] for label in os.environ.get("TOOLHUB_GITHUB_ISSUE_LABELS", "").split(",") if label.strip()
-    ]
+    return [label.strip()[:50] for label in config.toolhub_github_issue_labels().split(",") if label.strip()]
 
 
 def _json_context(context: dict[str, Any]) -> str:
@@ -109,7 +106,7 @@ def render_body(description: str, context: dict[str, Any], reporter: str) -> str
 
 def publish_issue(title: str, body: str) -> dict[str, Any]:
     """Create one issue through GitHub using the server-only configured token."""
-    token = os.environ.get("TOOLHUB_GITHUB_TOKEN", "").strip()
+    token = config.toolhub_github_token().strip()
     if not token or not repository():
         raise IssueNotConfiguredError
     url = f"{GITHUB_API}/repos/{repository()}/issues"

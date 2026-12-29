@@ -59,7 +59,6 @@ is the whole cost.
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -71,7 +70,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import requests
 from sqlalchemy import case, func, or_, select
 
-from backend import db, digests, gadget_toolinfo, outbound, run_budget, userscripts
+from backend import config, db, digests, gadget_toolinfo, outbound, run_budget, userscripts
 from backend.models import (
     LANE_GADGET,
     LANE_USER_SCRIPT,
@@ -1191,15 +1190,15 @@ def liftwing_caller() -> Callable[[dict[str, Any]], Any]:
     a per-item failure -- there is no point recording 200 identical errors
     against 200 pages when none of them was the problem.
     """
-    raw_endpoint = os.environ.get("LIFTWING_API_URL", "").strip()
-    model = os.environ.get("LIFTWING_MODEL", "").strip()
+    raw_endpoint = config.liftwing_api_url().strip()
+    model = config.liftwing_model().strip()
     if not raw_endpoint or not model:
         message = "LIFTWING_API_URL and LIFTWING_MODEL must both be set to enrich from source"
         raise RuntimeError(message)
     endpoint = digests.clean_liftwing_endpoint(raw_endpoint, model=model)
     user_agent = digests.clean_header_value(
         "LIFTWING_USER_AGENT",
-        os.environ.get("LIFTWING_USER_AGENT", DEFAULT_USER_AGENT),
+        config.liftwing_user_agent(DEFAULT_USER_AGENT),
     )
     headers = {
         "Accept": "application/json",
@@ -1207,7 +1206,7 @@ def liftwing_caller() -> Callable[[dict[str, Any]], Any]:
         "User-Agent": user_agent,
         "Api-User-Agent": user_agent,
     }
-    timeout = max(1, int(os.environ.get("LIFTWING_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS)))
+    timeout = config.liftwing_timeout_seconds(DEFAULT_TIMEOUT_SECONDS)
 
     # One `requests.Session` per worker thread, held in thread-local storage.
     # A bare `requests.post` reopens the connection -- TLS handshake included --
@@ -1250,13 +1249,13 @@ def liftwing_caller() -> Callable[[dict[str, Any]], Any]:
 
 def configured_model() -> str:
     """Return the configured model name, or "" when inference is switched off."""
-    return os.environ.get("LIFTWING_MODEL", "").strip()
+    return config.liftwing_model().strip()
 
 
 def concurrency() -> int:
     """How many Lift Wing calls this run may have in flight, from the environment."""
     try:
-        wanted = int(os.environ.get("LIFTWING_CONCURRENCY", "").strip() or DEFAULT_CONCURRENCY)
+        wanted = int(config.liftwing_concurrency().strip() or DEFAULT_CONCURRENCY)
     except ValueError:
         wanted = DEFAULT_CONCURRENCY
     return max(1, min(MAX_CONCURRENCY, wanted))

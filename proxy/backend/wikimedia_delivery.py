@@ -3,14 +3,13 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote
 
 import requests
 
-from backend import outbound
+from backend import config, outbound
 from backend.http_headers import clean_header_value, clean_secret_header_value
 from backend.sync import clean_error
 from backend.wikimedia_urls import canonical_username, clean_wiki_domain
@@ -86,13 +85,13 @@ class WikimediaClient:
         """Use explicit test credentials or the Toolforge environment."""
         self.access_token = clean_secret_header_value(
             "WIKIMEDIA_ACCESS_TOKEN",
-            access_token if access_token is not None else os.environ.get("WIKIMEDIA_ACCESS_TOKEN", ""),
+            access_token if access_token is not None else config.wikimedia_access_token(),
         )
         self.user_agent = clean_header_value(
             "WIKIMEDIA_USER_AGENT",
-            user_agent if user_agent is not None else os.environ.get("WIKIMEDIA_USER_AGENT", DEFAULT_USER_AGENT),
+            user_agent if user_agent is not None else config.wikimedia_user_agent(DEFAULT_USER_AGENT),
         )
-        self.expected_account = canonical_username(os.environ.get("WIKIMEDIA_ACCOUNT_NAME", ""))
+        self.expected_account = canonical_username(config.wikimedia_account_name())
         self._csrf: dict[str, str] = {}
 
     @staticmethod

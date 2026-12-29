@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import os
 from collections import Counter
 from datetime import datetime, timedelta
 
@@ -11,7 +10,7 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
-from backend import db
+from backend import config, db
 from backend.digests import edition_marker, public_base_url, wiki_plaintext
 from backend.models import DigestDelivery, DigestEdition, DigestSubscription, User, utcnow
 from backend.public_identity import WikimediaIdentity, WikimediaIdentityProvider
@@ -31,7 +30,7 @@ DEFAULT_MAX_PUBLICATION_LATENESS_DAYS = 14
 
 
 def _serializer() -> URLSafeTimedSerializer:
-    secret = os.environ.get("DIGEST_SIGNING_SECRET") or os.environ.get("TOOLHUB_SECRET_KEY")
+    secret = config.digest_signing_secret() or config.toolhub_secret_key()
     if not secret:
         message = "DIGEST_SIGNING_SECRET or TOOLHUB_SECRET_KEY is required"
         raise RuntimeError(message)
@@ -72,7 +71,7 @@ def unsubscribe_url(subscription: DigestSubscription) -> str:
 
 def max_publication_lateness_days() -> int:
     """Return how long after its period an edition may still be pushed."""
-    raw = os.environ.get("DIGEST_MAX_PUBLICATION_LATENESS_DAYS", "").strip()
+    raw = config.digest_max_publication_lateness_days().strip()
     if not raw:
         return DEFAULT_MAX_PUBLICATION_LATENESS_DAYS
     try:

@@ -6,7 +6,6 @@ from __future__ import annotations
 import hashlib
 import html
 import json
-import os
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -16,7 +15,7 @@ from urllib.parse import quote, urlparse
 import requests
 from sqlalchemy import delete, func, or_, select
 
-from backend import db, outbound, people_index, toolinfo_authors
+from backend import config, db, outbound, people_index, toolinfo_authors
 from backend.http_headers import clean_header_value
 from backend.models import (
     CanonicalToolCache,
@@ -271,7 +270,7 @@ def period_from_key(cadence: str, key: str) -> Period:
 
 def backfill_days() -> int:
     """Return how far back generation still treats a closed period as due."""
-    raw = os.environ.get("DIGEST_BACKFILL_DAYS", "").strip()
+    raw = config.digest_backfill_days().strip()
     if not raw:
         return DEFAULT_BACKFILL_DAYS
     try:
@@ -377,7 +376,7 @@ def _fact_list(value: Any) -> list[str]:  # noqa: ANN401 - cached official JSON 
 
 def public_base_url() -> str:
     """Return the configured public origin used by frozen digest links."""
-    value = os.environ.get("DIGEST_PUBLIC_BASE_URL", EVOLVED_PUBLIC_BASE_DEFAULT).strip().rstrip("/")
+    value = config.digest_public_base_url(EVOLVED_PUBLIC_BASE_DEFAULT).strip().rstrip("/")
     parsed = urlparse(value)
     if (
         parsed.scheme != "https"
@@ -778,8 +777,8 @@ def validate_editorial(
 
 def generate_editorial(facts: list[dict[str, Any]], cadence: str) -> tuple[dict[str, Any], str, bool, object | None]:
     """Generate validated editorial copy or return a deterministic fallback."""
-    raw_endpoint = os.environ.get("LIFTWING_API_URL", "").strip()
-    model = os.environ.get("LIFTWING_MODEL", "").strip() or "unconfigured-qwen"
+    raw_endpoint = config.liftwing_api_url().strip()
+    model = config.liftwing_model().strip() or "unconfigured-qwen"
     if not raw_endpoint:
         return _fallback_editorial(facts, cadence), model, True, None
     response_payload: object | None = None
@@ -790,7 +789,7 @@ def generate_editorial(facts: list[dict[str, Any]], cadence: str) -> tuple[dict[
         # generation failure, instead of escaping and stopping publication.
         user_agent = clean_header_value(
             "LIFTWING_USER_AGENT",
-            os.environ.get("LIFTWING_USER_AGENT", DEFAULT_LIFTWING_USER_AGENT),
+            config.liftwing_user_agent(DEFAULT_LIFTWING_USER_AGENT),
         )
         headers = {
             "Accept": "application/json",
@@ -803,7 +802,7 @@ def generate_editorial(facts: list[dict[str, Any]], cadence: str) -> tuple[dict[
             endpoint,
             json=_model_payload(facts, cadence, model, total_tool_count=len(facts)),
             headers=headers,
-            timeout=max(1, int(os.environ.get("LIFTWING_TIMEOUT_SECONDS", MODEL_TIMEOUT_SECONDS))),
+            timeout=config.liftwing_timeout_seconds(MODEL_TIMEOUT_SECONDS),
         )
         response.raise_for_status()
         response_payload = response.json()
@@ -1216,7 +1215,7 @@ def edition_marker(edition: DigestEdition) -> str:
 
 def meta_base_title() -> str:
     """Validate the operator-owned root used in links and page writes."""
-    root = os.environ.get("DIGEST_META_BASE_TITLE", "").strip().strip("/")
+    root = config.digest_meta_base_title().strip().strip("/")
     if not root:
         message = "DIGEST_META_BASE_TITLE is required"
         raise ValueError(message)
@@ -1251,7 +1250,7 @@ def _failure_status(exc: Exception) -> str:
 def publish_edition(edition_id: int, *, client: WikimediaClient | None = None) -> DigestEdition:
     """Publish one validated edition to an immutable Meta-Wiki subpage."""
     wiki = client or WikimediaClient()
-    domain = os.environ.get("DIGEST_META_DOMAIN", "meta.wikimedia.org")
+    domain = config.digest_meta_domain()
     with db.session_scope() as session:
         edition = session.get(DigestEdition, edition_id)
         if edition is None:
@@ -1305,7 +1304,7 @@ def refresh_meta_archive(*, client: WikimediaClient | None = None) -> str:
     """Replace the generated Meta archive subpage from published immutable editions."""
     root = meta_base_title()
     title = f"{root}/Archive"
-    domain = os.environ.get("DIGEST_META_DOMAIN", "meta.wikimedia.org")
+    domain = config.digest_meta_domain()
     with db.session_scope() as session:
         editions = list(
             session.execute(
