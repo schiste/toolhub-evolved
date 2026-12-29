@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "2c338ecb57f7218439dad4c6d60308f0e428de13136ca529a102ac8fdfafe89e",
-  "indexed_tree_sha256": "2c338ecb57f7218439dad4c6d60308f0e428de13136ca529a102ac8fdfafe89e",
+  "source_tree_sha256": "56b8d01940c0feb686c1838facc1cf1170601f2d347ee3572859e8ff38606d7c",
+  "indexed_tree_sha256": "56b8d01940c0feb686c1838facc1cf1170601f2d347ee3572859e8ff38606d7c",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -13,23 +13,23 @@
     "unsupported_languages"
   ],
   "files": {
-    "discovered": 705,
-    "eligible": 693,
-    "parsed": 574,
+    "discovered": 706,
+    "eligible": 694,
+    "parsed": 575,
     "partial": 0,
     "unsupported": 7,
     "non_code": 112,
     "excluded": 12
   },
   "bytes": {
-    "discovered": 11087370,
-    "eligible": 10912635,
-    "parsed": 8620697,
+    "discovered": 11168818,
+    "eligible": 10994083,
+    "parsed": 8625591,
     "partial": 0,
     "unsupported": 40672,
-    "non_code": 2251266,
+    "non_code": 2327820,
     "excluded": 174735,
-    "source_read": 10607703
+    "source_read": 10689151
   },
   "by_language": {
     "javascript": {
@@ -52,7 +52,7 @@
     },
     "markdown": {
       "files": 53,
-      "bytes": 1001633,
+      "bytes": 1078187,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -78,9 +78,9 @@
       "excluded": 0
     },
     "python": {
-      "files": 342,
-      "bytes": 5920467,
-      "parsed": 342,
+      "files": 343,
+      "bytes": 5925361,
+      "parsed": 343,
       "partial": 0,
       "unsupported": 0,
       "non_code": 0,
@@ -126,7 +126,7 @@
   "by_parser": {
     "none": {
       "files": 112,
-      "bytes": 2251266,
+      "bytes": 2327820,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -143,9 +143,9 @@
       "excluded": 0
     },
     "ruff_python_parser": {
-      "files": 342,
-      "bytes": 5920467,
-      "parsed": 342,
+      "files": 343,
+      "bytes": 5925361,
+      "parsed": 343,
       "partial": 0,
       "unsupported": 0,
       "non_code": 0,
@@ -166,53 +166,53 @@
     "parser_unavailable": 7
   },
   "node_counts_by_kind": {
-    "behavior_test_surface": 4301,
-    "class": 318,
+    "behavior_test_surface": 4305,
+    "class": 321,
     "config_value": 1708,
     "credential_operation": 476,
-    "doc_section": 759,
-    "file": 581,
-    "function": 8113,
-    "global_variable": 2867,
+    "doc_section": 762,
+    "file": 582,
+    "function": 8122,
+    "global_variable": 2869,
     "interface": 16,
     "method": 356,
     "non_code_file": 112,
     "proxy_surface": 158,
     "route_surface": 3,
     "type_alias": 1,
-    "unresolved_symbol": 42434
+    "unresolved_symbol": 42468
   },
   "node_counts_by_category": {
-    "callable": 8469,
-    "container": 693,
-    "non_code": 2467,
-    "partial_knowledge": 42434,
-    "sub_symbol": 2867,
-    "surface_flow_node": 4938,
-    "type_defining": 335
+    "callable": 8478,
+    "container": 694,
+    "non_code": 2470,
+    "partial_knowledge": 42468,
+    "sub_symbol": 2869,
+    "surface_flow_node": 4942,
+    "type_defining": 338
   },
   "edge_counts_by_kind": {
     "authorizes": 13,
-    "calls": 35837,
-    "contains": 13782,
+    "calls": 35854,
+    "contains": 13799,
     "defines": 356,
     "documents": 430,
     "exposes": 3,
     "forwards_to": 158,
-    "imports": 6597,
+    "imports": 6614,
     "issues_credential": 61,
     "stores_credential": 24,
-    "tested_by": 4301,
+    "tested_by": 4305,
     "tests": 2983,
     "uses_credential": 351,
-    "validates_credential": 4328
+    "validates_credential": 4332
   },
   "edge_counts_by_category": {
-    "behavioral": 35837,
+    "behavioral": 35854,
     "documentation": 430,
-    "structural": 20735,
-    "surface_flow_edge": 9239,
+    "structural": 20769,
+    "surface_flow_edge": 9247,
     "test": 2983
   },
-  "unit_count": 16674
+  "unit_count": 16693
 }
