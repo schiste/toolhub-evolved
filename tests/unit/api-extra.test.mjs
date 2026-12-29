@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { installStorage } from "./_storage-setup.mjs";
+import * as normalizer from "../../public_html/lib/core/tool-normalizer.js";
 import * as api from "../../public_html/lib/core/api.js";
-import { API_STORAGE_MAX_ENTRIES } from "../../public_html/lib/core/api-cache-policy.js";
+import { API_STORAGE_MAX_ENTRIES, apiCachePolicy } from "../../public_html/lib/core/api-cache-policy.js";
 import { FRONTEND_TIMINGS, resetFrontendTimingsForTests } from "../../public_html/lib/core/diagnostics.js";
 import * as session from "../../public_html/lib/core/session.js";
 import { demoStore, DEMO_KEYS, recentOwnerCacheGet, recentOwnerCacheSet } from "../../public_html/lib/core/store.js";
@@ -32,11 +33,11 @@ const tick = () =>
 
 // ----------------------------------------------------------------- scalars
 test("firstUrl treats empty string as no url", () => {
-	assert.equal(api.firstUrl(""), null);
-	assert.equal(api.firstUrl(0), null);
-	assert.equal(api.firstUrl("https://x.example"), "https://x.example");
-	assert.equal(api.firstUrl([{ url: "https://a.example" }]), "https://a.example");
-	assert.equal(api.firstUrl(["https://b.example"]), "https://b.example");
+	assert.equal(normalizer.firstUrl(""), null);
+	assert.equal(normalizer.firstUrl(0), null);
+	assert.equal(normalizer.firstUrl("https://x.example"), "https://x.example");
+	assert.equal(normalizer.firstUrl([{ url: "https://a.example" }]), "https://a.example");
+	assert.equal(normalizer.firstUrl(["https://b.example"]), "https://b.example");
 });
 
 test("isNewTool reflects the demo new-tool overlay", () => {
@@ -422,11 +423,11 @@ test("apiCachePolicy classifies endpoint volatility", () => {
 	// feed, so a short window adds revalidations without adding freshness. These
 	// mirror backend/api_cache.py — tests/proxy/test_app.py fails if they drift.
 	const day = 86400000;
-	assert.deepEqual(api.apiCachePolicy("/api/recent/"), { freshMs: 5 * 60000, staleIfErrorMs: day });
-	assert.deepEqual(api.apiCachePolicy("/api/search/tools/?q=wiki"), { freshMs: 30 * 60000, staleIfErrorMs: day });
-	assert.deepEqual(api.apiCachePolicy("/api/tools/citoid/"), { freshMs: 6 * 3600000, staleIfErrorMs: day });
-	assert.deepEqual(api.apiCachePolicy("/api/lists/123/"), { freshMs: 6 * 3600000, staleIfErrorMs: day });
-	assert.deepEqual(api.apiCachePolicy("/api/schema/"), { freshMs: day, staleIfErrorMs: day });
+	assert.deepEqual(apiCachePolicy("/api/recent/"), { freshMs: 5 * 60000, staleIfErrorMs: day });
+	assert.deepEqual(apiCachePolicy("/api/search/tools/?q=wiki"), { freshMs: 30 * 60000, staleIfErrorMs: day });
+	assert.deepEqual(apiCachePolicy("/api/tools/citoid/"), { freshMs: 6 * 3600000, staleIfErrorMs: day });
+	assert.deepEqual(apiCachePolicy("/api/lists/123/"), { freshMs: 6 * 3600000, staleIfErrorMs: day });
+	assert.deepEqual(apiCachePolicy("/api/schema/"), { freshMs: day, staleIfErrorMs: day });
 });
 
 test("apiGet caches, serves fresh hits without refetching, and revalidates stale entries", async () => {
@@ -452,7 +453,7 @@ test("apiGet caches, serves fresh hits without refetching, and revalidates stale
 
 		// advance exactly the TTL => stale; returns stale value immediately and
 		// kicks off a background revalidate that replaces the cache.
-		now += api.apiCachePolicy("/api/swr-1/").freshMs;
+		now += apiCachePolicy("/api/swr-1/").freshMs;
 		const d3 = await api.apiGet(url);
 		assert.equal(d3.v, "a");
 		await tick();
@@ -484,7 +485,7 @@ test("apiGet serves persisted public GET cache after hard refresh and refreshes 
 		api.flushApiCache();
 		assert.ok(localStorage.getItem("toolhub-api-cache:v1"));
 
-		now += api.apiCachePolicy("/api/recent/").freshMs;
+		now += apiCachePolicy("/api/recent/").freshMs;
 		const hardRefreshApi = await import("../../public_html/lib/core/api.js?hard-refresh-test");
 		const stale = await hardRefreshApi.apiGet("/recent/");
 		assert.equal(stale.v, "old");
@@ -603,7 +604,7 @@ test("apiGet discards cached data beyond the stale-if-error window", async () =>
 		const first = await api.apiGet(path);
 		assert.equal(first.calls, 1);
 
-		const policy = api.apiCachePolicy("/api/tools/cached-detail/");
+		const policy = apiCachePolicy("/api/tools/cached-detail/");
 		now += policy.freshMs + policy.staleIfErrorMs + 1;
 		const refreshed = await api.apiGet(path);
 		assert.equal(refreshed.calls, 2);
@@ -631,7 +632,7 @@ test("apiCached recognizes a persisted query through the end of its usable lifet
 		assert.equal(reloaded.apiCached(path), false);
 		assert.equal(reloaded.apiCached(path, { q: "other" }), false);
 
-		const policy = api.apiCachePolicy(url);
+		const policy = apiCachePolicy(url);
 		const usableUntil = Date.now() + policy.freshMs + policy.staleIfErrorMs;
 		clock.mockReturnValue(usableUntil);
 		assert.equal(reloaded.apiCached(path, params), true);
@@ -953,17 +954,17 @@ test("applyToolOverlay merges edits, then annotations, and recomputes status", (
 	demoStore.set(DEMO_KEYS.toolEdits, { T: { description: "edited", deprecated: true } });
 	demoStore.set(DEMO_KEYS.toolAnnos, { T2: { subtitle: "anno" } });
 
-	const edited = api.applyToolOverlay({ name: "T", description: "x", deprecated: false });
+	const edited = normalizer.applyToolOverlay({ name: "T", description: "x", deprecated: false });
 	assert.equal(edited.description, "edited");
 	assert.equal(edited.deprecated, true);
 	assert.equal(edited.edited, true);
 	assert.deepEqual(edited.status, { level: "red", label: "Deprecated" });
 
-	const annotated = api.applyToolOverlay({ name: "T2", subtitle: "x" });
+	const annotated = normalizer.applyToolOverlay({ name: "T2", subtitle: "x" });
 	assert.equal(annotated.subtitle, "anno");
 	assert.equal(annotated.annotated, true);
 
-	const untouched = api.applyToolOverlay({ name: "none", deprecated: true });
+	const untouched = normalizer.applyToolOverlay({ name: "none", deprecated: true });
 	assert.equal(untouched.edited, undefined);
 	assert.equal(untouched.annotated, undefined);
 	assert.equal(untouched.status, undefined); // neither edit nor anno => status not set
@@ -973,7 +974,12 @@ test("applyToolOverlay cannot replace canonical Toolhub identity fields", () => 
 	demoStore.set(DEMO_KEYS.toolEdits, {
 		Live: { name: "local-shadow", origin: "api", description: "edited", deprecated: false }
 	});
-	const out = api.applyToolOverlay({ name: "Live", origin: "crawler", description: "official", deprecated: true });
+	const out = normalizer.applyToolOverlay({
+		name: "Live",
+		origin: "crawler",
+		description: "official",
+		deprecated: true
+	});
 	assert.equal(out.name, "Live");
 	assert.equal(out.origin, "crawler");
 	assert.equal(out.description, "edited");

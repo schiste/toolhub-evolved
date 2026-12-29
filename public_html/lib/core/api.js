@@ -25,19 +25,7 @@ import { markFrontendTiming, markFrontendTimingOnce } from "./diagnostics.js";
 import { signedIn } from "./session.js";
 import { publicApiCacheClear, publicApiCacheLoad, publicApiCacheSave, recentOwnerCacheDelete } from "./store.js";
 
-export {
-	INDEX,
-	applyToolOverlay,
-	firstUrl,
-	isNewTool,
-	localToolBase,
-	newToolBase,
-	normalizeList,
-	normalizeTool,
-	pick,
-	statusOf
-} from "./tool-normalizer.js";
-export { apiCachePolicy } from "./api-cache-policy.js";
+export { INDEX, isNewTool, localToolBase, newToolBase, normalizeList, normalizeTool } from "./tool-normalizer.js";
 
 export const READ_TIMEOUT_MS = 12_000;
 
