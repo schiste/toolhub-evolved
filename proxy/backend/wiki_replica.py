@@ -37,15 +37,18 @@ comments are still read by nothing here.
 from __future__ import annotations
 
 import configparser
+from collections.abc import Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from backend import config
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from contextlib import AbstractContextManager
+    from typing import Protocol
 
 #: Where Toolforge writes a tool's replica credentials.
 DEFAULT_CONFIG_PATH = "~/replica.my.cnf"
@@ -96,8 +99,21 @@ class Target:
 
 
 if TYPE_CHECKING:
-    #: Opens one read-only replica connection to a target.
-    Connect = Callable[[Credentials, Target], Any]
+
+    class _ReplicaCursor(Protocol):
+        def execute(self, sql: str, params: tuple[str | int, ...], /) -> object: ...
+        def fetchall(self) -> Iterable[Sequence[object]]: ...
+
+    class _Connection(Protocol):
+        def cursor(self) -> AbstractContextManager[_ReplicaCursor]: ...
+        def close(self) -> None: ...
+
+    class _SectionConnection(_Connection, Protocol):
+        def select_db(self, database: str, /) -> object: ...
+
+    # Readers need only a cursor and close. Only a pool changes databases.
+    Connect = Callable[[Credentials, Target], _Connection]
+    _SectionConnect = Callable[[Credentials, Target], _SectionConnection]
 
 
 def target_for(dbname: str, section: str = "") -> Target:
@@ -294,10 +310,26 @@ def _decoded(value: object) -> str:
     return "" if value is None else str(value)
 
 
-def read_dbnames(rows: Iterable[Sequence[Any]]) -> dict[str, str]:
+def _require_width(row: Sequence[object], width: int) -> None:
+    if len(row) < width:
+        msg = f"replica row needs at least {width} columns"
+        raise IndexError(msg)
+
+
+def _checked_rows(rows: Iterable[Sequence[object]], width: int = 2) -> Iterator[Sequence[object]]:
+    """Reject missing columns without confusing a scalar with a sequence of cells."""
+    for row in rows:
+        if not isinstance(row, Sequence) or isinstance(row, (str, bytes, bytearray, memoryview)):
+            msg = "expected a replica row of columns"
+            raise TypeError(msg)
+        _require_width(row, width)
+        yield row
+
+
+def read_dbnames(rows: Iterable[Sequence[object]]) -> dict[str, str]:
     """Map each wiki host to its database name, from `meta_p.wiki` rows."""
     found: dict[str, str] = {}
-    for row in rows:
+    for row in _checked_rows(rows):
         dbname, url = _decoded(row[0]), _decoded(row[1])
         host = url.removeprefix("https://").removeprefix("http://")
         if dbname and host:
@@ -331,7 +363,7 @@ class WikiRow:
     closed: bool
 
 
-def section_of(value: str) -> str:
+def section_of(value: object) -> str:
     """Return the section name an address wants, from the column's spelling."""
     return _decoded(value).removesuffix(SECTION_SUFFIX).strip()
 
@@ -348,7 +380,7 @@ SECTION_COLUMN: Final = 4
 CLOSED_COLUMN: Final = 5
 
 
-def read_roster(rows: Iterable[Sequence[Any]]) -> tuple[WikiRow, ...]:
+def read_roster(rows: Iterable[Sequence[object]]) -> tuple[WikiRow, ...]:
     """Turn `meta_p.wiki` rows into addressable wikis, dropping what cannot be one.
 
     A row with no database name or no host is not a wiki this can read, and a
@@ -357,11 +389,13 @@ def read_roster(rows: Iterable[Sequence[Any]]) -> tuple[WikiRow, ...]:
     singly is better than not reading it.
     """
     found: list[WikiRow] = []
-    for row in rows:
+    for row in _checked_rows(rows):
         dbname, url = _decoded(row[0]), _decoded(row[1])
         host = url.removeprefix("https://").removeprefix("http://").strip("/")
         if not (dbname and host):
             continue
+        # Invalid addresses above are skipped even if the remaining cells are absent.
+        _require_width(row, SECTION_COLUMN)
         found.append(
             WikiRow(
                 wiki=host,
@@ -381,7 +415,7 @@ def read_roster(rows: Iterable[Sequence[Any]]) -> tuple[WikiRow, ...]:
 REVISION_COLUMN: Final = 2
 
 
-def read_page_titles(rows: Iterable[Sequence[Any]]) -> tuple[tuple[str, str, str], ...]:
+def read_page_titles(rows: Iterable[Sequence[object]]) -> tuple[tuple[str, str, str], ...]:
     """Give each page its content model, title, and current revision id, in order.
 
     The order is the answer, not an incidental property of it, so this returns a
@@ -394,7 +428,7 @@ def read_page_titles(rows: Iterable[Sequence[Any]]) -> tuple[tuple[str, str, str
     shortcut that would have let a sweep skip fetching it.
     """
     found: list[tuple[str, str, str]] = []
-    for row in rows:
+    for row in _checked_rows(rows):
         model, title = _decoded(row[0]), _decoded(row[1])
         revision = _decoded(row[REVISION_COLUMN]) if len(row) > REVISION_COLUMN and row[REVISION_COLUMN] else ""
         if model and title:
@@ -425,7 +459,7 @@ def iso_timestamp(stamp: str) -> str:
     return f"{stamp[0:4]}-{stamp[4:6]}-{stamp[6:8]}T{stamp[8:10]}:{stamp[10:12]}:{stamp[12:14]}Z"
 
 
-def read_page_stamps(rows: Iterable[Sequence[Any]]) -> dict[str, str]:
+def read_page_stamps(rows: Iterable[Sequence[object]]) -> dict[str, str]:
     """Map each normalized page title to one MediaWiki timestamp.
 
     Which timestamp is the query's business, not this function's: the creation
@@ -435,7 +469,7 @@ def read_page_stamps(rows: Iterable[Sequence[Any]]) -> dict[str, str]:
     that claims to be doing the other one's job.
     """
     found: dict[str, str] = {}
-    for row in rows:
+    for row in _checked_rows(rows):
         title, stamp = _decoded(row[0]), _decoded(row[1])
         if title and stamp:
             found[title] = stamp
@@ -457,7 +491,7 @@ class PageOrigin(NamedTuple):
     author: str
 
 
-def read_page_origins(rows: Iterable[Sequence[Any]]) -> dict[str, PageOrigin]:
+def read_page_origins(rows: Iterable[Sequence[object]]) -> dict[str, PageOrigin]:
     """Map each normalized page title to its first revision's date and author.
 
     The creation queries' three columns, where `read_page_stamps` reads the two
@@ -467,7 +501,7 @@ def read_page_origins(rows: Iterable[Sequence[Any]]) -> dict[str, PageOrigin]:
     with an empty name.
     """
     found: dict[str, PageOrigin] = {}
-    for row in rows:
+    for row in _checked_rows(rows, 3):
         title, stamp, author = _decoded(row[0]), _decoded(row[1]), _decoded(row[2])
         if title and stamp:
             found[title] = PageOrigin(stamp, author)
@@ -481,12 +515,12 @@ CONNECT_TIMEOUT_SECONDS = 10
 READ_TIMEOUT_SECONDS = 120
 
 
-def open_connection(user: Credentials, target: Target) -> Any:  # noqa: ANN401  # pragma: no cover - needs a replica
+def open_connection(user: Credentials, target: Target) -> _SectionConnection:  # pragma: no cover - needs a replica
     """Open one read-only replica connection.
 
     Excluded from coverage rather than faked: there is nothing here but the
     driver call, every caller takes the connector as an argument, and the tests
-    inject their own. `Any` is the driver's own connection type.
+    inject their own. Only the pool needs database selection.
     """
     import pymysql  # noqa: PLC0415 - only Toolforge can reach a replica; not a hard dependency of the app
 
@@ -506,8 +540,8 @@ def _rows(
     user: Credentials,
     target: Target,
     sql: str,
-    params: Sequence[Any],
-) -> tuple[tuple[Any, ...], ...]:
+    params: Sequence[str | int],
+) -> tuple[Sequence[object], ...]:
     """Run one parameterized read and return every row, closing the connection."""
     connection = connect(user, target)
     try:
@@ -528,12 +562,12 @@ class _Borrowed:
     and the pool ends it when the pass does.
     """
 
-    def __init__(self, connection: Any, pool: _Pool, host: str) -> None:  # noqa: ANN401 - the driver's own type
+    def __init__(self, connection: _Connection, pool: _Pool, host: str) -> None:
         self._connection = connection
         self._pool = pool
         self._host = host
 
-    def cursor(self) -> Any:  # noqa: ANN401 - the driver's own type
+    def cursor(self) -> AbstractContextManager[_ReplicaCursor]:
         """Open a cursor on the pooled connection."""
         try:
             return self._connection.cursor()
@@ -564,9 +598,9 @@ class _Pool:
     per-wiki aliases is 1,028 connections; reading them by section is eight.
     """
 
-    def __init__(self, connect: Connect) -> None:
+    def __init__(self, connect: _SectionConnect) -> None:
         self._connect = connect
-        self._open: dict[str, Any] = {}
+        self._open: dict[str, _SectionConnection] = {}
 
     def borrow(self, user: Credentials, target: Target) -> _Borrowed:
         """Return the connection for this target's host, opening one if needed."""
@@ -594,7 +628,7 @@ class _Pool:
 
 
 @contextmanager
-def pooled(connect: Connect = open_connection) -> Iterator[Connect]:
+def pooled(connect: _SectionConnect = open_connection) -> Iterator[Connect]:
     """Reuse one connection per replica instance for the length of one pass.
 
     Yields something every reader in this module already accepts -- a `Connect`

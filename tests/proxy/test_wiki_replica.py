@@ -678,3 +678,52 @@ def test_a_reader_holding_a_connection_another_already_dropped_drops_nothing_twi
         with pytest.raises(RuntimeError):
             second.cursor()
     assert opened == ["s6.analytics.db.svc.wikimedia.cloud"]
+
+
+@pytest.mark.parametrize("reader", [
+    wiki_replica.read_dbnames,
+    wiki_replica.read_roster,
+    wiki_replica.read_page_titles,
+    wiki_replica.read_page_stamps,
+    wiki_replica.read_page_origins,
+])
+@pytest.mark.parametrize("value", ["not-a-row", b"not-a-row", bytearray(b"not-a-row"), memoryview(b"not-a-row"), None])
+def test_replica_rejects_scalar_rows(reader, value):
+    with pytest.raises(TypeError, match="replica row"):
+        reader([value])
+
+
+@pytest.mark.parametrize(("reader", "row"), [
+    (wiki_replica.read_dbnames, ("frwiki",)),
+    (wiki_replica.read_roster, ("frwiki", "https://fr.wikipedia.org", "wikipedia")),
+    (wiki_replica.read_page_titles, ("javascript",)),
+    (wiki_replica.read_page_stamps, ("Example.js",)),
+    (wiki_replica.read_page_origins, ("Example.js", "20250402130000")),
+])
+def test_replica_short_rows_keep_the_index_error_without_echoing_data(reader, row):
+    with pytest.raises(IndexError, match="replica row") as error:
+        reader([row])
+    assert str(row[0]) not in str(error.value)
+
+
+def test_replica_older_rows_preserve_optional_columns_and_invalid_hosts():
+    rows = [
+        (None, None),
+        ["meta", "https://meta.example", "other", "en"],
+        ("frwiki", "https://fr.example", "wikipedia", "fr", b"s6.labsdb"),
+    ]
+    assert wiki_replica.read_roster(iter(rows)) == (
+        wiki_replica.WikiRow("meta.example", "meta", "", "other", "en", False),
+        wiki_replica.WikiRow("fr.example", "frwiki", "s6", "wikipedia", "fr", False),
+    )
+    assert wiki_replica.read_page_titles([["javascript", "Example.js"]]) == (("javascript", "Example.js", ""),)
+
+
+def test_replica_malformed_results_close_the_connection_and_keep_known_addresses(monkeypatch):
+    user = wiki_replica.Credentials("u", "p")
+    monkeypatch.setattr(wiki_replica, "credentials", lambda: user)
+    closed = []
+    known = {"meta.example": wiki_replica.Address("meta")}
+    connect = connector([("frwiki",)], [], closed)
+    assert wiki_replica.resolve(["meta.example", "fr.example"], known=known, connect=connect) == (user, known)
+    assert closed == [True]
