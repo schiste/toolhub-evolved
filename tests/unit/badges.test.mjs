@@ -8,9 +8,9 @@ import {
 	completenessMeter,
 	completenessList,
 	fitChip,
-	freshnessNote,
-	endorsementOf
+	freshnessNote
 } from "../../public_html/lib/atoms/badges.js";
+import { endorsementOf } from "../../public_html/lib/core/signals.js";
 import { icon } from "../../public_html/lib/atoms/icon.js";
 
 let store;
