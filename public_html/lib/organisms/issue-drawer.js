@@ -59,36 +59,43 @@ function contextSnapshot(includeConsole = true) {
 	return custom && typeof custom === "object" ? { ...diagnostics, custom: diagnosticContext(custom) } : diagnostics;
 }
 
-/** @param {Record<string, any>} context @returns {string} */
-function contextSummary(context) {
-	const logCount = Array.isArray(context.console) ? context.console.length : 0;
-	const errorCount = Array.isArray(context.errors) ? context.errors.length : 0;
+/** @param {HTMLElement} target @param {string} selector @param {string} text */
+function setText(target, selector, text) {
+	const field = $(selector, target);
+	if (field) field.textContent = text;
+}
+
+/** @param {HTMLElement} target @param {IssueDraft["context"]} context */
+function fillSummary(target, context) {
+	setText(target, "[data-issue-path]", context.path || "/");
+	setText(target, "[data-issue-logs]", String(context.console.length));
+	setText(target, "[data-issue-errors]", String(context.errors.length));
+}
+
+function contextSummary() {
 	return `<dl class="issue-drawer__context-summary">
-		<div><dt>${t("issueReport.pageLabel", "Page")}</dt><dd>${esc(context.path || "/")}</dd></div>
-		<div><dt>${t("issueReport.logsLabel", "Console entries")}</dt><dd>${logCount}</dd></div>
-		<div><dt>${t("issueReport.errorsLabel", "Browser errors")}</dt><dd>${errorCount}</dd></div>
+		<div><dt>${t("issueReport.pageLabel", "Page")}</dt><dd data-issue-path></dd></div>
+		<div><dt>${t("issueReport.logsLabel", "Console entries")}</dt><dd data-issue-logs></dd></div>
+		<div><dt>${t("issueReport.errorsLabel", "Browser errors")}</dt><dd data-issue-errors></dd></div>
 	</dl>`;
 }
 
-/** @param {{ title: string, description: string, includeConsole: boolean }} [values] @returns {string} */
-function formHTML(
-	values = { title: `Report from Toolhub Evolved: ${document.title}`, description: "", includeConsole: true }
-) {
+function formHTML() {
 	return `<form class="issue-drawer__form" data-issue-form>
 		<div class="issue-drawer__intro">
 			<p>${t("issueReport.formIntro", "Describe what went wrong or what could be improved. The page context below will be attached for review.")}</p>
 			<p class="issue-drawer__privacy">${t("issueReport.publicNote", "The approved report will be published publicly on GitHub. Review the attached context before publishing.")}</p>
 		</div>
 		<label class="le__label" for="issue-report-title">${t("issueReport.titleLabel", "Issue title")}
-			<input class="le__input" id="issue-report-title" name="title" maxlength="200" required value="${esc(values.title)}" />
+			<input class="le__input" id="issue-report-title" name="title" maxlength="200" required />
 		</label>
 		<label class="le__label" for="issue-report-description">${t("issueReport.descriptionLabel", "What happened?")}
-			<textarea class="le__input" id="issue-report-description" name="description" rows="7" maxlength="12000" required placeholder="${esc(t("issueReport.descriptionPlaceholder", "Tell us what you expected and what happened instead."))}">${esc(values.description)}</textarea>
+			<textarea class="le__input" id="issue-report-description" name="description" rows="7" maxlength="12000" required placeholder="${esc(t("issueReport.descriptionPlaceholder", "Tell us what you expected and what happened instead."))}"></textarea>
 		</label>
-		<label class="le__check issue-drawer__check"><input type="checkbox" name="includeConsole"${values.includeConsole ? " checked" : ""} /> ${t("issueReport.includeConsole", "Include console logs and browser errors for this page")}</label>
+		<label class="le__check issue-drawer__check"><input type="checkbox" name="includeConsole" /> ${t("issueReport.includeConsole", "Include console logs and browser errors for this page")}</label>
 		<details class="issue-drawer__context" open>
 			<summary class="issue-drawer__context-toggle">${t("issueReport.contextTitle", "Attached page context")}</summary>
-			${contextSummary(contextSnapshot(values.includeConsole))}
+			${contextSummary()}
 			<p class="le__hint">${t("issueReport.contextHint", "This includes the current URL, browser, viewport, page timings, and recent diagnostics for this route.")}</p>
 		</details>
 		<div class="issue-drawer__actions">
@@ -108,16 +115,15 @@ function loginHTML() {
 	</div>`;
 }
 
-/** @param {IssueDraft} report @returns {string} */
-function reviewHTML(report) {
+function reviewHTML() {
 	return `<div class="issue-drawer__review">
 		<p class="issue-drawer__intro">${t("issueReport.reviewIntro", "Check the public issue before it is sent to GitHub.")}</p>
-		<div class="issue-drawer__review-block"><div class="issue-drawer__review-label">${t("issueReport.titleLabel", "Issue title")}</div><h3>${esc(report.title)}</h3></div>
-		<div class="issue-drawer__review-block"><div class="issue-drawer__review-label">${t("issueReport.descriptionLabel", "What happened?")}</div><p>${esc(report.description)}</p></div>
+		<div class="issue-drawer__review-block"><div class="issue-drawer__review-label">${t("issueReport.titleLabel", "Issue title")}</div><h3 data-issue-title></h3></div>
+		<div class="issue-drawer__review-block"><div class="issue-drawer__review-label">${t("issueReport.descriptionLabel", "What happened?")}</div><p data-issue-description></p></div>
 		<details class="issue-drawer__context">
 			<summary class="issue-drawer__context-toggle">${t("issueReport.contextTitle", "Attached page context")}</summary>
-			${contextSummary(report.context)}
-			<pre class="issue-drawer__context-json">${esc(JSON.stringify(report.context, null, 2))}</pre>
+			${contextSummary()}
+			<pre class="issue-drawer__context-json"></pre>
 		</details>
 		<p class="issue-drawer__privacy">${t("issueReport.publishWarning", "Publishing creates a public GitHub issue in the Toolhub Evolved repository.")}</p>
 		<div class="issue-drawer__actions">
@@ -142,7 +148,15 @@ function successHTML(result) {
 function showForm() {
 	const target = body();
 	if (!target) return;
-	target.innerHTML = formHTML(draft || undefined);
+	target.innerHTML = formHTML();
+	const title = $input("[name=title]", target);
+	const description = $input("[name=description]", target);
+	const consent = $input("[name=includeConsole]", target);
+	const includeConsole = draft?.includeConsole ?? true;
+	if (title) title.value = draft?.title ?? `Report from Toolhub Evolved: ${document.title}`;
+	if (description) description.value = draft?.description ?? "";
+	if (consent) consent.checked = includeConsole;
+	fillSummary(target, contextSnapshot(includeConsole));
 	focusFirst();
 }
 
@@ -235,7 +249,6 @@ export function initIssueDrawer() {
 			return;
 		}
 		if (target?.closest("[data-issue-back]")) {
-			draft = draft ? { ...draft, ...readForm() } : null;
 			showForm();
 			return;
 		}
@@ -254,7 +267,13 @@ export function initIssueDrawer() {
 			clientId: draft?.clientId || newClientId()
 		};
 		const target = body();
-		if (target) target.innerHTML = reviewHTML(draft);
+		if (target) {
+			target.innerHTML = reviewHTML();
+			fillSummary(target, draft.context);
+			setText(target, "[data-issue-title]", draft.title);
+			setText(target, "[data-issue-description]", draft.description);
+			setText(target, ".issue-drawer__context-json", JSON.stringify(draft.context, null, 2));
+		}
 		focusFirst();
 	});
 	document.addEventListener("keydown", (event) => {

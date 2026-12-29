@@ -113,3 +113,23 @@ test("issue context is a sanitized snapshot even with console collection off", a
 	assert.equal(report.context.custom.nested[0].enabled, true);
 	assert.equal(JSON.stringify(report.context, null, 2), preview);
 });
+
+test("report text and consent survive review and editing without creating markup", () => {
+	const title = "A <b>title</b> & notes";
+	const description = "Review <em>these</em> details";
+	setIssueContext(() => ({ label: "<strong>context</strong>" }));
+	document.querySelector("[data-issue-trigger-public]").click();
+	document.querySelector("[name=title]").value = title;
+	document.querySelector("[name=description]").value = description;
+	document.querySelector("[name=includeConsole]").checked = true;
+	document.querySelector("[data-issue-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+	const preview = document.querySelector(".issue-drawer__review");
+	assert.equal(preview.querySelector("b,em,strong"), null);
+	assert.ok(preview.textContent.includes(title));
+	assert.ok(preview.textContent.includes(description));
+	assert.ok(preview.textContent.includes("<strong>context</strong>"));
+	document.querySelector("[data-issue-back]").click();
+	assert.equal(document.querySelector("[name=title]").value, title);
+	assert.equal(document.querySelector("[name=description]").value, description);
+	assert.equal(document.querySelector("[name=includeConsole]").checked, true);
+});
