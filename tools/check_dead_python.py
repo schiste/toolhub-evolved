@@ -103,7 +103,30 @@ def unused_constants(sources, counts=None):
             if not names:
                 break
         if names:
-            yield from confirm_constants(path, source, names)
+            # The fast index drops triple-quoted strings, including f-string
+            # expressions. Check actual attributes before reporting a deletion.
+            for consumer, raw in sources.items():
+                if consumer != path and stem in raw and any(name in raw for name in names):
+                    names.difference_update(attribute_reads(raw, module))
+                if not names:
+                    break
+            if names:
+                yield from confirm_constants(path, source, names)
+
+
+def attribute_reads(source, module):
+    """Resolve qualified reads including aliases and whitespace around dots."""
+    tree = ast.parse(source)
+    package, _, stem = module.rpartition(".")
+    qualifiers = {stem, module}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            qualifiers.update(alias.asname for alias in node.names if alias.name == module and alias.asname)
+        elif isinstance(node, ast.ImportFrom) and node.module in {package, None}:
+            qualifiers.update(alias.asname for alias in node.names if alias.name == stem and alias.asname)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load) and ast.unparse(node.value) in qualifiers:
+            yield node.attr.encode()
 
 
 def confirm_constants(path, source, names):

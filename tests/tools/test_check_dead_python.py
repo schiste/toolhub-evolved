@@ -113,3 +113,12 @@ def test_cli_checks_production_files_and_honors_test_callers(tmp_path):
     (tests / "test_settings.py").write_text("import settings\nassert settings.LIMIT == 10\n", encoding="utf-8")
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=True)
     assert not result.stdout
+
+
+def test_multiline_fstring_and_spaced_attribute_reads_are_live():
+    assert not findings(
+        {
+            "backend/settings.py": "LIMIT = 1\nTIMEOUT = 2\n",
+            "worker.py": 'from backend import settings as cfg\nprint(f"""{cfg.LIMIT}""", cfg . TIMEOUT)\n',
+        }
+    )

@@ -161,3 +161,5 @@ GitHub confirmed that PR #758 merged by fast-forward at `c6a6ece61783581e6a81d39
 Audit #4 remains open for the test-only Python paths, browser and CSS findings, further regression checks and integration. The dependency repair unblocks CI and does not complete audit #13.
 
 [PR #759](https://github.com/schiste/toolhub-evolved/pull/759) landed the discovery ledger at `33fcf82496cf6b7f610af68585ee392ed0a5048e`. Its tree matches #757. The replacement commit satisfies linear history. A combined checkout with the three constant batches passed all nine gate tests, Ruff lint and formatting. The gate returned zero findings in 0.80 seconds. GitHub CI runs the same command at `.github/workflows/ci.yml:134`.
+
+Review of `tools/check_dead_python.py:90–106` reproduced two false positives for aliased constants read in a multiline formatted string or with whitespace around a dot. The new test failed on both names before the fix. Unresolved candidates now receive a syntax tree check against potential consumers. Ten tests passed, the full gate took 0.60 seconds and a mixed control correctly identified only the unused name in 0.23 seconds.
