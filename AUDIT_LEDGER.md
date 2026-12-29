@@ -6,7 +6,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 
 ## Wave 1 — Subtract first
 
-- [ ] #4 Dead code, zombie exports and orphan artifacts (Green) — A complete, B–D pending
+- [ ] #4 Dead code, zombie exports and orphan artifacts (Green) — A complete, Python constant check and cleanup verified locally, remaining work open
 - [ ] #13 Bundle, dependency and supply-chain bloat (Green)
 
 ## Wave 2 — Trust and architectural boundaries
@@ -135,4 +135,27 @@ These are individual local wall-clock observations on the baseline, not CI guara
 | `stylelint "public_html/styles/**/*.css"`, `stylelint.config.mjs:29–31`                                                                               | Passed in 3.12 s despite the three selectors above.                                                                                                                                                                         | `tools/unused-selectors.mjs:26–27,51–55` accepts arbitrary words and open modifier prefixes and only walks classes. Test actual markup, closed modifier sets and data attributes with positive controls for generated markup.                                                             |
 | `node tools/checks.mjs`, `eslint public_html --max-warnings 0`                                                                                        | Passed in 1.75 s and 11.26 s respectively.                                                                                                                                                                                  | Retain the comment parser at `tools/checks.mjs:223–228`. Keep broad checks separate from the fast gate.                                                                                                                                                                                   |
 
-**Discovery is complete.** No new gate has been implemented. Before remediation, establish test baselines and prove the focused backend gate rejects a synthetic violation in under two seconds, targeting the repository's stricter sub-second preference. Keep backend and browser batches separate. Run the relevant type, unit, integration and gate checks before and after each batch, then review the diff for contract, concurrency and error handling changes.
+**At the discovery checkpoint** the new gate was still pending. Before remediation, establish test baselines and prove the focused backend gate rejects a synthetic violation in under two seconds, targeting the repository's stricter sub-second preference. Keep backend and browser batches separate. Run the relevant type, unit, integration and gate checks before and after each batch, then review the diff for contract, concurrency and error handling changes.
+
+### Phase B and C progress · Python constants
+
+The existing CI entry point `tools/check_dead_python.py` now checks module constants against local reads, qualified uses, named and aliased imports, explicit compatibility cases and named provider lookups. Tests and operator tools remain legitimate consumers. This is a conservative static check. Review test-only paths separately.
+
+- A synthetic unused `STATUS` beside a used namesake produced exit 1 in 0.21 s. Adding a local read produced exit 0 in 0.143 s. Nine tests in `tests/tools/test_check_dead_python.py` exercise collisions, imports, nested scopes, comments, dynamic providers and CLI behavior.
+- The baseline produced exactly nine constant findings. The three commits on `agent/audit-4-backend-unused-constant-gate` reduced that to six (`50ff1b5`), three (`c25c92f`), then zero (`ca9ee75`). The final clean run took 0.861 s. Concurrent test runs affected timings, with intermediate runs up to 1.91 s and earlier prototypes over budget.
+- Targeted post-change runs passed 47, 49 and 253 tests respectively, counting repeated gate tests in each batch. The first run had 25 existing skips for legacy request-time upstream behavior. Ruff passed across 171 proxy modules. Review found no public endpoint, database, error or concurrency changes. The full local results follow. Integration is pending.
+- The prerequisite dependency fix on `agent/repair-dependency-audit-blocking-pr-757` (`f4d2326`) resolves six npm findings on the original lockfile. A clean install, npm audit, dependency resolution, Stylelint, type checking and all 1,474 Vitest tests passed in the Git worktree. The first standalone archive lacked Git metadata for the ESLint scope test. The complete worktree run resolved that failure.
+
+### Phase D · Python constants and CI prerequisite
+
+- Baseline on the discovery branch with Python 3.12 yielded 4,201 passes and 25 skips across proxy and tooling tests. On the cleanup branch, Python 3.11 yielded 4,019 proxy passes, the same 25 skips and 191 tooling passes. The net increase of nine tests covers the new gate. The skips cover legacy upstream requests removed from the runtime.
+- The configured coverage scope in `pyproject.toml:38–39` covers `app`, `backend`, `crawl` and `repository_enrichment`. The measured run covered 22,775 statements and 6,506 branches, with zero missed statements or partial branches. The separate app and crawler coverage check also passed. These measurements do not cover every job script or the browser.
+- A per-module comparison of the Python syntax trees before and after the cleanup confirmed that all eight runtime files differ only by the nine named assignments. Three repeat runs of the full dead-code check under Python 3.11 returned zero findings in 0.687, 0.626 and 0.475 seconds.
+- [PR #758](https://github.com/schiste/toolhub-evolved/pull/758) at `c6a6ece61783581e6a81d3974b4efa17fce80fa7` passed all eight GitHub checks, including JS coverage, browser tests, Python quality, graph verification and the secret scan. Three source files and seven required generated files were committed in groups of three, three and four.
+- [PR #757](https://github.com/schiste/toolhub-evolved/pull/757) contains the original discovery ledger. The [constant cleanup branch](https://github.com/schiste/toolhub-evolved/tree/agent/audit-4-backend-unused-constant-gate) is published at `ca9ee7517a4be25bd697700a5a92681ac25019bb`. The graph must be refreshed against the integrated base before submitting the cleanup.
+
+### Integration checkpoint
+
+GitHub confirmed that PR #758 merged by fast-forward at `c6a6ece61783581e6a81d3974b4efa17fce80fa7` after all eight checks passed. The maintainer authorized GitHub CI and equivalent local checks in place of broker submission for this virtual environment. Machine trust and branch protections are unchanged.
+
+Audit #4 remains open for the test-only Python paths, browser and CSS findings, further regression checks and integration. The dependency repair unblocks CI and does not complete audit #13.
