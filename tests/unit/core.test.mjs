@@ -7,6 +7,7 @@ import { test } from "vitest";
 import * as util from "../../public_html/lib/core/util.js";
 import * as dom from "../../public_html/lib/core/dom.js";
 import * as routing from "../../public_html/lib/core/routing.js";
+import * as normalizer from "../../public_html/lib/core/tool-normalizer.js";
 import * as api from "../../public_html/lib/core/api.js";
 import * as signals from "../../public_html/lib/core/signals.js";
 import * as similarity from "../../public_html/lib/core/similarity.js";
@@ -80,26 +81,32 @@ test("route href helpers encode path segments only", () => {
 });
 
 test("API scalar helpers preserve core data priority and empty semantics", () => {
-	assert.equal(api.firstUrl("https://example.org"), "https://example.org");
-	assert.equal(api.firstUrl(null), null);
-	assert.equal(api.firstUrl([{ url: "https://docs.example" }]), "https://docs.example");
-	assert.equal(api.firstUrl(["https://plain.example"]), "https://plain.example");
-	assert.equal(api.firstUrl([]), null);
-	assert.equal(api.firstUrl({ url: "https://ignored.example" }), "https://ignored.example");
+	assert.equal(normalizer.firstUrl("https://example.org"), "https://example.org");
+	assert.equal(normalizer.firstUrl(null), null);
+	assert.equal(normalizer.firstUrl([{ url: "https://docs.example" }]), "https://docs.example");
+	assert.equal(normalizer.firstUrl(["https://plain.example"]), "https://plain.example");
+	assert.equal(normalizer.firstUrl([]), null);
+	assert.equal(normalizer.firstUrl({ url: "https://ignored.example" }), "https://ignored.example");
 	assert.equal(util.hasValue([]), false);
 	assert.equal(util.hasValue(["x"]), true);
 	assert.equal(util.hasValue(""), false);
 	assert.equal(util.hasValue(0), true);
-	assert.equal(api.pick("core", "annotation", "fallback"), "core");
-	assert.equal(api.pick("", "annotation", "fallback"), "annotation");
-	assert.equal(api.pick(null, [], "fallback"), "fallback");
-	assert.deepEqual(api.statusOf({ deprecated: true, experimental: true }), { level: "red", label: "Deprecated" });
-	assert.deepEqual(api.statusOf({ experimental: true }), { level: "yellow", label: "Experimental" });
-	assert.deepEqual(api.statusOf({}), { level: "green", label: "Healthy" });
-	assert.deepEqual(api.statusOf({ lifecycle: "archived" }), { level: "grey", label: "Archived" });
-	assert.deepEqual(api.statusOf({ lifecycle: "active" }), { level: "green", label: "Healthy" });
+	assert.equal(normalizer.pick("core", "annotation", "fallback"), "core");
+	assert.equal(normalizer.pick("", "annotation", "fallback"), "annotation");
+	assert.equal(normalizer.pick(null, [], "fallback"), "fallback");
+	assert.deepEqual(normalizer.statusOf({ deprecated: true, experimental: true }), {
+		level: "red",
+		label: "Deprecated"
+	});
+	assert.deepEqual(normalizer.statusOf({ experimental: true }), { level: "yellow", label: "Experimental" });
+	assert.deepEqual(normalizer.statusOf({}), { level: "green", label: "Healthy" });
+	assert.deepEqual(normalizer.statusOf({ lifecycle: "archived" }), { level: "grey", label: "Archived" });
+	assert.deepEqual(normalizer.statusOf({ lifecycle: "active" }), { level: "green", label: "Healthy" });
 	// A maintainer's own claim about their tool outranks our reading of who loads it.
-	assert.deepEqual(api.statusOf({ deprecated: true, lifecycle: "archived" }), { level: "red", label: "Deprecated" });
+	assert.deepEqual(normalizer.statusOf({ deprecated: true, lifecycle: "archived" }), {
+		level: "red",
+		label: "Deprecated"
+	});
 });
 
 test("normalizeTool maps live Toolhub schema into compact UI schema", () => {
