@@ -298,13 +298,13 @@ def subscriptions_post() -> Response:  # noqa: PLR0911 - each upstream/identity 
         # the official account projection rather than refusing a signed-in user.
         global_id = identity_graph.hydrate_user_identity(session, user) if user is not None else ""
     if not global_id:
-        _log.warning("digest subscription refused: no Wikimedia global account id for user %s", uid)
+        _log.warning("digest subscription refused: no Wikimedia global account id")
         return jsonify(
             {"error": "your Wikimedia identity is not available yet; sign out and sign in again to refresh it"}
         ), HTTP_BAD_REQUEST
     identity = WikimediaIdentityProvider().lookup(global_id)
     if identity is None:
-        _log.warning("digest subscription refused: identity lookup returned nothing for global id %s", global_id)
+        _log.warning("digest subscription refused: identity lookup returned nothing")
         return jsonify({"error": "the connected Wikimedia identity could not be verified"}), HTTP_BAD_GATEWAY
     try:
         wiki = WikimediaClient()
@@ -312,13 +312,13 @@ def subscriptions_post() -> Response:  # noqa: PLR0911 - each upstream/identity 
         # Header validation names the offending variable and never quotes its
         # value, so the message is safe to return: it is the only way an
         # operator learns which envvar to fix.
-        _log.exception("digest subscription refused: Wikimedia client configuration is invalid")
+        _log.error("digest subscription refused: Wikimedia client configuration is invalid")
         return jsonify({"error": f"Wikimedia delivery is misconfigured: {exc}"}), HTTP_SERVER_ERROR
     try:
         if not wiki.user_identity_matches(domain, identity.username, global_id):
             return jsonify({"error": f"{identity.username} does not have an account on {domain}"}), HTTP_BAD_REQUEST
     except WikimediaAPIError as exc:
-        _log.warning("digest subscription refused: %s identity check failed on %s: %s", exc.code, domain, exc)
+        _log.warning("digest subscription refused: Wikimedia identity check failed")
         return jsonify({"error": clean_error(str(exc)), "code": exc.code}), HTTP_BAD_GATEWAY
     now = utcnow()
     with db.session_scope() as session:

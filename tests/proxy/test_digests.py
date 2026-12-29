@@ -2206,7 +2206,7 @@ def test_digest_subscription_adopts_the_official_global_id_for_an_older_session(
         assert session.get(User, user_id).wikimedia_global_user_id == "9001"
 
 
-def test_digest_subscription_requires_resolvable_connected_identity(monkeypatch):
+def test_digest_subscription_requires_resolvable_connected_identity(monkeypatch, caplog):
     client, _user_id = _authenticated_digest_client(global_id=None)
     response = client.post(
         "/v1/digests/subscriptions/",
@@ -2216,7 +2216,8 @@ def test_digest_subscription_requires_resolvable_connected_identity(monkeypatch)
     assert response.status_code == 400
     assert "sign out and sign in again" in response.get_json()["error"]
 
-    client, _user_id = _authenticated_digest_client()
+    assert f"for user {_user_id}" not in caplog.text
+    client, _user_id = _authenticated_digest_client(global_id="91827635")
     monkeypatch.setattr(v1_digests_api, "WikimediaIdentityProvider", lambda: SimpleNamespace(lookup=lambda _gid: None))
     response = client.post(
         "/v1/digests/subscriptions/",
@@ -2224,9 +2225,11 @@ def test_digest_subscription_requires_resolvable_connected_identity(monkeypatch)
         headers={"X-CSRF-Token": "token"},
     )
     assert response.status_code == 502
+    assert "identity lookup" in caplog.text
+    assert "91827635" not in caplog.text
 
 
-def test_digest_subscription_reports_misconfigured_wikimedia_headers(monkeypatch):
+def test_digest_subscription_reports_misconfigured_wikimedia_headers(monkeypatch, caplog):
     """A rejected header envvar is a server misconfiguration, not an upstream outage."""
     client, _user_id = _authenticated_digest_client()
     monkeypatch.setattr(
@@ -2246,12 +2249,14 @@ def test_digest_subscription_reports_misconfigured_wikimedia_headers(monkeypatch
         headers={"X-CSRF-Token": "token"},
     )
     assert response.status_code == 500
+    assert "configuration is invalid" in caplog.text
+    assert "WIKIMEDIA_ACCESS_TOKEN" not in caplog.text
     # The variable name is the actionable part and is safe to surface; the
     # value it holds is a credential and never appears in the message.
     assert "WIKIMEDIA_ACCESS_TOKEN" in response.get_json()["error"]
 
 
-def test_digest_subscription_handles_local_identity_and_confirmation_failures(monkeypatch):
+def test_digest_subscription_handles_local_identity_and_confirmation_failures(monkeypatch, caplog):
     client, _user_id = _authenticated_digest_client()
     identity = SimpleNamespace(username="DigestUser")
     monkeypatch.setattr(
@@ -2283,6 +2288,9 @@ def test_digest_subscription_handles_local_identity_and_confirmation_failures(mo
         headers={"X-CSRF-Token": "token"},
     )
     assert broken.status_code == 502
+    assert "identity check failed" in caplog.text
+    assert "API unavailable" not in caplog.text
+    assert "en.wikipedia.org" not in caplog.text
     assert broken.get_json()["code"] == "readonly"
 
     class EmailFailureWiki(FakeWiki):

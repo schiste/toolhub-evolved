@@ -7891,6 +7891,47 @@ def test_oauth_callback_succeeds_in_production_style_config(client, monkeypatch)
     assert client.get("/v1/user/").get_json()["authenticated"] is True
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        toolhub.ToolhubAPIError(401, {"error": "invalid_grant", "description": "private-sentinel"}),
+        toolhub.ToolhubAPIError(401, {"error": ["private-sentinel"]}),
+        toolhub.ToolhubAPIError(401, "private-sentinel"),
+        toolhub.requests.HTTPError(response=FakeResp({"error": "private-sentinel"}, status=400)),
+        toolhub.requests.HTTPError(response=TextResp()),
+        toolhub.requests.HTTPError("private-sentinel"),
+        toolhub.requests.ConnectionError("private-sentinel"),
+    ],
+)
+def test_oauth_failure_logs_exclude_payloads(client, monkeypatch, caplog, failure):
+    configure_oauth(monkeypatch)
+
+    def rejected(**kwargs):
+        raise failure
+
+    monkeypatch.setattr(toolhub, "exchange_code", rejected)
+    state = start_login(client)
+    response = client.get(f"/oauth/callback?code=c&state={state}")
+    assert response.headers["Location"] == "/?login=error"
+    assert "oauth sign-in failed" in caplog.text
+    assert "private-sentinel" not in caplog.text
+    assert "plain upstream error" not in caplog.text
+    if isinstance(failure, toolhub.ToolhubAPIError) and isinstance(failure.payload, dict):
+        if failure.payload.get("error") == "invalid_grant":
+            assert "invalid_grant" in caplog.text
+
+
+def test_oauth_account_lookup_logs_exclude_identity_and_details(monkeypatch, caplog):
+    def unavailable(*args):
+        raise toolhub.requests.ConnectionError("private-sentinel")
+
+    monkeypatch.setattr(toolhub, "account_detail", unavailable)
+    assert backend.oauth._global_user_id_at_login("account-sentinel", "access") == ""
+    assert "ConnectionError" in caplog.text
+    assert "account-sentinel" not in caplog.text
+    assert "private-sentinel" not in caplog.text
+
+
 def test_oauth_callback_logs_a_distinguishable_reason_for_each_failure(client, monkeypatch, caplog):
     configure_oauth(monkeypatch)
 
@@ -7910,14 +7951,15 @@ def test_oauth_callback_logs_a_distinguishable_reason_for_each_failure(client, m
     # Toolhub naming the cause is the whole point: invalid_client vs invalid_grant is
     # the difference between a bad secret and a stale code.
     def failing_post(*_a, **_k):
-        resp = FakeResp({"error": "invalid_client"}, status=401)
+        resp = FakeResp({"error": "invalid_client", "error_description": "private-sentinel"}, status=401)
         raise toolhub.requests.HTTPError(response=resp)
 
     monkeypatch.setattr(toolhub.requests, "post", failing_post)
     state = start_login(client)
     text = attempt(call=lambda: client.get(f"/oauth/callback?code=c&state={state}"))
     assert "token endpoint returned HTTP 401" in text
-    assert "invalid_client" in text, "Toolhub's own error body must reach the log"
+    assert "invalid_client" in text
+    assert "private-sentinel" not in text
 
     monkeypatch.setattr(
         toolhub.requests, "post", lambda *_a, **_k: (_ for _ in ()).throw(toolhub.requests.ConnectionError("down"))

@@ -25,19 +25,44 @@ HTTP_NOT_FOUND = 404
 _log = logging.getLogger(__name__)
 
 
-def _login_failed(reason: str, detail: object = None) -> Response:
-    """Log why a sign-in attempt failed, then send the user to the generic error page.
+# Only known protocol errors can be logged. Upstream descriptions, arbitrary
+# error names and exception messages may contain credentials or user details.
+_OAUTH_ERRORS = frozenset(
+    {
+        "access_denied",
+        "invalid_client",
+        "invalid_grant",
+        "invalid_request",
+        "invalid_scope",
+        "redirect_uri_mismatch",
+        "server_error",
+        "temporarily_unavailable",
+        "unauthorized_client",
+        "unsupported_grant_type",
+    }
+)
 
-    The user-facing outcome stays deliberately vague — a sign-in page should not
-    explain which half of the handshake broke. But swallowing the reason entirely
-    makes a broken OAuth app indistinguishable from a stale nonce, which is exactly
-    the position this endpoint was in: every failure looked identical from outside.
-    Toolhub's own error body (invalid_client, invalid_grant, redirect_uri_mismatch)
-    is the thing that identifies the fault, so it goes to the log. Codes and tokens
-    are never included.
-    """
-    _log.warning("oauth sign-in failed: %s%s", reason, f" — {detail}" if detail is not None else "")
+
+def _oauth_error_code(payload: object) -> str:
+    code = payload.get("error") if isinstance(payload, dict) else None
+    return code if isinstance(code, str) and code in _OAUTH_ERRORS else ""
+
+
+def _login_failed(reason: str, detail: str = "") -> Response:
+    """Keep operator diagnostics separate from the generic sign-in response."""
+    _log.warning("oauth sign-in failed: %s%s", reason, f" — {detail}" if detail else "")
     return redirect("/?login=error")
+
+
+def _token_rejected(response: requests.Response | None) -> Response:
+    if response is None:
+        return _login_failed("token endpoint returned HTTP ?")
+    try:
+        code = _oauth_error_code(response.json())
+    except (ValueError, RecursionError):
+        # Non-JSON and deeply nested bodies still have a useful HTTP status.
+        code = ""
+    return _login_failed(f"token endpoint returned HTTP {response.status_code}", code)
 
 
 def configured() -> bool:
@@ -208,7 +233,7 @@ def _global_user_id_at_login(toolhub_user_id: str, access_token: str) -> str:
     try:
         return toolhub.wikimedia_global_user_id(toolhub.account_detail(toolhub_user_id, access_token))
     except (requests.RequestException, toolhub.ToolhubAPIError, toolhub.ToolhubAuthError, ValueError) as exc:
-        _log.warning("could not read the Wikimedia global account id for Toolhub user %s: %s", toolhub_user_id, exc)
+        _log.warning("could not read the Wikimedia global account id: %s", type(exc).__name__)
         return ""
 
 
@@ -228,15 +253,11 @@ def oauth_callback() -> Response:
             toolhub_user_id, str(token_payload["access_token"])
         )
     except toolhub.ToolhubAPIError as exc:
-        return _login_failed(f"Toolhub rejected the exchange (HTTP {exc.status_code})", exc.payload)
+        return _login_failed(f"Toolhub rejected the exchange (HTTP {exc.status_code})", _oauth_error_code(exc.payload))
     except requests.HTTPError as exc:
-        # exchange_code raises this via raise_for_status; the body names the cause,
-        # e.g. invalid_client (bad secret) or redirect_uri_mismatch (wrong registration).
-        body = exc.response.text[:500] if exc.response is not None else None
-        status = exc.response.status_code if exc.response is not None else "?"
-        return _login_failed(f"token endpoint returned HTTP {status}", body)
+        return _token_rejected(exc.response)
     except (requests.RequestException, toolhub.ToolhubAuthError, KeyError, ValueError) as exc:
-        return _login_failed(f"{type(exc).__name__} during the exchange", exc)
+        return _login_failed(f"{type(exc).__name__} during the exchange")
     try:
         uid, epoch = _persist_login(
             toolhub_user_id=toolhub_user_id,
