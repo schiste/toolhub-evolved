@@ -6,8 +6,11 @@ The browser writes to our CSRF-protected /v1 endpoints; those endpoints use the
 per-user grant stored here to call the official Toolhub API.
 """
 
+import re
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from json import dumps, loads
+from typing import NotRequired, TypedDict, TypeGuard
 from urllib.parse import urlencode
 
 import requests
@@ -77,7 +80,54 @@ def authorize_url(*, state: str, redirect_uri: str) -> str:
     return f"{base_url()}/o/authorize/?{params}"
 
 
-def exchange_code(*, code: str, redirect_uri: str) -> dict[str, object]:
+MAX_USERNAME_LENGTH = 255
+
+
+class OAuthGrant(TypedDict):
+    """Validated fields of a Toolhub grant. Preserve extensions on the source mapping."""
+
+    access_token: str
+    refresh_token: NotRequired[str | None]
+    scope: NotRequired[str | None]
+    token_type: NotRequired[str | None]
+    expires_in: NotRequired[int | str | None]
+
+
+class ToolhubProfile(TypedDict):
+    """Required account fields on a successful login."""
+
+    id: int | str
+    username: str
+
+
+def _valid_credential(value: object) -> TypeGuard[str]:
+    return isinstance(value, str) and bool(value.strip()) and "\r" not in value and "\n" not in value
+
+
+def _optional_text(value: object, limit: int) -> bool:
+    return value is None or (isinstance(value, str) and len(value) <= limit)
+
+
+def _valid_grant(payload: object) -> TypeGuard[OAuthGrant]:
+    if not isinstance(payload, dict) or not _valid_credential(payload.get("access_token")):
+        return False
+    refresh = payload.get("refresh_token")
+    return (
+        (refresh is None or refresh == "" or _valid_credential(refresh))
+        and _optional_text(payload.get("token_type"), 32)
+        and _optional_text(payload.get("scope"), 255)
+        and (payload.get("expires_in") is None or _expires_at(payload) is not None)
+    )
+
+
+def _grant_payload(payload: object) -> OAuthGrant:
+    if not _valid_grant(payload):
+        msg = "Official Toolhub returned an invalid grant"
+        raise ToolhubAuthError(msg)
+    return payload
+
+
+def exchange_code(*, code: str, redirect_uri: str) -> OAuthGrant:
     """Exchange an authorization code for official Toolhub tokens."""
     client = oauth_client()
     if client is None:
@@ -96,12 +146,12 @@ def exchange_code(*, code: str, redirect_uri: str) -> dict[str, object]:
     )
     try:
         resp.raise_for_status()
-        return resp.json()
+        return _grant_payload(resp.json())
     finally:
         outbound.close_response(resp)
 
 
-def refresh_grant(refresh_token: str) -> dict[str, object]:
+def refresh_grant(refresh_token: str) -> OAuthGrant:
     """Refresh an official Toolhub OAuth token."""
     client = oauth_client()
     if client is None:
@@ -119,15 +169,34 @@ def refresh_grant(refresh_token: str) -> dict[str, object]:
     )
     try:
         resp.raise_for_status()
-        return resp.json()
+        return _grant_payload(resp.json())
     finally:
         outbound.close_response(resp)
 
 
-def current_user(access_token: str) -> dict[str, object]:
+def _account_id(value: object) -> str:
+    if not isinstance(value, (int, str)) or isinstance(value, bool):
+        return ""
+    text = str(value).strip()
+    return text if re.fullmatch(r"[1-9][0-9]{0,63}", text) else ""
+
+
+def _valid_profile(data: object) -> TypeGuard[ToolhubProfile]:
+    if not isinstance(data, dict) or data.get("is_authenticated", True) is not True:
+        return False
+    username = data.get("username")
+    return (
+        bool(_account_id(data.get("id")))
+        and isinstance(username, str)
+        and bool(username.strip())
+        and len(username) <= MAX_USERNAME_LENGTH
+    )
+
+
+def current_user(access_token: str) -> ToolhubProfile:
     """Fetch the official Toolhub identity represented by an access token."""
     data, _status = request_with_token("GET", "/api/user/", access_token=access_token)
-    if not isinstance(data, dict) or data.get("is_authenticated") is False:
+    if not _valid_profile(data):
         msg = "Official Toolhub did not return an authenticated user"
         raise ToolhubAuthError(msg)
     return data
@@ -145,7 +214,7 @@ def account_detail(toolhub_user_id: str | int, access_token: str) -> dict[str, o
     return data if isinstance(data, dict) else {}
 
 
-def wikimedia_global_user_id(profile: dict[str, object]) -> str:
+def wikimedia_global_user_id(profile: Mapping[str, object]) -> str:
     """Return the stable Wikimedia global account id in a Toolhub user row."""
     social_auth = profile.get("social_auth")
     if not isinstance(social_auth, list):
@@ -153,24 +222,25 @@ def wikimedia_global_user_id(profile: dict[str, object]) -> str:
     for identity in social_auth:
         if not isinstance(identity, dict) or str(identity.get("provider") or "").casefold() != "wikimedia":
             continue
-        value = str(identity.get("uid") or "").strip()
+        value = _account_id(identity.get("uid"))
         if value:
-            return value[:64]
+            return value
     return ""
 
 
-def _expires_at(token_payload: dict[str, object]) -> datetime | None:
+def _expires_at(token_payload: Mapping[str, object]) -> datetime | None:
     raw = token_payload.get("expires_in")
-    try:
-        seconds = int(raw)
-    except (TypeError, ValueError):
+    if not isinstance(raw, (str, int)) or isinstance(raw, bool):
         return None
-    return datetime.now(tz=UTC).replace(tzinfo=None) + timedelta(seconds=seconds)
+    try:
+        return datetime.now(tz=UTC).replace(tzinfo=None) + timedelta(seconds=int(raw))
+    except (ValueError, OverflowError):
+        return None
 
 
-def store_grant(s: Session, user_id: int, token_payload: dict[str, object]) -> None:
+def store_grant(s: Session, user_id: int, token_payload: OAuthGrant) -> None:
     """Store or replace a grant inside the caller's account transaction."""
-    access_token = token_crypto.encrypt(str(token_payload["access_token"]))
+    access_token = token_crypto.encrypt(token_payload["access_token"])
     refresh = token_payload.get("refresh_token")
     row = s.get(ToolhubToken, user_id)
     if row is None:
@@ -178,14 +248,14 @@ def store_grant(s: Session, user_id: int, token_payload: dict[str, object]) -> N
         s.add(row)
     row.access_token = access_token
     if refresh:
-        row.refresh_token = token_crypto.encrypt(str(refresh))
+        row.refresh_token = token_crypto.encrypt(refresh)
     row.token_type = str(token_payload.get("token_type") or "Bearer")
     row.scope = str(token_payload.get("scope") or SCOPES)
     row.expires_at = _expires_at(token_payload)
     row.updated_at = utcnow()
 
 
-def save_grant(user_id: int, token_payload: dict[str, object]) -> None:
+def save_grant(user_id: int, token_payload: OAuthGrant) -> None:
     """Store or replace the official Toolhub OAuth grant for a local user."""
     with db.session_scope() as s:
         store_grant(s, user_id, token_payload)
@@ -238,10 +308,10 @@ def _load_grant(user_id: int) -> ToolhubToken:
                 msg = "Official Toolhub authorization expired"
                 raise ToolhubAuthError(msg)
             refreshed = refresh_grant(refresh)
-            access = str(refreshed["access_token"])
+            access = refreshed["access_token"]
             row.access_token = token_crypto.encrypt(access)
-            if refreshed.get("refresh_token"):
-                refresh = str(refreshed["refresh_token"])
+            if rotated := refreshed.get("refresh_token"):
+                refresh = rotated
                 row.refresh_token = token_crypto.encrypt(refresh)
             row.token_type = str(refreshed.get("token_type") or row.token_type or "Bearer")
             row.scope = str(refreshed.get("scope") or row.scope or SCOPES)

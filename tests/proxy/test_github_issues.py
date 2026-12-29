@@ -107,3 +107,28 @@ def test_publish_issue_raises_when_response_is_incomplete(monkeypatch):
     monkeypatch.setattr(github_issues.requests, "post", lambda *a, **k: FakeResponse(201, {"number": "not-an-int"}))
     with pytest.raises(github_issues.IssueIncompleteError):
         github_issues.publish_issue("Title", "Body")
+
+
+@pytest.mark.parametrize("reply", [
+    [], None, {"number": True, "html_url": "https://github.com/acme/docs/issues/1"},
+    {"number": 0, "html_url": "https://github.com/acme/docs/issues/0"},
+    {"number": 1, "html_url": {}}, {"number": 1, "html_url": "https://example.org/acme/docs/issues/1"},
+    {"number": 1, "html_url": "https://github.com/acme/docs/issues/2"},
+    {"number": 1, "html_url": "https://github.com/other/docs/issues/1"},
+])
+def test_publish_issue_requires_matching_repository_and_positive_number(monkeypatch, reply):
+    monkeypatch.setenv("TOOLHUB_GITHUB_TOKEN", "test-token")
+    monkeypatch.setenv("TOOLHUB_GITHUB_REPOSITORY", "acme/docs")
+    monkeypatch.setattr(github_issues.requests, "post", lambda *a, **k: FakeResponse(201, reply))
+    with pytest.raises(github_issues.IssueIncompleteError):
+        github_issues.publish_issue("Title", "Body")
+
+
+def test_publish_issue_preserves_canonical_github_path_case(monkeypatch):
+    monkeypatch.setenv("TOOLHUB_GITHUB_TOKEN", "test-token")
+    monkeypatch.setenv("TOOLHUB_GITHUB_REPOSITORY", "acme/docs")
+    reply = {"number": 1, "html_url": "https://github.com/Acme/Docs/issues/1"}
+    monkeypatch.setattr(github_issues.requests, "post", lambda *a, **k: FakeResponse(201, reply))
+    assert github_issues.publish_issue("Title", "Body") == {
+        "number": 1, "url": reply["html_url"], "repository": "acme/docs",
+    }

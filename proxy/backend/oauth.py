@@ -9,6 +9,7 @@ to perform official Toolhub writes on the user's behalf.
 
 import logging
 import secrets
+from typing import NewType
 
 import requests
 from flask import Blueprint, Response, jsonify, redirect, request, session, url_for
@@ -184,25 +185,29 @@ def oauth_login() -> Response:
     return redirect(toolhub.authorize_url(state=state, redirect_uri=callback))
 
 
-def _callback_preconditions(state: object, redirect_uri: str | None) -> Response | None:
-    """Return the refusal for a callback that must not reach the token exchange."""
+def _callback_preconditions(state: object, redirect_uri: object) -> Response | str:
+    """Return the validated redirect URI or a refusal before the token exchange."""
     if not configured():
         return _login_failed("Toolhub OAuth is not configured")
-    if redirect_uri is None:
+    if not isinstance(redirect_uri, str):
         return _login_failed("no trusted callback URL (set TOOLHUB_EVOLVED_BASE_URL)")
     if not state or not request.args.get("code"):
         return _login_failed("callback arrived without a stored state or a code")
     if not secrets.compare_digest(str(request.args.get("state", "")), str(state)):
         return _login_failed("state mismatch (stale tab, or the session was replaced mid-flow)")
-    return None
+    return redirect_uri
+
+
+_ToolhubUserId = NewType("_ToolhubUserId", str)
+_WikimediaGlobalId = NewType("_WikimediaGlobalId", str)
 
 
 def _persist_login(
     *,
-    toolhub_user_id: str,
+    toolhub_user_id: _ToolhubUserId,
     username: str,
-    wikimedia_global_user_id: str,
-    token_payload: dict[str, object],
+    wikimedia_global_user_id: _WikimediaGlobalId,
+    token_payload: toolhub.OAuthGrant,
 ) -> tuple[int, int]:
     """Commit the authentication authority without touching derived identity rows."""
 
@@ -228,7 +233,7 @@ def _persist_login(
     return db.run_with_lock_retry(persist)
 
 
-def _global_user_id_at_login(toolhub_user_id: str, access_token: str) -> str:
+def _global_user_id_at_login(toolhub_user_id: _ToolhubUserId, access_token: str) -> str:
     """Read the Wikimedia global account id from the account's own Toolhub row.
 
     Sign-in identity comes from /api/user/, whose CurrentUser serializer has no
@@ -253,16 +258,17 @@ def _global_user_id_at_login(toolhub_user_id: str, access_token: str) -> str:
 def oauth_callback() -> Response:
     """Exchange the code, fetch the Toolhub user, sign into Evolved."""
     state = session.pop("oauth_state", None)
-    redirect_uri = session.pop("oauth_redirect_uri", None) or _callback_url()
-    rejected = _callback_preconditions(state, redirect_uri)
-    if rejected is not None:
-        return rejected
+    redirect_uri = _callback_preconditions(state, session.pop("oauth_redirect_uri", None) or _callback_url())
+    if not isinstance(redirect_uri, str):
+        return redirect_uri
     try:
         token_payload = toolhub.exchange_code(code=request.args["code"], redirect_uri=redirect_uri)
-        profile = toolhub.current_user(str(token_payload["access_token"]))
-        toolhub_user_id, username = str(profile["id"]), str(profile["username"])
-        wikimedia_global_user_id = toolhub.wikimedia_global_user_id(profile) or _global_user_id_at_login(
-            toolhub_user_id, str(token_payload["access_token"])
+        profile = toolhub.current_user(token_payload["access_token"])
+        toolhub_user_id = _ToolhubUserId(str(profile["id"]).strip())
+        username = profile["username"]
+        wikimedia_global_user_id = _WikimediaGlobalId(
+            toolhub.wikimedia_global_user_id(profile)
+            or _global_user_id_at_login(toolhub_user_id, token_payload["access_token"])
         )
     except toolhub.ToolhubAPIError as exc:
         _log_provider_failure(exc.payload)

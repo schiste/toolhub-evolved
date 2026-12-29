@@ -8346,3 +8346,84 @@ def test_collection_values_are_invalid_enum_fields(client, value):
     assert client.put(
         "/v1/moderation/public-data/tool-records/1/", json={"reviewStatus": value}, headers=headers
     ).status_code == 400
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        [], None, {}, {"access_token": []}, {"access_token": "  "},
+        {"access_token": "one\ntwo"}, {"access_token": "at", "refresh_token": {}},
+        {"access_token": "at", "token_type": False}, {"access_token": "at", "token_type": "x" * 33},
+        {"access_token": "at", "scope": ["read"]}, {"access_token": "at", "scope": "x" * 256},
+        {"access_token": "at", "expires_in": True}, {"access_token": "at", "expires_in": []},
+        {"access_token": "at", "expires_in": "tomorrow"}, {"access_token": "at", "expires_in": 10**30},
+    ],
+)
+def test_oauth_exchange_rejects_bad_grants(monkeypatch, reply):
+    configure_oauth(monkeypatch)
+    monkeypatch.setattr(toolhub.requests, "post", lambda *a, **k: FakeResp(reply))
+    with pytest.raises(toolhub.ToolhubAuthError):
+        toolhub.exchange_code(code="c", redirect_uri="https://evolved.example/oauth/callback")
+
+
+def test_oauth_exchange_keeps_optional_grant_fields_and_extensions(monkeypatch):
+    configure_oauth(monkeypatch)
+    payload = {"access_token": "at", "refresh_token": None, "scope": "", "expires_in": "3600", "extra": 7}
+    monkeypatch.setattr(toolhub.requests, "post", lambda *a, **k: FakeResp(payload))
+    assert toolhub.exchange_code(code="c", redirect_uri="https://evolved.example/oauth/callback") == payload
+    profile = {"id": "42", "username": "Ada", "extra": True}
+    monkeypatch.setattr(toolhub.requests, "request", lambda *a, **k: FakeResp(profile))
+    assert toolhub.current_user("at") == profile
+
+
+@pytest.mark.parametrize(
+    "updates",
+    [
+        {"id": True}, {"id": False}, {"id": None}, {"id": -1}, {"id": 0}, {"id": []},
+        {"id": "not-a-number"}, {"id": "1" * 65}, {"username": {}}, {"username": " "},
+        {"username": "A" * 256}, {"is_authenticated": "false"},
+    ],
+)
+def test_oauth_rejects_malformed_profile_fields(monkeypatch, updates):
+    profile = {"id": 7, "username": "Ada", **updates}
+    monkeypatch.setattr(toolhub.requests, "request", lambda *a, **k: FakeResp(profile))
+    with pytest.raises(toolhub.ToolhubAuthError):
+        toolhub.current_user("at")
+
+
+def test_oauth_malformed_profile_never_creates_a_user_or_grant(client, monkeypatch):
+    configure_oauth(monkeypatch)
+    monkeypatch.setattr(toolhub.requests, "post", lambda *a, **k: FakeResp({"access_token": "at"}))
+    monkeypatch.setattr(toolhub.requests, "request", lambda *a, **k: FakeResp({"id": None, "username": "Ada"}))
+    state = start_login(client)
+    assert client.get(f"/oauth/callback?code=c&state={state}").headers["Location"] == "/?login=error"
+    with db.session_scope() as s:
+        assert s.query(User).count() == s.query(ToolhubToken).count() == 0
+
+
+def test_oauth_bad_refresh_cannot_replace_the_stored_grant(client, monkeypatch):
+    configure_oauth(monkeypatch)
+    uid = add_user(wm_sub="refresh-failure")
+    toolhub.save_grant(uid, {"access_token": "old", "refresh_token": "keep", "expires_in": -120})
+    monkeypatch.setattr(toolhub.requests, "post", lambda *a, **k: FakeResp({"access_token": ["bad"]}))
+    with pytest.raises(toolhub.ToolhubAuthError):
+        toolhub._grant_for_user(uid)
+    assert stored_grant(uid) == ("old", "keep")
+
+
+def test_oauth_ignores_invalid_global_identity_in_favor_of_valid_one():
+    identities = [{"provider": "wikimedia", "uid": uid} for uid in (True, {}, ["bad"], "1" * 65, "160")]
+    assert toolhub.wikimedia_global_user_id({"social_auth": identities}) == "160"
+
+
+def test_oauth_callback_rejects_non_text_redirect_before_exchange(client, monkeypatch):
+    configure_oauth(monkeypatch)
+    state = start_login(client)
+    with client.session_transaction() as sess:
+        sess["oauth_redirect_uri"] = ["unexpected"]
+
+    def unexpected_exchange(**kwargs):
+        pytest.fail("invalid callback URI reached token exchange")
+
+    monkeypatch.setattr(toolhub, "exchange_code", unexpected_exchange)
+    assert client.get(f"/oauth/callback?code=c&state={state}").headers["Location"] == "/?login=error"

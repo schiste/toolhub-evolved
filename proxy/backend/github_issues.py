@@ -3,7 +3,7 @@
 
 import json
 from http import HTTPStatus
-from typing import Any
+from typing import TypedDict
 
 import requests
 
@@ -77,7 +77,7 @@ def _labels() -> list[str]:
     return [label.strip()[:50] for label in config.toolhub_github_issue_labels().split(",") if label.strip()]
 
 
-def _json_context(context: dict[str, Any]) -> str:
+def _json_context(context: dict[str, object]) -> str:
     try:
         encoded = json.dumps(context, ensure_ascii=False, indent=2, sort_keys=True)
     except (TypeError, ValueError):
@@ -85,7 +85,7 @@ def _json_context(context: dict[str, Any]) -> str:
     return encoded[:MAX_CONTEXT_CHARS]
 
 
-def render_body(description: str, context: dict[str, Any], reporter: str) -> str:
+def render_body(description: str, context: dict[str, object], reporter: str) -> str:
     """Build the public issue body from bounded, reviewable report fields."""
     body = "\n".join(
         [
@@ -104,13 +104,35 @@ def render_body(description: str, context: dict[str, Any], reporter: str) -> str
     return body[:MAX_BODY_CHARS]
 
 
-def publish_issue(title: str, body: str) -> dict[str, Any]:
+class PublishedIssue(TypedDict):
+    """Only the public identifiers from a verified issue response."""
+
+    number: int
+    url: str
+    repository: str
+
+
+def _published_issue(result: object, target: str) -> PublishedIssue:
+    if not isinstance(result, dict):
+        raise IssueIncompleteError
+    number = result.get("number")
+    html_url = result.get("html_url")
+    if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+        raise IssueIncompleteError
+    expected = f"https://github.com/{target}/issues/{number}"
+    if not isinstance(html_url, str) or not html_url.isascii() or html_url.lower() != expected.lower():
+        raise IssueIncompleteError
+    return {"number": number, "url": html_url, "repository": target}
+
+
+def publish_issue(title: str, body: str) -> PublishedIssue:
     """Create one issue through GitHub using the server-only configured token."""
     token = config.toolhub_github_token().strip()
-    if not token or not repository():
+    target = repository()
+    if not token or not target:
         raise IssueNotConfiguredError
-    url = f"{GITHUB_API}/repos/{repository()}/issues"
-    payload: dict[str, Any] = {"title": title[:MAX_TITLE], "body": body[:MAX_BODY_CHARS]}
+    url = f"{GITHUB_API}/repos/{target}/issues"
+    payload: dict[str, object] = {"title": title[:MAX_TITLE], "body": body[:MAX_BODY_CHARS]}
     labels = _labels()
     if labels:
         payload["labels"] = labels
@@ -136,11 +158,7 @@ def publish_issue(title: str, body: str) -> dict[str, Any]:
             result = response.json()
         except ValueError as exc:
             raise IssueUnreadableError from exc
-        number = result.get("number")
-        html_url = result.get("html_url")
-        if not isinstance(number, int) or not isinstance(html_url, str):
-            raise IssueIncompleteError
-        return {"number": number, "url": html_url, "repository": repository()}
+        return _published_issue(result, target)
     finally:
         if response is not None:
             outbound.close_response(response)
