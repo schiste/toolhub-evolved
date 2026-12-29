@@ -115,7 +115,7 @@ function localFallbackResponse(lastError, local = {}) {
 }
 
 const S = {
-	addtools: `<div class="container page at"><section class="panel account-data__section account-workbench__section" aria-labelledby="add-toolinfo-url-title">
+	addtools: `<section class="panel account-data__section account-workbench__section" aria-labelledby="add-toolinfo-url-title">
 		<div>
 			<div>
 				<h2 class="panel__title" id="add-toolinfo-url-title">Find or register toolinfo.json</h2>
@@ -193,8 +193,8 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 			</div>
 		</div>
 		<div data-crawler-runs><p class="empty">No local crawler runs recorded yet.</p></div>
-	</section></div>`,
-	addtools_empty: `<div class="container page at"><section class="panel account-data__section account-workbench__section" aria-labelledby="add-toolinfo-url-title">
+	</section>`,
+	addtools_empty: `<section class="panel account-data__section account-workbench__section" aria-labelledby="add-toolinfo-url-title">
 		<div>
 			<div>
 				<h2 class="panel__title" id="add-toolinfo-url-title">Find or register toolinfo.json</h2>
@@ -241,7 +241,7 @@ Missing: Issue tracker or feedback"><span class="meter" aria-hidden="true"><span
 			</div>
 		</div>
 		<div data-crawler-runs><p class="empty">No local crawler runs recorded yet.</p></div>
-	</section></div>`,
+	</section>`,
 	anno: `
 	<div class="container page le">
 		<a class="back" href="/tools/my-tool">← Back to My Tool</a>
@@ -582,9 +582,9 @@ test("viewToolForm edit not found → viewNotFound", async () => {
 	assert.deepEqual(r, viewNotFound());
 });
 
-/* ---------------- viewAddTools render ---------------- */
+/* ---------------- toolRegistrationWorkspace render ---------------- */
 
-test("viewAddTools with urls + submissions", async () => {
+test("toolRegistrationWorkspace with urls + submissions", async () => {
 	// two URLs so urlRows().join("") is observable (a join("X") mutant inserts X between <li>s)
 	h.crawlerUrls.mockReturnValue([
 		{ url: "https://a.example/toolinfo.json" },
@@ -592,12 +592,12 @@ test("viewAddTools with urls + submissions", async () => {
 	]);
 	h.toolNewMap.mockReturnValue({ "sub-1": {} });
 	h.newToolBase.mockReturnValue(toolFixture("sub-1", { title: "Sub One" }));
-	const r = tf.viewAddTools();
-	assert.equal(r.title, "My tools - Toolhub");
+	const r = tf.toolRegistrationWorkspace();
+	assert.ok(r.html.includes("add-toolinfo-url-title"));
 	expect("addtools", r.html);
 });
 
-test("viewAddTools renders URL sync labels, official ids, and last errors", async () => {
+test("toolRegistrationWorkspace renders URL sync labels, official ids, and last errors", async () => {
 	h.crawlerUrls.mockReturnValue([
 		{
 			url: "https://err.example/toolinfo.json",
@@ -607,7 +607,7 @@ test("viewAddTools renders URL sync labels, official ids, and last errors", asyn
 			lastError: "Rejected upstream"
 		}
 	]);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	assert.ok(r.html.includes("Saved locally after Toolhub rejected it"));
 	assert.ok(r.html.includes("Retry available"));
 	assert.ok(r.html.includes("Rejected upstream"));
@@ -618,7 +618,7 @@ test("mount addtools loads recent local crawler runs", async () => {
 	h.backendGetJson.mockResolvedValue({
 		results: [{ ok: false, urlsCount: 2, added: 1, updated: 0, endedAt: "2026-07-26T10:00:00Z", errors: ["bad"] }]
 	});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	await tick();
@@ -635,7 +635,7 @@ test("mount addtools renders successful crawler runs and ignores run-load failur
 			{ ok: true }
 		]
 	});
-	let r = tf.viewAddTools();
+	let r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	await tick();
@@ -644,7 +644,7 @@ test("mount addtools renders successful crawler runs and ignores run-load failur
 	assert.ok(document.querySelector("[data-crawler-runs]").textContent.includes("2026-07-26T12:00:00Z"));
 
 	h.backendGetJson.mockResolvedValueOnce({});
-	r = tf.viewAddTools();
+	r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	await tick();
@@ -653,7 +653,7 @@ test("mount addtools renders successful crawler runs and ignores run-load failur
 	);
 
 	h.backendGetJson.mockRejectedValueOnce(new Error("runs down"));
-	r = tf.viewAddTools();
+	r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	await tick();
@@ -662,10 +662,10 @@ test("mount addtools renders successful crawler runs and ignores run-load failur
 	);
 });
 
-test("viewAddTools empty", async () => {
+test("toolRegistrationWorkspace empty", async () => {
 	h.crawlerUrls.mockReturnValue([]);
 	h.toolNewMap.mockReturnValue({});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	expect("addtools_empty", r.html);
 });
 
@@ -1297,10 +1297,10 @@ test("mount create: type change triggers suggestions", async () => {
 	assert.ok([...document.querySelectorAll(".dupes__name")].some((n) => n.textContent === "Typed"));
 });
 
-/* ---------------- viewAddTools mount ---------------- */
+/* ---------------- toolRegistrationWorkspace mount ---------------- */
 
 test("mount addtools: valid url without Toolhub sign-in is blocked", () => {
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	h.crawlerUrls.mockReturnValue([{ url: "https://added.example/toolinfo.json" }]);
@@ -1321,7 +1321,7 @@ test("mount addtools: signed-in URL registration stores the official crawler id"
 		syncStatus: "official",
 		toolhub: { id: 9 }
 	});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	h.crawlerUrls.mockReturnValue([{ url: "https://added.example/toolinfo.json", id: 9 }]);
@@ -1355,7 +1355,7 @@ test("mount addtools: homepage URL discovers root toolinfo before registration",
 		syncStatus: "official",
 		toolhub: { id: 9 }
 	});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	h.crawlerUrls.mockReturnValue([{ url: "https://added.example/toolinfo.json", id: 9 }]);
@@ -1387,7 +1387,7 @@ test("mount addtools: sitemap discovery registers the sitemap toolinfo URL", asy
 		toolinfoUrl: "https://added.example/meta/toolinfo.json"
 	});
 	h.officialWrite.mockResolvedValue({ result: "official", syncStatus: "official", toolhub: {} });
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-url", "https://added.example/app");
@@ -1409,7 +1409,7 @@ test("mount addtools: discovery miss renders a not-found row and does not regist
 		lastError: "toolinfo.json not found at root or in sitemap.xml",
 		attempts: [{ url: "https://missing.example/toolinfo.json" }, { url: "https://missing.example/sitemap.xml" }]
 	});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-url", "https://missing.example/app");
@@ -1429,7 +1429,7 @@ test("mount addtools: discovery miss renders a not-found row and does not regist
 test("mount addtools: signed-in URL registration without an id is kept as official", async () => {
 	h.officialWriteAvailable.mockReturnValue(true);
 	h.officialWrite.mockResolvedValue({ result: "official", syncStatus: "official", toolhub: {} });
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	h.crawlerUrls.mockReturnValue([{ url: "https://added.example/toolinfo.json" }]);
@@ -1452,7 +1452,7 @@ test("mount addtools: Toolhub rejection keeps a local URL fallback", async () =>
 			url: "https://added.example/toolinfo.json"
 		})
 	);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	h.crawlerUrls.mockReturnValue([{ url: "https://added.example/toolinfo.json" }]);
@@ -1480,7 +1480,7 @@ test("mount addtools: sparse Toolhub fallback keeps the submitted URL with unkno
 		syncStatus: "local_fallback",
 		local: { source: "local", syncStatus: "local_fallback" }
 	});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-url", "https://added.example/toolinfo.json");
@@ -1499,7 +1499,7 @@ test("mount addtools: sparse Toolhub fallback keeps the submitted URL with unkno
 test("mount addtools: backend transport failure does not create a local URL", async () => {
 	h.officialWriteAvailable.mockReturnValue(true);
 	h.officialWrite.mockRejectedValue(new Error("session expired"));
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-url", "https://added.example/toolinfo.json");
@@ -1518,7 +1518,7 @@ test("mount addtools: backend crawler URL validation is shown on the field", asy
 			validationErrors: [{ field: "url", message: "crawler URL must include a host." }]
 		})
 	);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-url", "https://added.example/toolinfo.json");
@@ -1541,7 +1541,7 @@ test("mount addtools: retrying a local URL fallback publishes to Toolhub", async
 		toolhub: { id: 9 },
 		local: { url: "https://retry.example/toolinfo.json", officialId: 9 }
 	});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	document.querySelector("[data-url-retry]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1565,7 +1565,7 @@ test("mount addtools: URL retry can use Toolhub id without a local payload", asy
 		syncStatus: "official",
 		toolhub: { id: 10 }
 	});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	document.querySelector("[data-url-retry]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1582,7 +1582,7 @@ test("mount addtools: URL retry without a local id is ignored", async () => {
 	h.crawlerUrls.mockReturnValue([
 		{ url: "https://retry.example/toolinfo.json", localId: 13, syncStatus: "local_fallback" }
 	]);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	document.querySelector("[data-url-retry]").setAttribute("data-url-retry", "");
@@ -1602,7 +1602,7 @@ test("mount addtools: URL retry with a nonnumeric local id skips local id metada
 		syncStatus: "official",
 		toolhub: { id: 11 }
 	});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	document.querySelector("[data-url-retry]").setAttribute("data-url-retry", "abc");
@@ -1627,7 +1627,7 @@ test("mount addtools: retrying a URL fallback can remain local", async () => {
 			localId: 13
 		})
 	);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	document.querySelector("[data-url-retry]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1656,7 +1656,7 @@ test("mount addtools: sparse URL retry fallback shows an unknown-error message",
 		syncStatus: "local_fallback",
 		local: { source: "local", syncStatus: "local_fallback" }
 	});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	document.querySelector("[data-url-retry]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1677,7 +1677,7 @@ test("mount addtools: URL retry transport failure keeps the fallback row", async
 		{ url: "https://retry.example/toolinfo.json", localId: 13, syncStatus: "local_fallback" }
 	]);
 	h.officialWrite.mockRejectedValue(new Error("session expired"));
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	document.querySelector("[data-url-retry]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1688,7 +1688,7 @@ test("mount addtools: URL retry transport failure keeps the fallback row", async
 });
 
 test("mount addtools: invalid url is rejected (focused, not added)", () => {
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-url", "nope");
@@ -1698,7 +1698,7 @@ test("mount addtools: invalid url is rejected (focused, not added)", () => {
 });
 
 test("mount addtools: empty url submit is a no-op", () => {
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-url", "");
@@ -1708,7 +1708,7 @@ test("mount addtools: empty url submit is a no-op", () => {
 
 test("mount addtools: removing a url updates the list", () => {
 	h.crawlerUrls.mockReturnValue([{ url: "https://x.example/toolinfo.json" }]);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	h.crawlerUrls.mockReturnValue([]);
@@ -1722,7 +1722,7 @@ test("mount addtools: removing a url updates the list", () => {
 test("mount addtools: removing an official url asks Toolhub to delete it", async () => {
 	h.officialWriteAvailable.mockReturnValue(true);
 	h.crawlerUrls.mockReturnValue([{ url: "https://x.example/toolinfo.json", id: 12 }]);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	h.crawlerUrls.mockReturnValue([]);
@@ -1738,7 +1738,7 @@ test("mount addtools: failed official url delete keeps the local url and explain
 	h.officialWriteAvailable.mockReturnValue(true);
 	h.officialWrite.mockRejectedValue(new Error("delete failed"));
 	h.crawlerUrls.mockReturnValue([{ url: "https://x.example/toolinfo.json", id: 12 }]);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	h.crawlerUrls.mockReturnValue([]);
@@ -1757,7 +1757,7 @@ test("mount addtools: failed local fallback delete keeps the local url", async (
 	h.crawlerUrls.mockReturnValue([
 		{ url: "https://x.example/toolinfo.json", localId: 13, source: "local", syncStatus: "local_fallback" }
 	]);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	h.crawlerUrls.mockReturnValue([]);
@@ -1772,7 +1772,7 @@ test("mount addtools: failed local fallback delete keeps the local url", async (
 
 test("mount addtools: url-list click outside a remove button is a no-op", () => {
 	h.crawlerUrls.mockReturnValue([{ url: "https://x.example/toolinfo.json" }]);
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	document.querySelector("[data-url-list]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1783,7 +1783,7 @@ test("mount addtools: ingest success shows summary and refreshes grid", () => {
 	h.ingestToolinfo.mockReturnValue({ added: 2, updated: 1 }); // no `errors` key → exercises `res.errors || []`
 	h.toolNewMap.mockReturnValue({ a: {}, b: {} });
 	h.newToolBase.mockImplementation((n) => toolFixture(n, { title: n.toUpperCase() }));
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-json", '{"name":"x"}');
@@ -1797,7 +1797,7 @@ test("mount addtools: ingest success shows summary and refreshes grid", () => {
 
 test("mount addtools: ingest hard error shows error class", () => {
 	h.ingestToolinfo.mockReturnValue({ error: "Invalid JSON" });
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-json", "garbage");
@@ -1810,7 +1810,7 @@ test("mount addtools: ingest hard error shows error class", () => {
 test("mount addtools: ingest with only per-item errors marks error class", () => {
 	h.ingestToolinfo.mockReturnValue({ added: 0, updated: 0, errors: ["bad item"] });
 	h.toolNewMap.mockReturnValue({});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-json", "[]");
@@ -1824,7 +1824,7 @@ test("mount addtools: ingest with adds and per-item errors stays ok class", () =
 	h.ingestToolinfo.mockReturnValue({ added: 1, updated: 0, errors: ["bad item"] });
 	h.toolNewMap.mockReturnValue({ a: {} });
 	h.newToolBase.mockImplementation((n) => toolFixture(n, { title: n }));
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-json", "[]");
@@ -2281,7 +2281,7 @@ test("edit (api origin) shows no crawler note", async () => {
 });
 
 test("addtools: registering an http toolinfo URL passes validation but still requires Toolhub sign-in", () => {
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-url", "http://insecure.example/toolinfo.json");
@@ -2295,7 +2295,7 @@ test("addtools: registering an http toolinfo URL passes validation but still req
 });
 
 test("addtools: invalid toolinfo URL message is exact", () => {
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-url", "nope");
@@ -2318,7 +2318,7 @@ test("mount edit: duplicate suggestions are NOT wired up (create-only)", async (
 test("mount addtools: ingest with nothing added/updated and no errors → 'Nothing ingested' (ok class)", () => {
 	h.ingestToolinfo.mockReturnValue({ added: 0, updated: 0 });
 	h.toolNewMap.mockReturnValue({});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-json", "[]");
@@ -2332,7 +2332,7 @@ test("mount addtools: ingest joins multiple per-item errors with '; '", () => {
 	h.ingestToolinfo.mockReturnValue({ added: 1, updated: 0, errors: ["bad one", "bad two"] });
 	h.toolNewMap.mockReturnValue({ a: {} });
 	h.newToolBase.mockImplementation((n) => toolFixture(n, { title: n }));
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-json", "[]");
@@ -2344,7 +2344,7 @@ test("mount addtools: ingest updates the count with singular wording for one too
 	h.ingestToolinfo.mockReturnValue({ added: 1, updated: 0 });
 	h.toolNewMap.mockReturnValue({ only: {} });
 	h.newToolBase.mockImplementation((n) => toolFixture(n, { title: n }));
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-json", "[]");
@@ -2355,7 +2355,7 @@ test("mount addtools: ingest updates the count with singular wording for one too
 test("mount addtools: ingest trims the textarea before parsing", () => {
 	h.ingestToolinfo.mockReturnValue({ added: 0, updated: 0 });
 	h.toolNewMap.mockReturnValue({});
-	const r = tf.viewAddTools();
+	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
 	setVal("at-json", '   {"name":"x"}   ');
