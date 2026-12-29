@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import os
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -19,8 +18,10 @@ import toolforge_account_sync
 from backend import (
     catalog_coverage,
     catalog_statistics,
+    config,
     db,
     identity_graph,
+    job_config,
     job_contract,
     job_runner,
     people_policy,
@@ -302,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--max-age-seconds",
         type=int,
-        default=int(os.environ.get("PROJECTION_MAX_AGE_SECONDS", DEFAULT_MAX_AGE_SECONDS)),
+        default=job_config.strict_int("PROJECTION_MAX_AGE_SECONDS", DEFAULT_MAX_AGE_SECONDS),
     )
     args = parser.parse_args(argv)
     # Its own phases take advisory locks -- catalog-sync and people-reconcile --
@@ -312,7 +313,7 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.write("projection-refresh: " + json.dumps(report, sort_keys=True) + "\n")
     # Only the guard interprets exit 75 as an ordinary overlap, not Toolforge
     # itself; direct and deploy-triggered jobs keep their existing contract.
-    if report["status"] == "deferred" and os.environ.get("TOOLHUB_JOB_SUMMARY_FILE"):
+    if report["status"] == "deferred" and config.toolhub_job_summary_file():
         return job_contract.EXIT_SKIPPED
     return job_contract.EXIT_OK
 

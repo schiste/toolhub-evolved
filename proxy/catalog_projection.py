@@ -3,16 +3,15 @@
 
 from __future__ import annotations
 
-import os
 import sys
 
-from backend import catalog_projection, job_runner
+from backend import catalog_projection, job_config, job_runner
 
 
 def main() -> int:
     # Per backend.job_contract: individual projection errors are recorded in
     # the summary and stay eligible for the next bounded pass.
-    limit = max(1, int(os.getenv("CATALOG_PROJECTION_LIMIT", str(catalog_projection.MAX_REFRESH_TOOLS))))
+    limit = max(1, job_config.strict_int("CATALOG_PROJECTION_LIMIT", catalog_projection.MAX_REFRESH_TOOLS))
     return job_runner.run_job("catalog-projection", lambda: catalog_projection.refresh_candidates(limit=limit))
 
 

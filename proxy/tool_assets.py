@@ -3,16 +3,15 @@
 
 from __future__ import annotations
 
-import os
 import sys
 
-from backend import job_runner, run_budget, tool_assets
+from backend import job_config, job_runner, run_budget, tool_assets
 
 
 def main() -> int:
     # Individual remote icon failures are durable catalog observations, not a
     # failed sweep -- the rule stated once in backend.job_contract.
-    limit = int(os.getenv("TOOL_ASSET_LIMIT", str(tool_assets.MAX_CANDIDATES)))
+    limit = job_config.strict_int("TOOL_ASSET_LIMIT", tool_assets.MAX_CANDIDATES)
     budget = run_budget.from_env("TOOL_ASSET_BUDGET_SECONDS", tool_assets.DEFAULT_BUDGET)
     return job_runner.run_job("tool-assets", lambda: tool_assets.refresh_candidates(limit=limit, budget=budget))
 

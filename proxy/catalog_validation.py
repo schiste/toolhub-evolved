@@ -3,14 +3,13 @@
 
 from __future__ import annotations
 
-import os
 import sys
 
-from backend import catalog_validation, job_runner, run_budget
+from backend import catalog_validation, job_config, job_runner, run_budget
 
 
 def main() -> int:
-    limit = int(os.getenv("CATALOG_VALIDATION_LIMIT", str(catalog_validation.MAX_CHECKS)))
+    limit = job_config.strict_int("CATALOG_VALIDATION_LIMIT", catalog_validation.MAX_CHECKS)
     budget = run_budget.from_env("CATALOG_VALIDATION_BUDGET_SECONDS", catalog_validation.DEFAULT_BUDGET)
     return job_runner.run_job(
         "catalog-validation",
