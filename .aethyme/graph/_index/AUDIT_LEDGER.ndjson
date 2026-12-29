@@ -1,5 +1,6 @@
 {"module":"AUDIT_LEDGER","symbol":"Additional Python callers to verify","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6fzqauqja2ui4p3yvb4cfacvye","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #4 disposition","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:unevhlbx7jx3szmlfz727fqaxy","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Backend dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3onadjmrvjztaz5ggdrjaslnbq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3f3ycm52xurynmxqpe6fdu4r4e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser forwarding exports · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5odxixgrc6coakwmzvxrdc46oi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Exclusions and retained cases","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:de5h3ui45fzcfu5zu5bfvrsjzi","file":"AUDIT_LEDGER.md"}
@@ -14,6 +15,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Scope and method","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:4xop3pqbm6k5oljgilt3zgd5pq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Test-only browser helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:gfitisctejswinyqj7s3euoubq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Toolhub Evolved audit ledger","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:nyelsdvuhrpoe7n3oc5hasvnji","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Wave 1 · #13 · Phase A","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wsdkycajd3njiosr353tts4s34","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 · #4 · Phase A","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:udbdnxg56autx35lrza5rqkru4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 — Subtract first","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6yiyjki25lax2z3anyk5weevli","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 2 — Trust and architectural boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fucxorgmkndhpuzycjnwon7zza","file":"AUDIT_LEDGER.md"}
