@@ -1,17 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Toolforge job entrypoint for automated toolinfo.json discovery."""
 
-import os
 import sys
 
-from backend import job_runner, toolinfo_discovery
+from backend import job_config, job_runner, toolinfo_discovery
 
 
 def _int_env(name: str, default: int) -> int:
-    try:
-        return max(1, int(os.environ.get(name, default)))
-    except (TypeError, ValueError):
-        return default
+    return max(1, job_config.env_int(name, default))
 
 
 def main() -> int:

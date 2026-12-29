@@ -4,14 +4,13 @@
 from __future__ import annotations
 
 import argparse
-import os
 import time
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 import requests
 from sqlalchemy import select
 
-from backend import canonical_tools, db, job_runner, maintainer_index
+from backend import canonical_tools, db, job_config, job_runner, maintainer_index
 from backend.author_claims import (
     TOOLFORGE_CLAIM_TTL,
     ToolforgeMaintainerProvider,
@@ -237,11 +236,11 @@ def run(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=int(os.environ.get("MAINTAINER_BACKFILL_LIMIT", DEFAULT_LIMIT)))
+    parser.add_argument("--limit", type=int, default=job_config.strict_int("MAINTAINER_BACKFILL_LIMIT", DEFAULT_LIMIT))
     parser.add_argument(
         "--min-interval-seconds",
         type=float,
-        default=float(os.environ.get("MAINTAINER_BACKFILL_MIN_INTERVAL_SECONDS", DEFAULT_MIN_INTERVAL_SECONDS)),
+        default=job_config.strict_float("MAINTAINER_BACKFILL_MIN_INTERVAL_SECONDS", DEFAULT_MIN_INTERVAL_SECONDS),
     )
     args = parser.parse_args(argv)
     return job_runner.run_job(

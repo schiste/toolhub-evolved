@@ -17,14 +17,13 @@ the same tool before any relationship is written.
 from __future__ import annotations
 
 import argparse
-import os
 import time
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
 
-from backend import canonical_tools, db, job_runner, people_index, people_policy
+from backend import canonical_tools, db, job_config, job_runner, people_index, people_policy
 from backend.models import (
     ApiCacheMeta,
     PersonIdentifier,
@@ -402,13 +401,11 @@ def run(
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Cache Phabricator real names for known developer handles.")
-    parser.add_argument("--limit", type=int, default=int(os.environ.get("PHABRICATOR_REALNAME_LIMIT", DEFAULT_LIMIT)))
+    parser.add_argument("--limit", type=int, default=job_config.strict_int("PHABRICATOR_REALNAME_LIMIT", DEFAULT_LIMIT))
     parser.add_argument(
         "--min-interval-seconds",
         type=float,
-        default=float(
-            os.environ.get("PHABRICATOR_REALNAME_MIN_INTERVAL_SECONDS", DEFAULT_MIN_INTERVAL_SECONDS),
-        ),
+        default=job_config.strict_float("PHABRICATOR_REALNAME_MIN_INTERVAL_SECONDS", DEFAULT_MIN_INTERVAL_SECONDS),
     )
     args = parser.parse_args(argv)
     return job_runner.run_job(

@@ -4,12 +4,11 @@
 from __future__ import annotations
 
 import argparse
-import os
 import time
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
-from backend import db, job_runner, people_reconcile, wikimedia_user_reconciliation
+from backend import db, job_config, job_runner, people_reconcile, wikimedia_user_reconciliation
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -171,13 +170,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
     parser.add_argument(
         "--candidate-label-limit",
         type=int,
-        default=int(os.environ.get("PEOPLE_IDENTITY_CANDIDATE_LIMIT", people_reconcile.DEFAULT_CANDIDATE_LABEL_LIMIT)),
+        default=job_config.strict_int(
+            "PEOPLE_IDENTITY_CANDIDATE_LIMIT", people_reconcile.DEFAULT_CANDIDATE_LABEL_LIMIT
+        ),
         help="maximum unresolved labels to check against Toolhub during an apply run",
     )
     parser.add_argument(
         "--registry-label-limit",
         type=int,
-        default=int(os.environ.get("PEOPLE_REGISTRY_LABEL_LIMIT", "0")),
+        default=job_config.strict_int("PEOPLE_REGISTRY_LABEL_LIMIT", 0),
         help="handle-shaped labels to resolve against CentralAuth per run (0 disables)",
     )
     parser.add_argument(
@@ -203,7 +204,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
     parser.add_argument(
         "--reconverge-limit",
         type=int,
-        default=int(os.environ.get("PEOPLE_RECONVERGE_LIMIT", people_reconcile.DEFAULT_RECONVERGE_LIMIT)),
+        default=job_config.strict_int("PEOPLE_RECONVERGE_LIMIT", people_reconcile.DEFAULT_RECONVERGE_LIMIT),
         help="unresolved attribution rows to re-decide per run (0 disables)",
     )
     args = parser.parse_args(argv)
@@ -259,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
             return people_reconcile.reconverge_in_chunks(limit=args.reconverge_limit)
         if args.queue:
             return people_reconcile.process_queue(
-                limit=int(os.environ.get("PEOPLE_RECONCILE_QUEUE_LIMIT", people_reconcile.DEFAULT_QUEUE_LIMIT))
+                limit=job_config.strict_int("PEOPLE_RECONCILE_QUEUE_LIMIT", people_reconcile.DEFAULT_QUEUE_LIMIT)
             )
         mode = people_reconcile.MODE_APPLY if args.apply or args.identities_only else people_reconcile.MODE_DRY_RUN
         discover = args.apply or args.identities_only
