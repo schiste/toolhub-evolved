@@ -3,20 +3,15 @@
 
 from __future__ import annotations
 
-import os
-
 from backend import graph_enrichment as enrichment
-from backend import graph_payload, job_runner
+from backend import graph_payload, job_config, job_runner
 
 DEFAULT_LIMIT = 5_000
 MAX_LIMIT = 20_000
 
 
 def _limit() -> int:
-    try:
-        return max(1, min(MAX_LIMIT, int(os.environ.get("GRAPH_ENRICHMENT_LIMIT", DEFAULT_LIMIT))))
-    except (TypeError, ValueError):
-        return DEFAULT_LIMIT
+    return max(1, min(MAX_LIMIT, job_config.env_int("GRAPH_ENRICHMENT_LIMIT", DEFAULT_LIMIT)))
 
 
 def audit_payload(repair: dict[str, int]) -> dict:

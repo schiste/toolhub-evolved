@@ -1,12 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Audit digest publication and outbox health for Toolforge failure alerts."""
 
-import os
 from datetime import timedelta
 
 from sqlalchemy import func, select
 
-from backend import db, job_runner
+from backend import config, db, job_runner
 from backend.digest_health import status_counts
 from backend.digests import (
     ARCHIVE_STATE_KEY,
@@ -43,15 +42,16 @@ class DigestAuditError(RuntimeError):
 
 def _liftwing_problems(*, has_activity: bool, recent_fallbacks: int) -> list[tuple[str, int, str]]:
     """Return actionable production configuration and degradation problems."""
-    endpoint = os.environ.get("LIFTWING_API_URL", "").strip()
+    endpoint = config.liftwing_api_url().strip()
     if has_activity and not endpoint:
         return [("editorial_endpoint_missing", 1, "LIFTWING_API_URL is not configured for Qwen editorial generation")]
     if not endpoint:
         return []
-    if not os.environ.get("LIFTWING_MODEL", "").strip():
+    model = config.liftwing_model().strip()
+    if not model:
         return [("editorial_model_missing", 1, "LIFTWING_MODEL is not configured with a public LiftWing Qwen model ID")]
     try:
-        clean_liftwing_endpoint(endpoint, model=os.environ["LIFTWING_MODEL"].strip())
+        clean_liftwing_endpoint(endpoint, model=model)
     except ValueError:
         return [("editorial_endpoint_invalid", 1, "LiftWing endpoint or model is invalid")]
     if recent_fallbacks:

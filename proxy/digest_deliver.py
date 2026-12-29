@@ -1,19 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Backfill and drain the restart-safe digest delivery outbox."""
 
-import os
-
-from backend import digest_delivery, job_runner
+from backend import digest_delivery, job_config, job_runner
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 500
 
 
 def _limit() -> int:
-    try:
-        return max(1, min(MAX_LIMIT, int(os.environ.get("DIGEST_DELIVERY_LIMIT", DEFAULT_LIMIT))))
-    except (TypeError, ValueError):
-        return DEFAULT_LIMIT
+    return max(1, min(MAX_LIMIT, job_config.env_int("DIGEST_DELIVERY_LIMIT", DEFAULT_LIMIT)))
 
 
 def run() -> dict[str, object]:

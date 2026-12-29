@@ -23,7 +23,6 @@ all of them.
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from datetime import timedelta
 from hashlib import sha256
@@ -33,7 +32,7 @@ from typing import Any
 import requests
 from sqlalchemy import case, func, or_, select
 
-from backend import db, job_runner, outbound, source_hosts
+from backend import config, db, job_config, job_runner, outbound, source_hosts
 from backend.models import RepositoryAnalysisState, RepositoryHostMetadata, utcnow
 from backend.sync import clean_error
 
@@ -79,7 +78,7 @@ GONE = frozenset({HTTPStatus.NOT_FOUND, HTTPStatus.GONE})
 
 def _token() -> str:
     """Return the shared GitHub token, or an empty string when unconfigured."""
-    return os.environ.get("TOOLHUB_GITHUB_TOKEN", "").strip()
+    return config.toolhub_github_token().strip()
 
 
 def url_hash(url: str) -> str:
@@ -468,7 +467,7 @@ def run(limit: int = DEFAULT_LIMIT, *, reserve: int = RESERVE_REMAINING) -> dict
 
 def _limit() -> int:
     """Read the per-pass cap from the environment, falling back to the default."""
-    raw = os.environ.get("TOOLHUB_ENRICHMENT_LIMIT", "").strip()
+    raw = (job_config.optional_text("TOOLHUB_ENRICHMENT_LIMIT") or "").strip()
     return int(raw) if raw.isdigit() and int(raw) > 0 else DEFAULT_LIMIT
 
 

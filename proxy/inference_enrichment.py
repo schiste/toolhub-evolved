@@ -3,11 +3,10 @@
 
 from __future__ import annotations
 
-import os
 import sys
 
 from backend import inference_enrichment as enrichment
-from backend import job_contract, job_runner, run_budget
+from backend import job_config, job_contract, job_runner, run_budget
 
 DEFAULT_LIMIT = enrichment.BATCH
 # The safety cap, not the bound that decides a run: `sweep` stops on its budget.
@@ -17,10 +16,7 @@ MAX_LIMIT = 20_000
 
 
 def _limit() -> int:
-    try:
-        return max(1, min(MAX_LIMIT, int(os.environ.get("INFERENCE_ENRICHMENT_LIMIT", DEFAULT_LIMIT))))
-    except (TypeError, ValueError):
-        return DEFAULT_LIMIT
+    return max(1, min(MAX_LIMIT, job_config.env_int("INFERENCE_ENRICHMENT_LIMIT", DEFAULT_LIMIT)))
 
 
 def main() -> int:
