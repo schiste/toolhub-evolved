@@ -1,0 +1,3 @@
+{"module":"tests.unit.unused-exports.test","symbol":"expect","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qzyarlmki6k3iomgxjgflscmma","file":"tests/unit/unused-exports.test.mjs"}
+{"module":"tests.unit.unused-exports.test","symbol":"test","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:njvtbpxnsawdybe56py6iyuvym","file":"tests/unit/unused-exports.test.mjs"}
+{"module":"tests.unit.unused-exports.test","symbol":"unusedExports","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6clt6cbrep6vbks2bs5fifudym","file":"tests/unit/unused-exports.test.mjs"}
