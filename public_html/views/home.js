@@ -94,7 +94,7 @@ const INTENT_AXES = {
 // reads. Keep one request per signed-in user in flight and reuse its result for
 // a short window so cache-refresh repaints cannot re-run the resolver.
 const PERSONAL_HOME_TTL_MS = 30_000;
-export const PERSONAL_HOME_CACHE_MAX = 4;
+const PERSONAL_HOME_CACHE_MAX = 4;
 /** @type {Map<string, { model: PersonalHomeModel, expiresAt: number }>} */
 const personalHomeCache = new Map();
 /** @type {Map<string, Promise<PersonalHomeModel>>} */

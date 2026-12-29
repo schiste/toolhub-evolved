@@ -311,7 +311,7 @@ function hideApiToastSoon(ms = 2400) {
    Navigating resets the budget, because that is a fresh route with fresh work. */
 const MAX_REFRESH_RENDERS_PER_ROUTE = 4;
 let refreshRendersThisRoute = 0;
-export function resetRefreshRenderBudget() {
+function resetRefreshRenderBudget() {
 	refreshRendersThisRoute = 0;
 	pendingApiRefreshRender = false;
 	if (apiRefreshRenderTimer) clearTimeout(apiRefreshRenderTimer);

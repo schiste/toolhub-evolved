@@ -254,8 +254,7 @@ export function requireSignIn(viewFn, title, lead) {
 }
 setSignInFallback(staticSignInPage);
 
-/** @lintignore consumed by tests/unit/view-router.test.mjs through a namespace import, which knip resolves too leniently to attribute the use. */
-export const ROUTES = {
+const ROUTES = {
 	"featured-tools": () => loadHome().then((m) => m.viewFeaturedTools()),
 	lists: () => loadLists().then((m) => m.viewLists()),
 	graph: () => loadGraph().then((m) => m.viewGraph()),

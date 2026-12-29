@@ -4,7 +4,7 @@ import { cleanLangCode, esc } from "./dom.js";
 export const DEFAULT_LOCALE = "en";
 export const LOCALE_KEY = "toolhub-locale";
 export const PSEUDO_LOCALE = "en-x-pseudo";
-export const RTL_LANGS = new Set([
+const RTL_LANGS = new Set([
 	"ar",
 	"arc",
 	"ckb",
@@ -222,7 +222,7 @@ export function setMessages(catalog) {
 }
 
 /** Reset process-local translation lookup counters after a catalog change. */
-export function resetTranslationMetrics() {
+function resetTranslationMetrics() {
 	translationStats = { lookups: 0, catalogHits: 0, fallbackHits: 0, missingKeys: 0 };
 }
 
