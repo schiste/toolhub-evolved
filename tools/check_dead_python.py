@@ -230,6 +230,26 @@ def environment_reads(sources):
                 yield f"{path}:{node.lineno}: use backend.config"
 
 
+def unchecked_ingress(sources):
+    """Report direct HTTP decoders in REST views and runtime typing suppressions."""
+    for path, source in sources.items():
+        if path.parts[0] != "proxy":
+            continue
+        view = path.name.startswith("v1") and b"get_json" in source
+        if not view and b"ignore" not in source:
+            continue
+        if not view and not re.search(rb"#\s*type:\s*ignore", source):
+            continue
+        tree = ast.parse(source, type_comments=True)
+        for ignored in tree.type_ignores:
+            yield f"{path}:{ignored.lineno}: replace suppressed type with narrowing"
+        if view:
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Attribute) and node.attr == "get_json":
+                    if isinstance(node.value, ast.Name) and node.value.id == "request":
+                        yield f"{path}:{node.lineno}: use the typed request body reader"
+
+
 def check(*, dependencies_only=False):
     roots = ("proxy",) if dependencies_only else ("proxy", "tools", "tests")
     sources = {
@@ -242,6 +262,7 @@ def check(*, dependencies_only=False):
     if dependencies_only:
         return
     yield from environment_reads(sources)
+    yield from unchecked_ingress(sources)
     counts = index_names(sources)
     yield from unused_constants(sources, counts)
     names = Counter()
@@ -293,8 +314,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dependencies-only", action="store_true", help="Run the startup and dependency gate alone")
     parser.add_argument("--configuration-only", action="store_true", help="Check service environment access alone")
+    parser.add_argument("--ingress-only", action="store_true", help="Check HTTP boundaries alone")
     args = parser.parse_args()
-    if args.configuration_only:
+    if args.ingress_only:
+        findings = list(unchecked_ingress({path: path.read_bytes() for path in Path("proxy").rglob("*.py")}))
+    elif args.configuration_only:
         findings = list(environment_reads({path: path.read_bytes() for path in Path("proxy").rglob("*.py")}))
     else:
         findings = list(check(dependencies_only=args.dependencies_only))

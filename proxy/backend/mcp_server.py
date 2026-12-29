@@ -19,7 +19,8 @@ import hashlib
 import json
 import logging
 from collections.abc import Callable
-from typing import Any
+from dataclasses import dataclass
+from typing import TypeAlias, TypedDict
 
 from flask import Blueprint, Response, jsonify, request
 
@@ -68,18 +69,21 @@ class _ToolError(ValueError):
     """Tool-execution failure surfaced to the calling LLM via isError."""
 
 
-def _error(req_id: Any, code: int, message: str, status: int = 200) -> tuple[Response, int]:  # noqa: ANN401
+_RequestId: TypeAlias = str | int | float | None
+
+
+def _error(req_id: _RequestId, code: int, message: str, status: int = 200) -> tuple[Response, int]:
     return (
         jsonify({"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}),
         status,
     )
 
 
-def _result(req_id: Any, result: dict[str, Any]) -> Response:  # noqa: ANN401
+def _result(req_id: _RequestId, result: dict[str, object]) -> Response:
     return jsonify({"jsonrpc": "2.0", "id": req_id, "result": result})
 
 
-def _capabilities(*, discover: bool) -> dict[str, Any]:
+def _capabilities(*, discover: bool) -> dict[str, object]:
     """Return the additive base and skills capabilities advertised to clients."""
     tools = {"listChanged": False} if discover else {}
     prompts = {"listChanged": False} if discover else {}
@@ -91,7 +95,7 @@ def _capabilities(*, discover: bool) -> dict[str, Any]:
     }
 
 
-def _initialize(params: dict[str, Any]) -> dict[str, Any]:
+def _initialize(params: dict[str, object]) -> dict[str, object]:
     requested = str(params.get("protocolVersion") or "")
     negotiated = requested if requested in LEGACY_PROTOCOL_VERSIONS else DEFAULT_LEGACY_VERSION
     return {
@@ -101,7 +105,7 @@ def _initialize(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _server_discover(_params: dict[str, Any]) -> dict[str, Any]:
+def _server_discover(_params: dict[str, object]) -> dict[str, object]:
     return {
         "resultType": "complete",
         "protocolVersion": CURRENT_PROTOCOL_VERSION,
@@ -117,7 +121,7 @@ _READ_ONLY_TOOL_ANNOTATIONS: dict[str, bool] = {
 }
 
 
-_TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
+_TOOL_DEFINITIONS: tuple[dict[str, object], ...] = (
     {
         "name": "search_tools",
         "annotations": dict(_READ_ONLY_TOOL_ANNOTATIONS),
@@ -216,16 +220,22 @@ _TOOL_DEFINITIONS: tuple[dict[str, Any], ...] = (
 )
 
 
-def _limit_from(arguments: dict[str, Any], default: int) -> int:
+def _limit_from(arguments: dict[str, object], default: int, maximum: int = _MAX_TOOL_RESULTS) -> int:
+    raw = arguments.get("limit") or default
+    if not isinstance(raw, (str, int, float)):
+        return default
     try:
-        return max(1, min(_MAX_TOOL_RESULTS, int(arguments.get("limit") or default)))
-    except (TypeError, ValueError):
+        return max(1, min(maximum, int(raw)))
+    except (ValueError, OverflowError):
         return default
 
 
-def _artifact_reference(artifact: dict[str, Any]) -> dict[str, Any]:
+def _artifact_reference(artifact: dict[str, object]) -> dict[str, object]:
     """Return the identity and MCP resource URI of an approved snapshot."""
-    evolved = artifact["evolved"]
+    evolved = artifact.get("evolved")
+    if not isinstance(evolved, dict):
+        msg = "invalid artifact metadata"
+        raise _ToolError(msg)
     return {
         "name": artifact["name"],
         "description": artifact["description"],
@@ -235,7 +245,7 @@ def _artifact_reference(artifact: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _tool_search_tools(arguments: dict[str, Any]) -> dict[str, Any]:
+def _tool_search_tools(arguments: dict[str, object]) -> dict[str, object]:
     """Search the request-safe local catalog replica."""
     query = str(arguments.get("query") or "").strip()
     if not query:
@@ -260,8 +270,8 @@ def _tool_search_tools(arguments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _tool_facet_tools(arguments: dict[str, Any]) -> dict[str, Any]:
-    raw_by_param: dict[str, list[Any]] = {}
+def _tool_facet_tools(arguments: dict[str, object]) -> dict[str, object]:
+    raw_by_param: dict[str, list[object]] = {}
     for param in v1_facets.FILTER_PARAMS:
         raw_values = arguments.get(param)
         if raw_values is None:
@@ -296,7 +306,7 @@ def _tool_facet_tools(arguments: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _tool_list_facet_values(arguments: dict[str, Any]) -> dict[str, Any]:
+def _tool_list_facet_values(arguments: dict[str, object]) -> dict[str, object]:
     public_type = str(arguments.get("type") or "").strip().casefold()
     facet_type = facet_names.to_storage(public_type)
     if facet_type is None:
@@ -316,7 +326,7 @@ def _tool_list_facet_values(arguments: dict[str, Any]) -> dict[str, Any]:
     return {"type": public_type, **listing, "coverage": v1_facets.cached_coverage()}
 
 
-def _tool_get_tool(arguments: dict[str, Any]) -> dict[str, Any]:
+def _tool_get_tool(arguments: dict[str, object]) -> dict[str, object]:
     name = str(arguments.get("name") or "").strip()
     if not name:
         msg = "name must be a non-empty string"
@@ -332,7 +342,7 @@ def _tool_get_tool(arguments: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
-_TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+_TOOL_HANDLERS: dict[str, Callable[[dict[str, object]], dict[str, object]]] = {
     "search_tools": _tool_search_tools,
     "facet_tools": _tool_facet_tools,
     "list_facet_values": _tool_list_facet_values,
@@ -340,7 +350,7 @@ _TOOL_HANDLERS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
 }
 
 
-def _tools_list(_params: dict[str, Any]) -> dict[str, Any]:
+def _tools_list(_params: dict[str, object]) -> dict[str, object]:
     return {
         "resultType": "complete",
         "tools": list(_TOOL_DEFINITIONS),
@@ -349,13 +359,17 @@ def _tools_list(_params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _tools_call(params: dict[str, Any]) -> dict[str, Any]:
+def _parameters(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
+
+
+def _tools_call(params: dict[str, object]) -> dict[str, object]:
     name = str(params.get("name") or "")
     handler = _TOOL_HANDLERS.get(name)
     if handler is None:
         msg = f"unknown tool: {name}"
         raise _ParamError(msg)
-    arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+    arguments = _parameters(params.get("arguments"))
     try:
         payload = handler(arguments)
     except _ToolError as exc:
@@ -372,29 +386,46 @@ def _tools_call(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _validate_mcp_request() -> tuple[dict[str, Any], str, Any] | tuple[Response, int, None]:
+@dataclass(frozen=True)
+class _RPCRequest:
+    body: dict[str, object]
+    method: str
+    request_id: _RequestId
+
+
+def _validate_mcp_request() -> _RPCRequest | tuple[Response, int]:
     """Validate an MCP request and return (body, method, req_id) or error response."""
     origin = request.headers.get("Origin")
     if origin and origin not in ALLOWED_ORIGINS:
-        return _error(None, INVALID_REQUEST, "origin not allowed", status=403), None, None
+        return _error(None, INVALID_REQUEST, "origin not allowed", status=403)
     if security.mcp_rate_limited(request.remote_addr):
-        return _error(None, -32000, "rate limited, retry later", status=429), None, None
+        return _error(None, -32000, "rate limited, retry later", status=429)
     try:
         body = request.get_json(force=True)
     except Exception:  # noqa: BLE001 - any unparseable body is the same protocol error
-        return _error(None, PARSE_ERROR, "request body is not valid JSON"), None, None
+        return _error(None, PARSE_ERROR, "request body is not valid JSON")
+    return _parse_envelope(body)
+
+
+def _parse_envelope(body: object) -> _RPCRequest | tuple[Response, int]:
     if isinstance(body, list):
-        return _error(None, INVALID_REQUEST, "batch requests are not supported", status=400), None, None
-    if not isinstance(body, dict) or body.get("jsonrpc") != "2.0" or not body.get("method"):
-        return _error(None, INVALID_REQUEST, "expected a JSON-RPC 2.0 request object"), None, None
-    method = str(body["method"])
+        return _error(None, INVALID_REQUEST, "batch requests are not supported", status=400)
+    if not isinstance(body, dict) or body.get("jsonrpc") != "2.0":
+        return _error(None, INVALID_REQUEST, "expected a JSON-RPC 2.0 request object")
+    method = body.get("method")
     req_id = body.get("id")
-    return body, method, req_id
+    if (
+        not isinstance(method, str)
+        or not method
+        or isinstance(req_id, bool)
+        or not isinstance(req_id, (str, int, float, type(None)))
+    ):
+        return _error(None, INVALID_REQUEST, "expected a JSON-RPC 2.0 request object")
+    return _RPCRequest(body, method, req_id)
 
 
-def _modern_request_error(body: dict, method: str) -> tuple[int, str] | None:
-    params = body.get("params")
-    params = params if isinstance(params, dict) else {}
+def _modern_request_error(body: dict[str, object], method: str) -> tuple[int, str] | None:
+    params = _parameters(body.get("params"))
     meta = params.get("_meta")
     meta = meta if isinstance(meta, dict) else {}
     prefix = "io.modelcontextprotocol/"
@@ -421,7 +452,7 @@ def _modern_request_error(body: dict, method: str) -> tuple[int, str] | None:
     return _name_header_error(method, params)
 
 
-def _name_header_error(method: str, params: dict) -> tuple[int, str] | None:
+def _name_header_error(method: str, params: dict[str, object]) -> tuple[int, str] | None:
     if method in {"tools/call", "prompts/get", "resources/read"}:
         name = request.headers.get("Mcp-Name")
         if name is not None and name.startswith("=?base64?") and name.endswith("?="):
@@ -439,9 +470,9 @@ def _name_header_error(method: str, params: dict) -> tuple[int, str] | None:
 def mcp_endpoint() -> Response | tuple[Response, int]:
     """Dispatch one self-contained JSON-RPC request."""
     result = _validate_mcp_request()
-    if result[1] is None:  # Validation error
-        return result[0]  # type: ignore[return-value]
-    body, method, req_id = result
+    if not isinstance(result, _RPCRequest):
+        return result
+    body, method, req_id = result.body, result.method, result.request_id
     problem = _modern_request_error(body, method)
     if problem is not None:
         code, message = problem
@@ -449,8 +480,8 @@ def mcp_endpoint() -> Response | tuple[Response, int]:
     return _dispatch(body, method, req_id)
 
 
-def _dispatch(body: dict, method: str, req_id: Any) -> Response | tuple[Response, int]:  # noqa: ANN401
-    params = body.get("params") if isinstance(body.get("params"), dict) else {}
+def _dispatch(body: dict[str, object], method: str, req_id: _RequestId) -> Response | tuple[Response, int]:
+    params = _parameters(body.get("params"))
     if method.startswith("notifications/"):
         return Response(status=202)
     handler = _METHODS.get(method)
@@ -542,7 +573,13 @@ _PRIOR_ART_PROMPT = (
 )
 
 
-_PROMPT_DEFINITIONS: tuple[dict[str, Any], ...] = (
+class _Prompt(TypedDict):
+    name: str
+    description: str
+    arguments: list[dict[str, str | bool]]
+
+
+_PROMPT_DEFINITIONS: tuple[_Prompt, ...] = (
     {
         "name": "prior-art-review",
         "description": "Prior-art review for a greenfield Wikimedia tool idea",
@@ -557,7 +594,7 @@ _PROMPT_DEFINITIONS: tuple[dict[str, Any], ...] = (
 )
 
 
-def _prompts_list(_params: dict[str, Any]) -> dict[str, Any]:
+def _prompts_list(_params: dict[str, object]) -> dict[str, object]:
     return {
         "resultType": "complete",
         "prompts": list(_PROMPT_DEFINITIONS),
@@ -566,14 +603,14 @@ def _prompts_list(_params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _prompts_get(params: dict[str, Any]) -> dict[str, Any]:
+def _prompts_get(params: dict[str, object]) -> dict[str, object]:
     name = str(params.get("name") or "")
     prompt_def = next((p for p in _PROMPT_DEFINITIONS if p["name"] == name), None)
     if prompt_def is None:
         msg = f"unknown prompt: {name}"
         raise _ParamError(msg)
-    arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
-    for arg in prompt_def.get("arguments", []):
+    arguments = _parameters(params.get("arguments"))
+    for arg in prompt_def["arguments"]:
         if arg.get("required") and arg["name"] not in arguments:
             msg = f"required argument missing: {arg['name']}"
             raise _ParamError(msg)
@@ -590,7 +627,7 @@ def _prompts_get(params: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _cursor_offset(params: dict[str, Any]) -> int:
+def _cursor_offset(params: dict[str, object]) -> int:
     """Decode the deliberately opaque-as-enough integer page cursor."""
     raw = params.get("cursor")
     if raw in (None, ""):
@@ -605,13 +642,9 @@ def _cursor_offset(params: dict[str, Any]) -> int:
     return offset
 
 
-def _skill_page(params: dict[str, Any], *, files: bool) -> dict[str, Any]:
+def _skill_page(params: dict[str, object], *, files: bool) -> dict[str, object]:
     offset = _cursor_offset(params)
-    try:
-        page_size = int(params.get("limit") or skill_catalog.MAX_SKILLS_PAGE)
-    except (TypeError, ValueError):
-        page_size = skill_catalog.MAX_SKILLS_PAGE
-    page_size = max(1, min(skill_catalog.MAX_SKILLS_PAGE, page_size))
+    page_size = _limit_from(params, skill_catalog.MAX_SKILLS_PAGE, skill_catalog.MAX_SKILLS_PAGE)
     read = skill_snapshots.list_files if files else skill_snapshots.list_skills
     with db.session_scope() as session:
         entries = read(session, offset, page_size + 1)
@@ -626,11 +659,11 @@ def _skill_page(params: dict[str, Any], *, files: bool) -> dict[str, Any]:
     return result
 
 
-def _skills_list(params: dict[str, Any]) -> dict[str, Any]:
+def _skills_list(params: dict[str, object]) -> dict[str, object]:
     return _skill_page(params, files=False)
 
 
-def _skills_get(params: dict[str, Any]) -> dict[str, Any]:
+def _skills_get(params: dict[str, object]) -> dict[str, object]:
     uri = params.get("uri")
     with db.session_scope() as session:
         skill = skill_snapshots.get_skill(session, uri) if isinstance(uri, str) else None
@@ -640,11 +673,11 @@ def _skills_get(params: dict[str, Any]) -> dict[str, Any]:
     return {"resultType": "complete", "ttlMs": LIST_TTL_MS, "cacheScope": "public", "skill": skill}
 
 
-def _resources_list(params: dict[str, Any]) -> dict[str, Any]:
+def _resources_list(params: dict[str, object]) -> dict[str, object]:
     return _skill_page(params, files=True)
 
 
-def _resources_read(params: dict[str, Any]) -> dict[str, Any]:
+def _resources_read(params: dict[str, object]) -> dict[str, object]:
     uri = params.get("uri")
     with db.session_scope() as session:
         resource = skill_snapshots.read_file(session, uri) if isinstance(uri, str) else None
@@ -663,7 +696,7 @@ def _resources_read(params: dict[str, Any]) -> dict[str, Any]:
     return {"resultType": "complete", "contents": [content], "ttlMs": LIST_TTL_MS, "cacheScope": "public"}
 
 
-_METHODS: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+_METHODS: dict[str, Callable[[dict[str, object]], dict[str, object]]] = {
     "initialize": _initialize,
     "server/discover": _server_discover,
     "ping": lambda _params: {},

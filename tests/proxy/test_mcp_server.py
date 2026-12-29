@@ -626,3 +626,19 @@ def test_prompts_list_and_get(client):
     assert _rpc(client, "prompts/get", {"name": "missing"}).get_json()["error"]["code"] == -32602
     no_arg = _rpc(client, "prompts/get", {"name": "prior-art-review"}).get_json()
     assert no_arg["error"]["code"] == -32602
+
+
+@pytest.mark.parametrize("invalid", [{"method": ["ping"]}, {"id": {}}, {"id": True}])
+def test_invalid_rpc_envelope_is_rejected_before_dispatch(client, invalid):
+    response = client.post("/mcp", json={"jsonrpc": "2.0", "method": "ping", "id": 1, **invalid})
+    assert response.get_json()["error"]["code"] == -32600
+    assert response.get_json()["id"] is None
+
+
+def test_mcp_limits_and_artifact_shape_at_the_boundary():
+    from backend import mcp_server
+
+    assert mcp_server._limit_from({"limit": ["invalid"]}, 10) == 10
+    assert mcp_server._limit_from({"limit": float("inf")}, 10) == 10
+    with pytest.raises(mcp_server._ToolError, match="artifact metadata"):
+        mcp_server._artifact_reference({"evolved": []})

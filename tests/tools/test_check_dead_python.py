@@ -178,3 +178,15 @@ def test_cli_cannot_copy_the_service_environment():
         Path("tests/test_task.py"): b"os.getenv('SETTING')",
     }
     assert list(check_dead_python.environment_reads(sources)) == ["proxy/task.py:1: use backend.config"]
+
+
+def test_ingress_gate_ignores_examples_and_protocol_adapters():
+    sources = {
+        Path("proxy/backend/v1_sample.py"): b"# request.get_json()\nrequest.get_json()",
+        Path("proxy/backend/protocol.py"): b"request.get_json(force=True)",
+        Path("proxy/backend/runtime.py"): b"run()  # type: ignore[call-arg]",
+    }
+    assert list(check_dead_python.unchecked_ingress(sources)) == [
+        "proxy/backend/v1_sample.py:2: use the typed request body reader",
+        "proxy/backend/runtime.py:1: replace suppressed type with narrowing",
+    ]
