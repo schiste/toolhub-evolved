@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse } from "espree";
 
@@ -21,14 +21,56 @@ function candidates(files) {
 	}
 	for (const [file, source] of files) {
 		for (const name of source.replaceAll(prose, " ").match(/[\w$]+/g) ?? []) {
-			if (entries.has(name) && entries.get(name) !== file) entries.delete(name);
+			if (!entries.has(name) || entries.get(name) === file) continue;
+			// A view entry needs a production caller, even if a test mounts it.
+			if (
+				file.startsWith("tests/") &&
+				/^view[A-Z]/.test(name) &&
+				entries.get(name)?.startsWith("public_html/views/")
+			) {
+				continue;
+			}
+			entries.delete(name);
 		}
 	}
 	return entries;
 }
 
+// Forwarded names should serve application code. Tests can import the
+// defining module directly. A namespace import can read any member.
+function forwardedOnlyToTests(files) {
+	const pending = new Map();
+	const browser = [...files].filter(([file]) => file.startsWith("public_html/"));
+	for (const [file, source] of browser) {
+		if (!/^export\s*\{/m.test(source)) continue;
+		const { body } = parse(source, { ecmaVersion: "latest", sourceType: "module", loc: true });
+		const names = new Map();
+		for (const node of body) {
+			if (node.type !== "ExportNamedDeclaration") continue;
+			for (const spec of node.specifiers) names.set(spec.exported.name, spec.loc.start.line);
+		}
+		pending.set(file, names);
+	}
+	for (const [file, source] of browser) {
+		for (const [, bindings, path] of source.matchAll(
+			/^(?:import|export)\s+([^;"']+?)\s+from\s+["']([^"']+)["']/gm
+		)) {
+			const names = pending.get(join(dirname(file), path));
+			if (!names) continue;
+			if (bindings.includes("*")) names.clear();
+			for (const word of bindings.match(/\w+/g) ?? []) names.delete(word);
+		}
+		// Lazy consumers access members after loading the module.
+		for (const [, path] of source.matchAll(/\bimport\(["']([^"']+)["']\)/g)) {
+			const names = pending.get(join(dirname(file), path));
+			if (names) for (const word of source.match(/\w+/g) ?? []) names.delete(word);
+		}
+	}
+	return [...pending].flatMap(([file, names]) => [...names].map(([name, line]) => ({ file, name, line })));
+}
+
 export function unusedExports(files) {
-	const findings = [];
+	const findings = forwardedOnlyToTests(files);
 	const parsed = new Map();
 	for (const [name, file] of candidates(files)) {
 		if (!file) continue;
