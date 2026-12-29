@@ -149,8 +149,10 @@ def test_defer_optional_features_and_keep_quality_tools_out_of_production(tmp_pa
         "class Config:\n    import yaml\n    def load(self):\n        import ldap3\nConfig().load()\n",
         encoding="utf-8",
     )
-    assert list(check_dead_python.check()) == [
+    expected = [
         "proxy/worker.py:3: defer ldap_client until first use",
         "proxy/worker.py:7: defer yaml until first use",
         "proxy/requirements.txt:1: quality dependency in runtime requirements: pytest_cov",
     ]
+    assert list(check_dead_python.check(dependencies_only=True)) == expected
+    assert list(check_dead_python.check()) == expected

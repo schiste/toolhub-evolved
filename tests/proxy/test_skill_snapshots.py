@@ -242,9 +242,9 @@ def test_snapshot_read_imports_do_not_initialize_directory_or_yaml_drivers():
         [
             sys.executable,
             "-c",
-            "import sys; from backend import skill_snapshots; "
+            "import sys; sys.path.insert(0, 'proxy'); from backend import skill_snapshots; "
             "assert not {'ldap3', 'yaml', 'backend.ldap_client', 'backend.snapshot_yaml'}.intersection(sys.modules)",
         ],
-        cwd=Path(__file__).resolve().parents[2] / "proxy",
+        cwd=Path(__file__).resolve().parents[2],
         check=True,
     )
