@@ -1,6 +1,6 @@
 # Toolhub Evolved audit ledger
 
-<!-- cspell:words pyproject -->
+<!-- cspell:words pyproject Henner -->
 
 Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd7376153a07336427dedeebc0c`. A checkbox means all four phases are complete. Keep one audit active at a time, backend first. Separate backend and frontend changes into their own PRs, in batches of 3–5 files. Preserve public routes, schemas, wire formats, database names and published exports.
 
@@ -204,3 +204,18 @@ The global graph route uses the server projection. The live backend has its own 
 The browser scan detected seven isolated exports in 0.69 seconds. Removed the six confirmed obsolete entries plus the private chains reached only through them. Preserved the maintained label in the health view and the actual release key writer. The storage test now proves failures reach the storage methods. Before cleanup the eight baseline suites passed 102 tests. The final eleven suites passed 220 tests. TypeScript, ESLint, Knip and catalog checks passed with all 2,689 message keys documented. The focused scan took 0.42 seconds after remediation and exclusions.
 
 One graph exception remains. Automatic review declined removal of the global graph builder and its tests without equivalence evidence. On 1,024 unweighted and 1,024 weighted five-node graphs, the browser and server produced identical pairwise community membership. This does not establish parity for ranking, labels or truncation. Preserve the reference implementation and tests. The scan records this explicit exception alongside the compatibility helpers. No A+ grade is assigned.
+
+## Wave 1 · #13 · Phase A
+
+[PR #765](https://github.com/schiste/toolhub-evolved/pull/765) integrated the final #4 batch. Inspected startup imports, runtime manifests, actual emitted browser bundles, route edges, CI budgets and existing dependency checks.
+
+- `proxy/backend/public_identity.py:16–26` eagerly imports the directory driver. A fresh backend process loaded 100 LDAP modules. High confidence, medium risk. Adapt the deferred driver from [PR #756](https://github.com/schiste/toolhub-evolved/pull/756), preserving filter escaping, unbind and exception behavior at the three directory entry points including `account_linking.py:236` and `toolforge_account_sync.py:177`.
+- `proxy/backend/skill_snapshots.py:15,56–98` loads YAML even for read-only requests via `mcp_server.py:26`. A fresh backend loaded 18 YAML modules. High confidence, medium risk. Isolate the safe loader behind the existing parser. Preserve duplicate-key, anchor, size and depth checks.
+- `public_html/views/tool.js:42`, `toolforms.js:69` and `lists.js:41` pull static pages for the fallback at `static.js:917`. High confidence, low risk. Measure and split the fallback while retaining the current public path. `tests/proxy/test_build_dist.py:175–204` caps the entry only. Budget the lazy routes and check heavy imports in `eslint.config.js:264–281`.
+- All eight Python runtime requirements have users. Quality tools are separate. Preserve cryptography, XML safety and data drivers. Node dependencies are development-only. No heavy third-party browser imports surfaced. The development dependency repair in #758 already passed npm audit.
+
+### Backend dependency gate and remediation · #13
+
+- The gate detected three eager directory imports and one YAML import before cleanup in 1.36 seconds. A fixture verifies eager imports inside classes and optional blocks, deferred imports inside methods and misplaced development dependencies. The first combined run after remediation exceeded two seconds. After narrowing traversal, three runs of `python tools/check_dead_python.py --dependencies-only` took 0.56, 0.44 and 0.63 seconds. The full command also runs these checks and took 1.41 seconds on the last run.
+- Adapted the LDAP work from #756 by Christophe Henner. Kept lookup failure handling, escaping, TLS configuration and unbind paths. Moved YAML constructor registration to a parser-only module. The same SafeLoader subclass checks mapping keys and the parser still enforces size, depth and alias restrictions. A fresh backend import went from 100 LDAP and 18 YAML modules to zero of either.
+- The targeted test set grew from 90 to 92 passing cases. A fresh interpreter checks the import boundary. Ruff, formatting and diff checks passed. No route, database or payload changes.

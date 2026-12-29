@@ -136,3 +136,21 @@ def test_private_helpers_need_a_runtime_caller_unless_registered(tmp_path, monke
     assert list(check_dead_python.check()) == ["proxy/helpers.py:1: test-only private function _unused"]
     Path("proxy/consumer.py").write_text("from helpers import _unused\n_unused()\n", encoding="utf-8")
     assert not list(check_dead_python.check())
+
+
+def test_defer_optional_features_and_keep_quality_tools_out_of_production(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("proxy").mkdir()
+    Path("tools").mkdir()
+    Path("tools/python-quality-requirements.txt").write_text("pytest-cov==6.0.0\n", encoding="utf-8")
+    Path("proxy/requirements.txt").write_text("pytest_cov==6.0.0\n", encoding="utf-8")
+    Path("proxy/worker.py").write_text(
+        "import pytest_cov\ntry:\n    from backend import ldap_client\nexcept ImportError:\n    pass\n"
+        "class Config:\n    import yaml\n    def load(self):\n        import ldap3\nConfig().load()\n",
+        encoding="utf-8",
+    )
+    assert list(check_dead_python.check()) == [
+        "proxy/worker.py:3: defer ldap_client until first use",
+        "proxy/worker.py:7: defer yaml until first use",
+        "proxy/requirements.txt:1: quality dependency in runtime requirements: pytest_cov",
+    ]

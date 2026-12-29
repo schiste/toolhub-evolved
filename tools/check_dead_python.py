@@ -150,13 +150,66 @@ def index_names(sources):
     }
 
 
-def check():
+OPTIONAL_MODULE = re.compile(rb"\b(?:ldap3|ldap_client|yaml|snapshot_yaml)\b")
+
+
+def eager_imports(node):
+    """Scan module and class bodies, including optional imports under try."""
+    if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return
+    if isinstance(node, (ast.Import, ast.ImportFrom)):
+        modules = [alias.name for alias in node.names]
+        if isinstance(node, ast.ImportFrom) and node.module:
+            modules.append(node.module)
+        for module in modules:
+            if {"ldap3", "ldap_client", "yaml", "snapshot_yaml"}.intersection(module.split(".")):
+                yield node.lineno, module
+                break
+    for child in ast.iter_child_nodes(node):
+        # Imports are statements. Skip expression trees and annotations.
+        if isinstance(child, (ast.stmt, ast.ExceptHandler, ast.match_case)):
+            yield from eager_imports(child)
+
+
+def check_dependencies(sources):
+    imports = set()
+    for path, source in sources.items():
+        if path.parts[0] != "proxy":
+            continue
+        imports.update(IMPORT.findall(source))
+        if path not in {Path("proxy/backend/ldap_client.py"), Path("proxy/backend/snapshot_yaml.py")} and (
+            (b"ldap" in source or b"yaml" in source) and OPTIONAL_MODULE.search(source)
+        ):
+            for line, module in eager_imports(ast.parse(source)):
+                yield f"{path}:{line}: defer {module} until first use"
+    requirements = Path("proxy/requirements.txt")
+    quality = Path("tools/python-quality-requirements.txt")
+    dev = {
+        name.lower().replace("_", "-")
+        for name in re.findall(r"^([\w.-]+)==", quality.read_text() if quality.exists() else "", re.M)
+    }
+    for number, line in enumerate(requirements.read_text().splitlines(), 1):
+        match = re.match(r"[\w.-]+", line.strip())
+        if match:
+            package = match.group().lower()
+            if package.replace("_", "-") in dev:
+                yield f"{requirements}:{number}: quality dependency in runtime requirements: {package}"
+            module = {"pyyaml": "yaml"}.get(package, package.replace("-", "_"))
+            if module.encode() not in imports:
+                yield f"{requirements}:{number}: unused dependency {package}"
+
+
+def check(*, dependencies_only=False):
+    roots = ("proxy",) if dependencies_only else ("proxy", "tools", "tests")
     sources = {
         path: path.read_bytes()
-        for root in ("proxy", "tools", "tests")
+        for root in roots
         for path in Path(root).rglob("*.py")
         if path != Path("tools/check_dead_python.py")
     }
+    yield from check_dependencies(sources)
+    if dependencies_only:
+        return
     counts = index_names(sources)
     yield from unused_constants(sources, counts)
     names = Counter()
@@ -165,11 +218,9 @@ def check():
         names.update(local)
         if path.parts[0] != "tests":
             runtime.update(local)
-    imports = set()
     for path, source in sources.items():
         if path.parts[0] != "proxy":
             continue
-        imports.update(IMPORT.findall(source))
         candidates = {name.decode() for name in DEFINITION.findall(source) if names[name] == 1}
         # Public helpers can have external consumers. For private functions
         # only tests are insufficient evidence of a runtime caller.
@@ -203,18 +254,13 @@ def check():
                 continue
             yield f"{path}:{item.first_lineno}: unused {item.typ} {item.name}"
 
-    requirements = Path("proxy/requirements.txt")
-    for number, line in enumerate(requirements.read_text().splitlines(), 1):
-        match = re.match(r"[\w.-]+", line.strip())
-        if match:
-            package = match.group().lower()
-            module = {"pyyaml": "yaml"}.get(package, package.replace("-", "_"))
-            if module.encode() not in imports:
-                yield f"{requirements}:{number}: unused dependency {package}"
-
 
 if __name__ == "__main__":
-    findings = list(check())
+    import argparse
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--dependencies-only", action="store_true", help="Run the startup and dependency gate alone")
+    findings = list(check(dependencies_only=parser.parse_args().dependencies_only))
     for finding in findings:
         print(finding)
     raise SystemExit(int(bool(findings)))
