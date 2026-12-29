@@ -1358,15 +1358,6 @@ export function toolRegistrationWorkspace() {
 	return { html, mount };
 }
 
-export function viewAddTools() {
-	const workspace = toolRegistrationWorkspace();
-	return {
-		title: t("accountTools.docTitle", "My tools - Toolhub"),
-		html: `<div class="container page at">${workspace.html}</div>`,
-		mount: workspace.mount
-	};
-}
-
 // Edit a tool's COMMUNITY ANNOTATIONS. With a Toolhub session this writes
 // official annotations first and falls back to the Evolved overlay if rejected.
 /** @param {string} name */

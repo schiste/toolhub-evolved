@@ -257,6 +257,7 @@ test("viewMyTools lists official Toolhub tools related to the signed-in user", a
 	assert.ok(!r.html.includes("Verification is per tool"));
 	assert.ok(!r.html.includes("Possible match"));
 	assert.ok(r.html.includes("Find or register toolinfo.json"));
+	assert.equal(r.html.match(/id="add-toolinfo-url-title"/g)?.length, 1);
 });
 
 test("viewMyTools prefers verified rows when the same tool appears in possible matches", async () => {
