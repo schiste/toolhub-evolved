@@ -160,14 +160,33 @@ def check():
     counts = index_names(sources)
     yield from unused_constants(sources, counts)
     names = Counter()
-    for local in counts.values():
+    runtime = Counter()
+    for path, local in counts.items():
         names.update(local)
+        if path.parts[0] != "tests":
+            runtime.update(local)
     imports = set()
     for path, source in sources.items():
         if path.parts[0] != "proxy":
             continue
         imports.update(IMPORT.findall(source))
         candidates = {name.decode() for name in DEFINITION.findall(source) if names[name] == 1}
+        # Public helpers can have external consumers. For private functions
+        # only tests are insufficient evidence of a runtime caller.
+        test_only = {
+            name.decode()
+            for name in DEFINITION.findall(source)
+            if name.startswith(b"_") and runtime[name] == 1 and names[name] > 1
+        }
+        if test_only:
+            for node in ast.parse(source).body:
+                if (
+                    isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+                    and node.name in test_only
+                    and not node.decorator_list
+                    and source.count(node.name.encode()) == 1
+                ):
+                    yield f"{path}:{node.lineno}: test-only private function {node.name}"
         candidates.difference_update(name.decode() for name in REGISTERED.findall(source))
         if path == Path("proxy/backend/models.py"):
             candidates.discard("ToolHealthCheck")  # Registered through Base metadata.

@@ -122,3 +122,17 @@ def test_multiline_fstring_and_spaced_attribute_reads_are_live():
             "worker.py": 'from backend import settings as cfg\nprint(f"""{cfg.LIMIT}""", cfg . TIMEOUT)\n',
         }
     )
+
+
+def test_private_helpers_need_a_runtime_caller_unless_registered(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    Path("proxy").mkdir()
+    Path("tests").mkdir()
+    Path("proxy/requirements.txt").write_text("", encoding="utf-8")
+    Path("proxy/helpers.py").write_text(
+        "def _unused(): pass\n@register\ndef _hook(): pass\ndef public(): pass\n", encoding="utf-8"
+    )
+    Path("tests/example.py").write_text("from helpers import _unused, _hook, public\n", encoding="utf-8")
+    assert list(check_dead_python.check()) == ["proxy/helpers.py:1: test-only private function _unused"]
+    Path("proxy/consumer.py").write_text("from helpers import _unused\n_unused()\n", encoding="utf-8")
+    assert not list(check_dead_python.check())

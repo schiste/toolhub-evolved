@@ -602,19 +602,28 @@ def test_the_longest_overdue_repository_comes_first():
     assert lane.candidates()[0] == "https://github.com/x/older"
 
 
-def test_a_row_that_has_never_been_scheduled_sorts_first():
-    assert lane._due_order(RepositoryHostMetadata(url_hash="x", repository_url="y")) == 0.0
+def test_missing_metadata_precedes_null_then_dated_deadlines():
+    missing, unscheduled, dated = (f"https://github.com/x/{name}" for name in ("z", "m", "a"))
+    for index, url in enumerate((dated, unscheduled, missing)):
+        _state(url, f"tool-{index}")
+    with db.session_scope() as s:
+        for url, deadline in ((unscheduled, None), (dated, datetime(2020, 1, 1))):
+            s.add(RepositoryHostMetadata(url_hash=lane.url_hash(url), repository_url=url, next_attempt_at=deadline))
+
+    assert lane.candidates() == [missing, unscheduled, dated]
 
 
-def test_a_scheduled_row_sorts_by_next_attempt_timestamp():
-    next_attempt = datetime(2026, 9, 30, 12, tzinfo=UTC)
-    row = RepositoryHostMetadata(
-        url_hash="x",
-        repository_url="y",
-        next_attempt_at=next_attempt,
-    )
-
-    assert lane._due_order(row) == next_attempt.timestamp()
+def test_equal_deadlines_sort_by_repository_url():
+    urls = ["https://github.com/x/z", "https://github.com/x/a"]
+    for index, url in enumerate(urls):
+        _state(url, f"tool-{index}")
+        with db.session_scope() as s:
+            s.add(
+                RepositoryHostMetadata(
+                    url_hash=lane.url_hash(url), repository_url=url, next_attempt_at=datetime(2020, 1, 1)
+                )
+            )
+    assert lane.candidates() == sorted(urls)
 
 
 def test_the_batch_is_capped():

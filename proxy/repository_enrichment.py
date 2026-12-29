@@ -370,13 +370,6 @@ def candidates(limit: int = DEFAULT_LIMIT) -> list[str]:
         return [url for url, _key, _next_attempt_at in s.execute(statement) if url]
 
 
-def _due_order(row: RepositoryHostMetadata | None) -> float:
-    """Return a sort key that puts the longest-overdue repository first."""
-    if row is None or row.next_attempt_at is None:
-        return 0.0
-    return row.next_attempt_at.timestamp()
-
-
 def _enrich_one(lane: Lane, url: str) -> None:
     """Fetch and store one repository's host facts, or record why it could not."""
     ref = source_hosts.project_ref(url)
