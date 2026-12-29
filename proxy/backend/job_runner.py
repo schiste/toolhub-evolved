@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 import pathlib
 import sys
 import time
@@ -30,7 +29,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import DBAPIError
 
-from backend import DEFAULT_DB_URL, db, job_catalog, job_contract
+from backend import DEFAULT_DB_URL, config, db, job_catalog, job_contract
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -55,7 +54,7 @@ def database_url() -> str:
     webservice and job pods, so an entrypoint run anywhere else silently uses
     the local SQLite default; keeping one spelling keeps that behaviour uniform.
     """
-    return os.environ.get("TOOLHUB_DB_URL") or DEFAULT_DB_URL
+    return config.toolhub_db_url() or DEFAULT_DB_URL
 
 
 #: How much of a job's timeout a lock retry may spend. Half leaves the first
@@ -132,7 +131,7 @@ def publish_summary(name: str, summary: object) -> None:
     can fail a run that worked, and a job run outside the guard simply prints.
     """
     sys.stdout.write(f"{name}: " + json.dumps(summary, sort_keys=True) + "\n")
-    handoff = os.environ.get("TOOLHUB_JOB_SUMMARY_FILE")
+    handoff = config.toolhub_job_summary_file()
     if not handoff:
         return
     with contextlib.suppress(OSError, TypeError, ValueError):
