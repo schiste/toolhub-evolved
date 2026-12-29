@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "ad85f2c57ef62fa29390b95c4ef22cd72e38f31868ed6835529c5b270746d915",
-  "indexed_tree_sha256": "ad85f2c57ef62fa29390b95c4ef22cd72e38f31868ed6835529c5b270746d915",
+  "source_tree_sha256": "c7762843150f1cd87d8364288e66ebe8f7aea852e33b3aaaa18e9c9a08f197ac",
+  "indexed_tree_sha256": "c7762843150f1cd87d8364288e66ebe8f7aea852e33b3aaaa18e9c9a08f197ac",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -13,23 +13,23 @@
     "unsupported_languages"
   ],
   "files": {
-    "discovered": 698,
-    "eligible": 686,
-    "parsed": 567,
+    "discovered": 699,
+    "eligible": 687,
+    "parsed": 568,
     "partial": 0,
     "unsupported": 7,
     "non_code": 112,
     "excluded": 12
   },
   "bytes": {
-    "discovered": 11128045,
-    "eligible": 10953310,
-    "parsed": 8686336,
+    "discovered": 11135889,
+    "eligible": 10961154,
+    "parsed": 8693764,
     "partial": 0,
     "unsupported": 40672,
-    "non_code": 2226302,
+    "non_code": 2226718,
     "excluded": 174735,
-    "source_read": 10647689
+    "source_read": 10655533
   },
   "by_language": {
     "javascript": {
@@ -52,7 +52,7 @@
     },
     "markdown": {
       "files": 53,
-      "bytes": 976014,
+      "bytes": 976430,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -78,9 +78,9 @@
       "excluded": 0
     },
     "python": {
-      "files": 338,
-      "bytes": 5883252,
-      "parsed": 338,
+      "files": 339,
+      "bytes": 5890680,
+      "parsed": 339,
       "partial": 0,
       "unsupported": 0,
       "non_code": 0,
@@ -126,7 +126,7 @@
   "by_parser": {
     "none": {
       "files": 112,
-      "bytes": 2226302,
+      "bytes": 2226718,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -143,9 +143,9 @@
       "excluded": 0
     },
     "ruff_python_parser": {
-      "files": 338,
-      "bytes": 5883252,
-      "parsed": 338,
+      "files": 339,
+      "bytes": 5890680,
+      "parsed": 339,
       "partial": 0,
       "unsupported": 0,
       "non_code": 0,
@@ -166,53 +166,53 @@
     "parser_unavailable": 7
   },
   "node_counts_by_kind": {
-    "behavior_test_surface": 4251,
+    "behavior_test_surface": 4260,
     "class": 318,
     "config_value": 1705,
     "credential_operation": 468,
     "doc_section": 745,
-    "file": 574,
-    "function": 8021,
-    "global_variable": 2864,
+    "file": 575,
+    "function": 8036,
+    "global_variable": 2860,
     "interface": 16,
     "method": 356,
     "non_code_file": 112,
     "proxy_surface": 158,
     "route_surface": 3,
     "type_alias": 1,
-    "unresolved_symbol": 42073
+    "unresolved_symbol": 42127
   },
   "node_counts_by_category": {
-    "callable": 8377,
-    "container": 686,
+    "callable": 8392,
+    "container": 687,
     "non_code": 2450,
-    "partial_knowledge": 42073,
-    "sub_symbol": 2864,
-    "surface_flow_node": 4880,
+    "partial_knowledge": 42127,
+    "sub_symbol": 2860,
+    "surface_flow_node": 4889,
     "type_defining": 335
   },
   "edge_counts_by_kind": {
     "authorizes": 13,
-    "calls": 35508,
-    "contains": 13670,
+    "calls": 35559,
+    "contains": 13681,
     "defines": 356,
-    "documents": 435,
+    "documents": 431,
     "exposes": 3,
     "forwards_to": 158,
-    "imports": 6565,
+    "imports": 6568,
     "issues_credential": 53,
     "stores_credential": 24,
-    "tested_by": 4251,
-    "tests": 2956,
+    "tested_by": 4260,
+    "tests": 2964,
     "uses_credential": 351,
-    "validates_credential": 4278
+    "validates_credential": 4287
   },
   "edge_counts_by_category": {
-    "behavioral": 35508,
-    "documentation": 435,
-    "structural": 20591,
-    "surface_flow_edge": 9131,
-    "test": 2956
+    "behavioral": 35559,
+    "documentation": 431,
+    "structural": 20605,
+    "surface_flow_edge": 9149,
+    "test": 2964
   },
-  "unit_count": 16514
+  "unit_count": 16535
 }
