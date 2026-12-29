@@ -73,48 +73,6 @@ export async function searchCommunity(search = {}) {
 	};
 }
 
-/** @param {PeopleDirectorySearch|string} [search] */
-export async function searchPeopleDirectory(search = {}) {
-	const options = typeof search === "string" ? { q: search } : search;
-	const params = directoryParams(options);
-	const data = await backendGetJson(`/v1/people/${params.size > 0 ? `?${params}` : ""}`);
-	if (!data) throw new Error("People directory unavailable");
-	const people = Array.isArray(data?.results) ? data.results : [];
-	return {
-		people,
-		unresolvedAttributions: Array.isArray(data?.unresolvedAttributions) ? data.unresolvedAttributions : [],
-		count: Number.isFinite(Number(data?.count)) ? Number(data.count) : people.length,
-		page: Number(data?.page) || 1,
-		pageSize: Number(data?.pageSize) || options.pageSize || 24,
-		pageCount: Number(data?.pageCount) || 1,
-		next: data?.next || null,
-		previous: data?.previous || null
-	};
-}
-
-/** @param {Pick<PeopleDirectorySearch, "q"|"page"|"pageSize"|"role"|"project">} [search] */
-export async function searchUnresolvedAttributions(search = {}) {
-	const params = directoryParams(search);
-	const data = await backendGetJson(`/v1/people/attributions/${params.size > 0 ? `?${params}` : ""}`);
-	if (!data) throw new Error("Unresolved attribution search unavailable");
-	const attributions = Array.isArray(data?.results) ? data.results : [];
-	return {
-		attributions,
-		count: Number.isFinite(Number(data?.count)) ? Number(data.count) : attributions.length,
-		page: Number(data?.page) || 1,
-		pageSize: Number(data?.pageSize) || search.pageSize || 10,
-		pageCount: Number(data?.pageCount) || 1,
-		next: data?.next || null,
-		previous: data?.previous || null
-	};
-}
-
-/** @param {string} query */
-export async function searchPeople(query) {
-	const directory = await searchPeopleDirectory(query);
-	return directory.people;
-}
-
 /**
  * Ask the backend to resolve a legacy /by/{name} route under identity policy.
  * @param {string} query

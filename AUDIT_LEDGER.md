@@ -6,7 +6,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 
 ## Wave 1 — Subtract first
 
-- [ ] #4 Dead code, zombie exports and orphan artifacts (Green) — A complete, Python constant check and cleanup verified locally, remaining work open
+- [x] #4 Dead code, zombie exports and orphan artifacts (Green) — four phases completed with retained reference implementations documented below
 - [ ] #13 Bundle, dependency and supply-chain bloat (Green)
 
 ## Wave 2 — Trust and architectural boundaries
@@ -192,3 +192,15 @@ Keep the skill catalog parser as a protocol reference under test. Discovery impo
 [PR #762](https://github.com/schiste/toolhub-evolved/pull/762) landed the private Python cleanup at `09e746838e460954058819aeba7ffec87f49555c`. The browser gate now checks named forwarding exports and view entry points for production readers. Before cleanup it found the six forwarding exports and registration wrapper without a route in 1.58 seconds. The browser package is private. The live router, backend endpoints, SDK contracts and account page title are unchanged.
 
 The browser baseline passed 1,477 tests. Tests import cache, normalization and endorsement logic from their defining modules and exercise the real registration workspace. Both workspace snapshots lost only the obsolete outer container. The live page title remains covered by `tests/unit/view-account.test.mjs:231`. All 230 focused tests passed. The gate returned zero in 0.95 seconds. TypeScript, Knip and the repository checks passed.
+
+### Test-only browser helpers · #4
+
+PR #764 merged at `dbfd0527887ff3cc50a7d6ecb0adab271e232760` with the same tree as #763. The final cross-file review identified `public_html/lib/core/i18n.js:491` as a value-only wrapper used by `tests/unit/i18n-t.test.mjs:159–165`. Retarget those assertions to `localizedField(...).value`. High confidence, low risk. Keep the known-key injection at line 205 for mutation coverage, explicit reset hooks, the documented resolved-or-null compatibility function in `people.js:133` and the session shims documented at `session.js:2–6`.
+
+The global graph route uses the server projection. The live backend has its own graph tests in `tests/proxy/test_graph_payload.py`. Preserve the browser's ego graph and nearest-neighbor tests. Retain the release notice storage writer and assert its real key. Replace the old people endpoint adapter tests with community paging, malformed payload and outage assertions. No server endpoint or storage key changes are proposed.
+
+### Audit #4 disposition
+
+The browser scan detected seven isolated exports in 0.69 seconds. Removed the six confirmed obsolete entries plus the private chains reached only through them. Preserved the maintained label in the health view and the actual release key writer. The storage test now proves failures reach the storage methods. Before cleanup the eight baseline suites passed 102 tests. The final eleven suites passed 220 tests. TypeScript, ESLint, Knip and catalog checks passed with all 2,689 message keys documented. The focused scan took 0.42 seconds after remediation and exclusions.
+
+One graph exception remains. Automatic review declined removal of the global graph builder and its tests without equivalence evidence. On 1,024 unweighted and 1,024 weighted five-node graphs, the browser and server produced identical pairwise community membership. This does not establish parity for ranking, labels or truncation. Preserve the reference implementation and tests. The scan records this explicit exception alongside the compatibility helpers. No A+ grade is assigned.

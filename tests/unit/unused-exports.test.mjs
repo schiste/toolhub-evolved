@@ -40,3 +40,13 @@ test("test consumers cannot keep an unrouted view or a forwarding export live", 
 	);
 	expect(unusedExports(files)).toEqual([]);
 });
+
+test("test references alone cannot keep an isolated browser declaration live", () => {
+	const files = new Map([
+		["public_html/adapter.js", "export function oldAdapter() {}\nexport function resetForTests() {}"],
+		["tests/unit/demo.mjs", "module.oldAdapter(); module.resetForTests();"]
+	]);
+	expect(unusedExports(files).map((issue) => issue.name)).toEqual(["oldAdapter"]);
+	files.set("public_html/main.js", 'import {oldAdapter} from "./adapter.js"; oldAdapter();');
+	expect(unusedExports(files)).toEqual([]);
+});

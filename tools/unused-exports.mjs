@@ -10,8 +10,21 @@ import { parse } from "espree";
 const declaration = /^export\s+(?:async\s+)?(?:function|class|const|let|var)\s+([\w$]+)/gm;
 const prose = /^\s*\/\*[\s\S]*?\*\/|^\s*\/\/.*|^\s*(?:it|test|describe)\(("[^"\n]*"|'[^'\n]*')/gm;
 
+// These APIs explicitly support older modules or test instrumentation.
+const compatibility = new Map([
+	// Keep the tested reference implementation until server parity is established.
+	["public_html/lib/core/graph.js", new Set(["globalGraph"])],
+	["public_html/lib/core/people.js", new Set(["personByHandle"])],
+	["public_html/lib/core/i18n.js", new Set(["setKnownMessageKeys"])],
+	[
+		"public_html/lib/core/session.js",
+		new Set(["expStored", "setExpStored", "expOn", "applyExp", "setServerSessionPending", "setAuth"])
+	]
+]);
+
 function candidates(files) {
 	const entries = new Map();
+	const runtimeReads = new Map();
 	for (const [file, source] of files) {
 		if (file.startsWith("tests/")) continue;
 		for (const [, name] of source.matchAll(declaration)) {
@@ -19,6 +32,20 @@ function candidates(files) {
 			entries.set(name, entries.has(name) ? null : file);
 		}
 	}
+	for (const [file, source] of files) {
+		if (file.startsWith("public_html/")) {
+			for (const word of source.match(/[\w$]+/g) ?? []) {
+				if (entries.has(word)) runtimeReads.set(word, (runtimeReads.get(word) ?? 0) + 1);
+			}
+		}
+	}
+	const isolated = [...entries].filter(
+		([name, file]) =>
+			file?.startsWith("public_html/") &&
+			runtimeReads.get(name) === 1 &&
+			!name.endsWith("ForTests") &&
+			!compatibility.get(file)?.has(name)
+	);
 	for (const [file, source] of files) {
 		for (const name of source.replaceAll(prose, " ").match(/[\w$]+/g) ?? []) {
 			if (!entries.has(name) || entries.get(name) === file) continue;
@@ -33,7 +60,7 @@ function candidates(files) {
 			entries.delete(name);
 		}
 	}
-	return entries;
+	return new Map([...entries, ...isolated]);
 }
 
 // Forwarded names should serve application code. Tests can import the

@@ -15,9 +15,6 @@ import {
 	personById,
 	resolvePersonHandle,
 	searchCommunity,
-	searchPeople,
-	searchPeopleDirectory,
-	searchUnresolvedAttributions,
 	toolsForPerson
 } from "../../public_html/lib/core/people.js";
 
@@ -118,11 +115,11 @@ test("community search normalizes sparse and malformed responses", async () => {
 	await assert.rejects(() => searchCommunity(), /Community directory unavailable/);
 });
 
-test("people and unresolved searches normalize paging and reject outages", async () => {
+test("community search preserves paging and normalizes malformed evidence", async () => {
 	h.backendGetJson
 		.mockResolvedValueOnce({
 			results: [{ id: "person-1" }],
-			unresolvedAttributions: [{ label: "Ada" }],
+			unresolvedEvidence: { results: [{ label: "Ada" }], count: "1" },
 			count: "4",
 			page: 2,
 			pageSize: 8,
@@ -130,27 +127,21 @@ test("people and unresolved searches normalize paging and reject outages", async
 			next: 3,
 			previous: 1
 		})
-		.mockResolvedValueOnce({ results: [{ id: "person-2" }] })
-		.mockResolvedValueOnce({ results: [{ label: "Unknown" }], count: "bad" })
-		.mockResolvedValueOnce({ results: "invalid", count: 0, pageSize: 5 });
-
-	const directory = await searchPeopleDirectory({ q: "Ada", page: 2, pageSize: 8, role: "author" });
-	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/people/?q=Ada&page=2&page_size=8&role=author");
+		.mockResolvedValueOnce({ results: "invalid", unresolvedEvidence: { results: "invalid" }, count: "bad" });
+	const directory = await searchCommunity({ q: "Ada", page: 2, pageSize: 8, role: "author" });
+	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/community/?q=Ada&page=2&page_size=8&role=author");
 	assert.equal(directory.count, 4);
-	assert.deepEqual(directory.unresolvedAttributions, [{ label: "Ada" }]);
-	assert.deepEqual(await searchPeople("Grace"), [{ id: "person-2" }]);
-
-	const unresolved = await searchUnresolvedAttributions({ q: "Unknown", pageSize: 10, project: "meta" });
-	assert.equal(h.backendGetJson.mock.calls[2][0], "/v1/people/attributions/?q=Unknown&page_size=10&project=meta");
-	assert.equal(unresolved.count, 1);
-	assert.equal(unresolved.pageSize, 10);
-	const malformed = await searchUnresolvedAttributions();
-	assert.deepEqual(malformed.attributions, []);
-	assert.equal(malformed.pageSize, 5);
-
+	assert.equal(directory.next, 3);
+	assert.equal(directory.previous, 1);
+	assert.deepEqual(directory.unresolvedEvidence.results, [{ label: "Ada" }]);
+	const malformed = await searchCommunity({ q: "Unknown", pageSize: 10, project: "meta" });
+	assert.equal(h.backendGetJson.mock.calls[1][0], "/v1/community/?q=Unknown&page_size=10&project=meta");
+	assert.deepEqual(malformed.results, []);
+	assert.deepEqual(malformed.unresolvedEvidence.results, []);
+	assert.equal(malformed.count, 0);
+	assert.equal(malformed.pageSize, 10);
 	h.backendGetJson.mockResolvedValue(null);
-	await assert.rejects(() => searchPeopleDirectory(), /People directory unavailable/);
-	await assert.rejects(() => searchUnresolvedAttributions(), /Unresolved attribution search unavailable/);
+	await assert.rejects(() => searchCommunity(), /Community directory unavailable/);
 });
 
 test("handle resolution only loads a person for a stable resolved identity", async () => {
