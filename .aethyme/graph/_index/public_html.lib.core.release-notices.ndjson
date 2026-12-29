@@ -1,4 +1,3 @@
-{"module":"public_html.lib.core.release-notices","symbol":"Boolean","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vnbod35z6a5llhdkt3vpw4ebwi","file":"public_html/lib/core/release-notices.js"}
 {"module":"public_html.lib.core.release-notices","symbol":"URLSearchParams","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:oiqrh7hk7hnkkkernlza3xekyi","file":"public_html/lib/core/release-notices.js"}
 {"module":"public_html.lib.core.release-notices","symbol":"WHATS_NEW_COLLAPSED_KEY","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ozozwpfupwplw6g6uxlfesssmm","file":"public_html/lib/core/release-notices.js"}
 {"module":"public_html.lib.core.release-notices","symbol":"WHATS_NEW_NEVER_KEY","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:jtmdpvgvq5xgtyor2fkdonkr54","file":"public_html/lib/core/release-notices.js"}
@@ -15,8 +14,6 @@
 {"module":"public_html.lib.core.release-notices","symbol":"read","kind":"function","node_id":"function:schiste/toolhub-evolved:rmcwik4k4z5qpe2apf4pwn6zuq","file":"public_html/lib/core/release-notices.js"}
 {"module":"public_html.lib.core.release-notices","symbol":"read","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3xxdjgtqhp2y4ees2da2f2idcy","file":"public_html/lib/core/release-notices.js"}
 {"module":"public_html.lib.core.release-notices","symbol":"read","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5gmalcwafufps4n2tkohbd6eke","file":"public_html/lib/core/release-notices.js"}
-{"module":"public_html.lib.core.release-notices","symbol":"read","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5pcwdv3s7kh5flompp3dcs55yu","file":"public_html/lib/core/release-notices.js"}
 {"module":"public_html.lib.core.release-notices","symbol":"whatsNewCollapsed","kind":"function","node_id":"function:schiste/toolhub-evolved:mj4imewcyyizpjubk5vmclrpfu","file":"public_html/lib/core/release-notices.js"}
 {"module":"public_html.lib.core.release-notices","symbol":"whatsNewForced","kind":"function","node_id":"function:schiste/toolhub-evolved:n33rfflrsavospg5yz3piyli6m","file":"public_html/lib/core/release-notices.js"}
 {"module":"public_html.lib.core.release-notices","symbol":"whatsNewNever","kind":"function","node_id":"function:schiste/toolhub-evolved:n6iubjmpl4x3bkcmszur4snlbu","file":"public_html/lib/core/release-notices.js"}
-{"module":"public_html.lib.core.release-notices","symbol":"whatsNewSeen","kind":"function","node_id":"function:schiste/toolhub-evolved:td2djpwenjsxzhfmrqlzfhfgai","file":"public_html/lib/core/release-notices.js"}
