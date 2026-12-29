@@ -178,3 +178,11 @@ The export scan found five more private implementation details. `tools/audit-js.
 - The stricter compiler flags flagged the unused callback argument. Its slot is retained to preserve capture ordering. No published exports, routes or response formats changed. An AST comparison verified that the four template literals were the only snapshot changes and all assertions stayed intact.
 - Type checks and 1,474 baseline tests passed. After cleanup, 1,477 tests passed across 93 files. Coverage cleared all configured floors with 91.36% statements, 81.31% branches, 94.79% functions and 93.67% lines. Lint, spell check, formatting, duplication, production, budget, language and feature documentation checks passed.
 - These checks are conservative. Unrelated names can mask an unused export, dynamic modifier families are retained and computed snapshot keys prevent deletion. Keep compatibility and test-only helpers pending caller review.
+
+### Private Python helpers · #4
+
+[PR #761](https://github.com/schiste/toolhub-evolved/pull/761) merged the frontend cleanup at `d778e7bddf8082af37b98385f1057ad3bf471b9f`. The next gate identified the three private Python functions in the discovery manifest in 0.89 seconds. It distinguishes test-only callers from runtime readers and retains decorated registrations. A synthetic private function failed until a production caller was added.
+
+Tests now exercise SQL ordering for missing metadata, null deadlines, dates and ties. Identity tests check missing, unrelated, unverified, withdrawn and verified evidence through the active reconciliation query. Discovery reuses the mapping writer with all audit fields, creation accounting and the existing flush before applying a decision. Removed the two obsolete predicates. The targeted suite passed 162 tests before and 163 afterward. Ruff passed and the full gate returned no findings in 0.99 seconds.
+
+Keep the skill catalog parser as a protocol reference under test. Discovery imports schema constants and the server reads approved snapshots. Moving the parser changes its import path. Retain the public Python helpers under direct contract tests unless a replacement covers their operator, legacy or privacy semantics.

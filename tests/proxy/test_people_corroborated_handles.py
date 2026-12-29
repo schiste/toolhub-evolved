@@ -709,3 +709,29 @@ def test_a_pass_that_spends_its_whole_limit_stops_without_reading_past_it():
     with db.session_scope() as session:
         promoted = [tool for tool in ("toola", "toolb", "toolc") if _author_person_ids(session, tool) == {ada.id}]
     assert len(promoted) == 2
+
+
+def test_reconvergence_requires_live_verified_evidence_on_the_same_tool():
+    with db.session_scope() as session:
+        ada = _stable_person(session, "Ada", "42", wiki_username="Ada")
+        _canonical_author_label(session, "toolx", "Ada")
+        _verified_maintainer_edge(session, "other", "Ada")
+        assert people_reconcile.reconverge_attributions(session)["examined"] == 0
+        _verified_maintainer_edge(session, "toolx", "Ada")
+        edge = session.execute(
+            select(ToolRelationshipEvidence).where(
+                ToolRelationshipEvidence.tool_name == "toolx",
+                ToolRelationshipEvidence.relationship_type == PERSON_REL_MAINTAINER,
+            )
+        ).scalar_one()
+        edge.verification_status = AUTHOR_CLAIM_UNVERIFIED
+        session.flush()
+        assert people_reconcile.reconverge_attributions(session)["examined"] == 0
+        edge.verification_status = AUTHOR_CLAIM_VERIFIED
+        edge.withdrawn_at = utcnow()
+        session.flush()
+        assert people_reconcile.reconverge_attributions(session)["examined"] == 0
+        edge.withdrawn_at = None
+        session.flush()
+        assert people_reconcile.reconverge_attributions(session)["promoted"] == 1
+        assert _author_person_ids(session, "toolx") == {ada.id}

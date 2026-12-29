@@ -1513,41 +1513,6 @@ def test_candidate_account_groups_skips_labels_without_an_exact_account():
         assert [account.username for account, _sources in groups] == ["Known"]
 
 
-def test_registry_corroborated_requires_tool_names_and_verified_evidence():
-    _configure()
-    with db.session_scope() as s:
-        target = people_index.ensure_person(s, display_name="Target Person")
-
-        assert (
-            people_reconcile._registry_corroborated(s, target_person_id=target.id, tool_names=[]) is False  # noqa: SLF001
-        )
-        assert (
-            people_reconcile._registry_corroborated(  # noqa: SLF001
-                s, target_person_id=target.id, tool_names=["some-tool"]
-            )
-            is False
-        )
-
-        s.add(
-            ToolRelationshipEvidence(
-                tool_name="some-tool",
-                person_id=target.id,
-                relationship_type=sync.PERSON_REL_AUTHOR,
-                source="toolhub_author_metadata",
-                method="author_display_name",
-                verification_status=sync.AUTHOR_CLAIM_VERIFIED,
-            )
-        )
-        s.flush()
-
-        assert (
-            people_reconcile._registry_corroborated(  # noqa: SLF001
-                s, target_person_id=target.id, tool_names=["some-tool"]
-            )
-            is True
-        )
-
-
 def test_upsert_mapping_reuses_an_existing_mapping_row():
     _configure()
     with db.session_scope() as s:

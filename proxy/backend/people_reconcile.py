@@ -780,30 +780,6 @@ REGISTRY_SOURCE = "wikimedia_centralauth"
 REGISTRY_CURSOR_KEY = "registry_label_cursor"
 
 
-def _registry_corroborated(s: Session, *, target_person_id: int, tool_names: list[str]) -> bool:
-    """Return True when the target already holds verified evidence on a shared tool.
-
-    The registry only proved the account exists. This is the independent fact
-    that makes the label about *this* tool, and it must come from evidence the
-    registry lookup did not create.
-    """
-    if not tool_names:
-        return False
-    return (
-        s.execute(
-            select(ToolRelationshipEvidence.id)
-            .where(
-                ToolRelationshipEvidence.person_id == target_person_id,
-                ToolRelationshipEvidence.tool_name.in_(tool_names),
-                ToolRelationshipEvidence.verification_status == AUTHOR_CLAIM_VERIFIED,
-                ToolRelationshipEvidence.withdrawn_at.is_(None),
-            )
-            .limit(1)
-        ).scalar_one_or_none()
-        is not None
-    )
-
-
 def _upsert_mapping(  # noqa: PLR0913 - the mapping's audit fields stay explicit
     s: Session,
     *,
@@ -1094,19 +1070,7 @@ def discover_identity_candidates(  # noqa: PLR0913 - resolved batches and the re
                 same_tool_toolforge_membership=bool(matched_memberships),
                 toolforge_sul_bound=toolforge is not None,
             )
-            mapping = _mapping_for_source(s, source.id)
-            if mapping is None:
-                mapping = PersonReconciliationMapping(source_person_id=source.id)
-                s.add(mapping)
-                created += 1
-            mapping.run_id = run_id
-            mapping.target_person_id = target.id
-            mapping.source_key = source.canonical_key
-            mapping.target_key = target.canonical_key
-            mapping.decision = decision.action
-            mapping.reason = decision.reason
-            mapping.confidence = decision.confidence
-            mapping.evidence = {
+            evidence = {
                 "resolutionVersion": IDENTITY_RESOLUTION_VERSION,
                 "identity": _account_evidence(account),
                 "wikimediaUsername": resolved.wikimedia.username if resolved else "",
@@ -1121,7 +1085,10 @@ def discover_identity_candidates(  # noqa: PLR0913 - resolved batches and the re
                 "toolforgeMemberships": memberships,
                 "matchedToolforgeMemberships": matched_memberships,
             }
-            mapping.updated_at = utcnow()
+            mapping, was_created = _upsert_mapping(
+                s, run_id=run_id, source=source, target=target, decision=decision, evidence=evidence
+            )
+            created += int(was_created)
             s.flush()
             if mapping.decision == MAPPING_AUTO_LINK:
                 linked += int(bool(apply_mapping(s, mapping)))
