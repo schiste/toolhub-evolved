@@ -3,6 +3,8 @@
 {"module":"AUDIT_LEDGER","symbol":"Exclusions and retained cases","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:de5h3ui45fzcfu5zu5bfvrsjzi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Existing gate results and gaps","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:qvhvrygae47nqlpknfd25gwdkq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Frontend and tooling manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:7kyl5wyuzb5hvfqqfqqeb64p3u","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Frontend follow-up · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:h6gix6c4fhsnbbldhxzisnb7ua","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Frontend gate and verification · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2f3iancinncxa5uxg6mtjiiniu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Integration checkpoint","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:n3lia3i5hnwsq7pp7bs7tiowvm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase B and C progress · Python constants","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cqvjplnx27dmscnaeu6esflwuu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D · Python constants and CI prerequisite","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5toy2zrpau2ar5qahdkh36tqxi","file":"AUDIT_LEDGER.md"}
