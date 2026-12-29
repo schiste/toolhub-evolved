@@ -438,9 +438,3 @@ textarea.le__input {
 	align-items: center;
 	justify-content: center;
 }
-
-.views {
-	color: var(--color-warning-text);
-	font-weight: 700;
-	white-space: nowrap;
-}

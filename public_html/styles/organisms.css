@@ -2061,7 +2061,7 @@
 .people-page__results-head .people-page__section-title {
 	margin-block-end: var(--space-1);
 }
-.people-page :where([data-people-pager], [data-attribution-pager]) {
+.people-page :where([data-people-pager]) {
 	margin-block-start: var(--space-4);
 }
 .account-directory__notice {
