@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Authenticated external-account reconnection endpoints."""
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, jsonify
 
 from backend import account_linking, db, identity_graph
 from backend.models import User
+from backend.request_body import json_object
 from backend.security import current_user_id, login_required, write_guard
 
 v1_account_links_bp = Blueprint("v1_account_links", __name__)
@@ -49,8 +50,8 @@ def account_link_challenge_create() -> Response:
     user_id, error = _user_or_response()
     if error is not None:
         return error
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
+    payload = json_object()
+    if payload is None:
         return _bad_link(account_linking.AccountLinkError("JSON object required"))
     try:
         with db.session_scope() as session:
@@ -76,8 +77,8 @@ def account_link_challenge_verify() -> Response:
     user_id, error = _user_or_response()
     if error is not None:
         return error
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict):
+    payload = json_object()
+    if payload is None:
         return _bad_link(account_linking.AccountLinkError("JSON object required"))
     try:
         with db.session_scope() as session:

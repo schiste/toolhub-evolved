@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlparse
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, jsonify
 from sqlalchemy import select
 
 from backend import (
@@ -37,6 +37,7 @@ from backend.models import (
     UserScriptDirectoryEntry,
     utcnow,
 )
+from backend.request_body import json_object
 from backend.security import current_user_id, login_required, write_guard
 from backend.sync import (
     AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME,
@@ -420,8 +421,8 @@ def v1_me_profile_put() -> Response:
             return common.deny(common.HTTP_UNAUTHORIZED, "sign in required")
         person = people_index.link_user(session, user)
         profile = session.get(PersonProfile, person.id)
-        payload = request.get_json(silent=True)
-        if not isinstance(payload, dict):
+        payload = json_object()
+        if payload is None:
             return common.bad("JSON object required")
         if profile is None:
             profile = PersonProfile(person_id=person.id)
@@ -430,7 +431,8 @@ def v1_me_profile_put() -> Response:
         profile.avatar_url = _profile_url(payload.get("avatarUrl"))
         profile.website_url = _profile_url(payload.get("websiteUrl"))
         profile.location = str(payload.get("location") or "").strip()[:255]
-        links = payload.get("links") if isinstance(payload.get("links"), list) else []
+        raw_links = payload.get("links")
+        links = raw_links if isinstance(raw_links, list) else []
         profile.links = [url for value in links[:10] if (url := _profile_url(value))]
         profile.visibility = "private" if payload.get("visibility") == "private" else "public"
         profile.updated_at = utcnow()

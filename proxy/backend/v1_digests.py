@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import UTC
+from datetime import UTC, datetime
 from email.utils import format_datetime
 from xml.sax.saxutils import escape, quoteattr
 
@@ -23,6 +23,7 @@ from backend.models import (
     utcnow,
 )
 from backend.public_identity import WikimediaIdentityProvider
+from backend.request_body import json_object
 from backend.security import current_user_id, login_required, write_guard
 from backend.sync import clean_error
 from backend.wikimedia_delivery import WikimediaAPIError, WikimediaClient, clean_wiki_domain
@@ -38,7 +39,7 @@ HTTP_SERVER_ERROR = 500
 HTTP_BAD_GATEWAY = 502
 
 
-def _iso(value: object) -> str | None:
+def _iso(value: datetime | None) -> str | None:
     return value.isoformat() + "Z" if value is not None else None
 
 
@@ -263,8 +264,8 @@ def subscriptions_get() -> Response:
 
 
 def _request_subscription() -> tuple[str, str, str, str]:
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict):
+    body = json_object()
+    if body is None:
         message = "a JSON object is required"
         raise TypeError(message)
     channel = str(body.get("channel") or "").strip().casefold()
@@ -356,8 +357,8 @@ def subscriptions_post() -> Response:  # noqa: PLR0911 - each upstream/identity 
 
 
 def _apply_token(action: str) -> Response:
-    body = request.get_json(silent=True)
-    token = str(body.get("token") or "") if isinstance(body, dict) else ""
+    body = json_object()
+    token = str(body.get("token") or "") if body is not None else ""
     try:
         subscription_id, user_id = read_subscription_token(token, action)
     except ValueError as exc:

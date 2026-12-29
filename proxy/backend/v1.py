@@ -54,6 +54,7 @@ from backend.models import (
 from backend.oauth import configured as oauth_configured
 from backend.oauth import dev_login_available
 from backend.public_identity import PublicIdentityResolver
+from backend.request_body import json_object
 from backend.security import current_user_id, login_required, write_guard
 from backend.sync import (
     SOURCE_LOCAL,
@@ -462,8 +463,8 @@ def v1_issue_report() -> Response:  # noqa: C901, PLR0911 - validation exits kee
     """Publish an explicitly approved, authenticated report to GitHub."""
     uid = current_user_id()
     assert uid is not None  # noqa: S101 — write_guard guarantees this
-    payload = request.get_json(silent=True)
-    if not isinstance(payload, dict) or payload.get("approved") is not True:
+    payload = json_object()
+    if payload is None or payload.get("approved") is not True:
         return common.bad("explicit issue approval is required")
     client_id = str(payload.get("clientId") or "").strip()
     title = str(payload.get("title") or "").strip()
