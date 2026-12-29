@@ -219,7 +219,6 @@
 {"module":"public_html.views.toolforms","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kxfxf3lahe3zc4hn3pprz6daga","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kyfylusno7kcvqsidpbaexcbmu","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lptafigxlefgw7fqkxgat5qjwa","file":"public_html/views/toolforms.js"}
-{"module":"public_html.views.toolforms","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lraew7bsfotu6w5rzom52vtewi","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:njxi3pjpbmnmtzyzkybsqzoviy","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nxrwpodbd2ubjsm4rva64gmyym","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pbzvw4zrfg3m75mvbjqjikvoui","file":"public_html/views/toolforms.js"}
@@ -258,7 +257,6 @@
 {"module":"public_html.views.toolforms","symbol":"toolNewMap","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vsbqk3brrjxtxvwh55vc6sfhpq","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"toolNewMap","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zsvkbhgqpvcky2a6hsb67nelsy","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"toolRegistrationWorkspace","kind":"function","node_id":"function:schiste/toolhub-evolved:dzzuqlbf7bxkusxwauomlk46ei","file":"public_html/views/toolforms.js"}
-{"module":"public_html.views.toolforms","symbol":"toolRegistrationWorkspace","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:b4dgbvsghj56rcobh3vmp64j5y","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"toolhubSignInRequiredMessage","kind":"function","node_id":"function:schiste/toolhub-evolved:sqopou3rzr2ccqrdo42kxhlrji","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"toolinfoControlWorkspace","kind":"function","node_id":"function:schiste/toolhub-evolved:hcnqgpe3onch2tbijnjbjzcus4","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"toolinfoControlWorkspace","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ynfhdf2o2ifkrg6sn4qo6h6w5u","file":"public_html/views/toolforms.js"}
@@ -268,7 +266,6 @@
 {"module":"public_html.views.toolforms","symbol":"validateWikiTargets","kind":"function","node_id":"function:schiste/toolhub-evolved:fddah3kkiwzlkzpux53fpn34da","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"validationErrorMessages","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7wryptt637fbo3ekhl67giynqm","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"validationErrorMessages","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:daqo7kb6z5ia3qk6xquslogs4u","file":"public_html/views/toolforms.js"}
-{"module":"public_html.views.toolforms","symbol":"viewAddTools","kind":"function","node_id":"function:schiste/toolhub-evolved:kfcarkw4v3lfnlbadqhy5oi4hm","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"viewAnnotationsEdit","kind":"function","node_id":"function:schiste/toolhub-evolved:mfwxqqh73gs4h6sn7l4uri6vxu","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"viewNotFound","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pvojl5pynnycmk7zos2zuaovi4","file":"public_html/views/toolforms.js"}
 {"module":"public_html.views.toolforms","symbol":"viewNotFound","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wdkiqvcvz67p7viqi2cbrala7y","file":"public_html/views/toolforms.js"}
