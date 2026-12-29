@@ -169,3 +169,12 @@ def test_environment_reads_are_confined_to_configuration():
         "proxy/backend/service.py:2: use backend.config",
         "proxy/backend/task.py:2: use backend.config",
     ]
+
+
+def test_cli_cannot_copy_the_service_environment():
+    sources = {
+        Path("proxy/task.py"): b"env = {**os.environ}",
+        Path("proxy/backend/job_config.py"): b"return_value = os.getenv('SETTING')",
+        Path("tests/test_task.py"): b"os.getenv('SETTING')",
+    }
+    assert list(check_dead_python.environment_reads(sources)) == ["proxy/task.py:1: use backend.config"]

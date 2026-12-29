@@ -202,7 +202,7 @@ def check_dependencies(sources):
 def environment_reads(sources):
     """Keep process configuration out of service modules."""
     for path, source in sources.items():
-        if Path("proxy/backend") not in path.parents or path in {
+        if Path("proxy") not in path.parents or path in {
             Path("proxy/backend/config.py"),
             Path("proxy/backend/job_config.py"),
         }:
@@ -295,7 +295,7 @@ if __name__ == "__main__":
     parser.add_argument("--configuration-only", action="store_true", help="Check service environment access alone")
     args = parser.parse_args()
     if args.configuration_only:
-        findings = list(environment_reads({path: path.read_bytes() for path in Path("proxy/backend").rglob("*.py")}))
+        findings = list(environment_reads({path: path.read_bytes() for path in Path("proxy").rglob("*.py")}))
     else:
         findings = list(check(dependencies_only=args.dependencies_only))
     for finding in findings:
