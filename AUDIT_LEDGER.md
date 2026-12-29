@@ -186,3 +186,9 @@ The export scan found five more private implementation details. `tools/audit-js.
 Tests now exercise SQL ordering for missing metadata, null deadlines, dates and ties. Identity tests check missing, unrelated, unverified, withdrawn and verified evidence through the active reconciliation query. Discovery reuses the mapping writer with all audit fields, creation accounting and the existing flush before applying a decision. Removed the two obsolete predicates. The targeted suite passed 162 tests before and 163 afterward. Ruff passed and the full gate returned no findings in 0.99 seconds.
 
 Keep the skill catalog parser as a protocol reference under test. Discovery imports schema constants and the server reads approved snapshots. Moving the parser changes its import path. Retain the public Python helpers under direct contract tests unless a replacement covers their operator, legacy or privacy semantics.
+
+### Browser forwarding exports · #4
+
+[PR #762](https://github.com/schiste/toolhub-evolved/pull/762) landed the private Python cleanup at `09e746838e460954058819aeba7ffec87f49555c`. The browser gate now checks named forwarding exports and view entry points for production readers. Before cleanup it found the six forwarding exports and registration wrapper without a route in 1.58 seconds. The browser package is private. The live router, backend endpoints, SDK contracts and account page title are unchanged.
+
+The browser baseline passed 1,477 tests. Tests import cache, normalization and endorsement logic from their defining modules and exercise the real registration workspace. Both workspace snapshots lost only the obsolete outer container. The live page title remains covered by `tests/unit/view-account.test.mjs:231`. All 230 focused tests passed. The gate returned zero in 0.95 seconds. TypeScript, Knip and the repository checks passed.

@@ -22,3 +22,21 @@ test("computed keys are references and template examples are not declarations", 
 		)
 	).toEqual([]);
 });
+
+test("test consumers cannot keep an unrouted view or a forwarding export live", () => {
+	const files = new Map([
+		["public_html/views/forms.js", "export function viewOld() {}"],
+		["public_html/lib/api.js", 'export { flag } from "./policy.js";'],
+		["tests/unit/demo.mjs", "demo.viewOld(); api.flag();"]
+	]);
+	expect(
+		unusedExports(files)
+			.map((issue) => issue.name)
+			.sort()
+	).toEqual(["flag", "viewOld"]);
+	files.set(
+		"public_html/main.js",
+		'import {flag as enabled} from "./lib/api.js";\nimport {viewOld} from "./views/forms.js";'
+	);
+	expect(unusedExports(files)).toEqual([]);
+});
