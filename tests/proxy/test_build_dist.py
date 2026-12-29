@@ -23,7 +23,7 @@ def test_asset_version_uses_git_rev_for_clean_static_tree(monkeypatch):
             return SimpleNamespace(stdout="")
         raise AssertionError(f"unexpected command: {args}")
 
-    monkeypatch.delenv("TOOLHUB_ASSET_VERSION", raising=False)
+    monkeypatch.setenv("TOOLHUB_ASSET_VERSION", "")
     monkeypatch.setattr(build_dist.subprocess, "run", fake_run)
 
     assert build_dist._asset_version() == "abc123"
@@ -357,3 +357,79 @@ def test_a_global_stylesheet_the_shell_names_but_does_not_exist_fails_the_build(
 
     with pytest.raises(SystemExit, match="organisms.css"):
         build_dist.build(None)
+
+
+@pytest.mark.parametrize("version", ['private-sentinel"<>', "a&b", "a#b", "v\n", "x" * 129])
+def test_asset_version_rejects_unsafe_values_without_echoing_them(monkeypatch, version):
+    monkeypatch.setenv("TOOLHUB_ASSET_VERSION", version)
+    with pytest.raises(SystemExit, match="TOOLHUB_ASSET_VERSION") as error:
+        build_dist._asset_version()
+    assert version not in str(error.value)
+
+
+def test_asset_version_accepts_unreserved_url_characters(monkeypatch):
+    monkeypatch.setenv("TOOLHUB_ASSET_VERSION", "build_2.1-rc~0")
+    assert build_dist._asset_version() == "build_2.1-rc~0"
+
+
+@pytest.mark.parametrize("name", [".env", ".env.production", "data/client.PEM", "data/credentials.json", ".git/config"])
+def test_build_rejects_private_assets(monkeypatch, tmp_path, name):
+    src = _fixture_app(tmp_path)
+    _use_fixture(monkeypatch, tmp_path, src)
+    target = src / name
+    target.parent.mkdir(exist_ok=True)
+    target.write_text("private-sentinel", encoding="utf-8")
+    with pytest.raises(SystemExit, match="private asset"):
+        build_dist.build()
+
+
+@pytest.mark.parametrize("source", ["data/link.txt", "views/link", "release"])
+def test_build_never_follows_asset_or_manifest_symlinks(monkeypatch, tmp_path, source):
+    src = _fixture_app(tmp_path)
+    _use_fixture(monkeypatch, tmp_path, src)
+    (tmp_path / "outside").write_text("private-sentinel", encoding="utf-8")
+    target = tmp_path if source == "views/link" else tmp_path / "outside"
+    link = (tmp_path if source == "release" else src) / source
+    link.symlink_to(target)
+    with pytest.raises(SystemExit, match="symlink"):
+        build_dist.build(link if source == "release" else None)
+
+
+@pytest.mark.parametrize("marker", ["TOOLHUB_SECRET_KEY", "DIGEST_SIGNING_SECRET", "WIKIMEDIA_ACCESS_TOKEN", "TOOLHUB_DB_URL"])
+def test_final_scan_keeps_previous_distribution_on_private_manifest(monkeypatch, tmp_path, marker):
+    src = _fixture_app(tmp_path)
+    dist = _use_fixture(monkeypatch, tmp_path, src)
+    build_dist.build()
+    previous = (dist / "index.html").read_bytes()
+    manifest = tmp_path / "staged.json"
+    manifest.write_text(json.dumps({marker: "private-sentinel"}), encoding="utf-8")
+    with pytest.raises(SystemExit, match="private material") as error:
+        build_dist.build(manifest)
+    assert "private-sentinel" not in str(error.value)
+    assert (dist / "index.html").read_bytes() == previous
+    assert not (dist / "data/deployments.json").exists()
+
+
+def test_final_scan_checks_generated_bundles(monkeypatch, tmp_path):
+    src = _fixture_app(tmp_path)
+    _use_fixture(monkeypatch, tmp_path, src)
+    monkeypatch.setattr(bundle_modules, "render", lambda *_args: "const key = 'VITE_TOOLHUB_GITHUB_TOKEN';")
+    with pytest.raises(SystemExit, match="private material"):
+        build_dist.build()
+
+
+@pytest.mark.parametrize(
+    "edge",
+    [
+        'import { x } from "../outside.js";',
+        'export const boot = () => import("../outside.js");',
+        'export const boot = () => new URL("../outside.js", import.meta.url);',
+    ],
+)
+def test_build_rejects_modules_outside_the_public_tree_before_reading_them(monkeypatch, tmp_path, edge):
+    src = _fixture_app(tmp_path)
+    _use_fixture(monkeypatch, tmp_path, src)
+    (src / "main.js").write_text(edge, encoding="utf-8")
+    (tmp_path / "outside.js").write_bytes(b"\xff")
+    with pytest.raises(bundle_modules.BundleError, match="outside"):
+        build_dist.build()

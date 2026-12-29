@@ -268,7 +268,7 @@ def _fill_route_hint_bundles(text: str, plan_: bundle_modules.Plan, app_bundle_u
         # shell already preloads for every route.
         serving = {
             plan_.owner[dependency].url
-            for dependency in bundle_modules.static_graph(target)
+            for dependency in bundle_modules.static_graph(target, root=plan_.src)
             if dependency in plan_.owner
         }
         hint["bundles"] = sorted(_append_version(url, version) for url in serving if url != app_bundle_url)
@@ -286,8 +286,10 @@ def _fill_route_hint_bundles(text: str, plan_: bundle_modules.Plan, app_bundle_u
 
 def _asset_version() -> str:
     """Return a stable build id for cache-busting deployed static assets."""
-    if os.environ.get("TOOLHUB_ASSET_VERSION"):
-        return os.environ["TOOLHUB_ASSET_VERSION"]
+    if version := os.environ.get("TOOLHUB_ASSET_VERSION"):
+        if not re.fullmatch(r"[a-zA-Z0-9._~-]{1,128}", version):
+            raise SystemExit("TOOLHUB_ASSET_VERSION requires 1-128 unreserved URL characters")
+        return version
     try:
         rev = subprocess.run(
             ["git", "rev-parse", "--short=12", "HEAD"],
@@ -391,6 +393,34 @@ def _write_precompressed(out: Path) -> int:
     return len(packed)
 
 
+_PRIVATE_NAMES = {".git", ".aws", ".npmrc", ".netrc", ".pypirc", "credentials", "credentials.json", "id_rsa", "id_ed25519"}
+_PRIVATE_SUFFIXES = {".key", ".pem", ".p12", ".pfx", ".jks", ".sqlite", ".sqlite3", ".cnf"}
+# Public constants such as TOOLHUB_API_BASE are expected in the client. Private
+# settings must also be caught when prefixed by a frontend build tool.
+_PRIVATE_CONTENT = re.compile(
+    rb"TOOLHUB_(?:SECRET|TOKEN|DB_|PRIVATE|GITHUB_TOKEN|OAUTH_CLIENT_SECRET)"
+    rb"|DIGEST_SIGNING_SECRET|WIKIMEDIA_ACCESS_TOKEN|AWS_SECRET_ACCESS_KEY|DATABASE_URL"
+    rb"|-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----",
+    re.IGNORECASE,
+)
+
+
+def _require_public_path(path: Path) -> None:
+    if path.is_symlink():
+        raise SystemExit("refusing symlink in static build")
+    name = path.name.lower()
+    if name.startswith(".env") or name in _PRIVATE_NAMES or path.suffix.lower() in _PRIVATE_SUFFIXES:
+        raise SystemExit("refusing private asset in static build")
+
+
+def _check_public_output(root: Path) -> None:
+    """Scan emitted bytes, including generated bundles and deployment metadata."""
+    for path in root.rglob("*"):
+        _require_public_path(path)
+        if path.is_file() and _PRIVATE_CONTENT.search(path.read_bytes()):
+            raise SystemExit("refusing private material in static build")
+
+
 def build(deployment_manifest: Path | None = None) -> tuple[int, int, int, list[str]]:
     """Mirror SRC into DIST, bundling JS, minifying CSS, and copying everything else.
 
@@ -400,6 +430,14 @@ def build(deployment_manifest: Path | None = None) -> tuple[int, int, int, list[
     Returns the raw/emitted/gzipped byte counts and the unreachable JS that was
     left out of the tree.
     """
+    # Check inputs before fingerprinting or traversing imports. In particular,
+    # reading a symlink during planning would already cross the public boundary.
+    _require_public_path(SRC)
+    assets = sorted(SRC.rglob("*"))
+    for path in assets:
+        _require_public_path(path)
+    if deployment_manifest is not None:
+        _require_public_path(deployment_manifest)
     if TMP.exists():
         shutil.rmtree(TMP)
     version = _asset_version()
@@ -410,7 +448,7 @@ def build(deployment_manifest: Path | None = None) -> tuple[int, int, int, list[
     merged_css: dict[str, str] = {}
     dropped: list[str] = []
     raw = mini = packed = 0
-    for path in sorted(SRC.rglob("*")):
+    for path in assets:
         if path.is_dir():
             continue
         rel = path.relative_to(SRC)
@@ -481,6 +519,7 @@ def build(deployment_manifest: Path | None = None) -> tuple[int, int, int, list[
         release_out.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(deployment_manifest, release_out)
         packed += _write_precompressed(release_out)
+    _check_public_output(TMP)
     _check_specifiers_resolve(TMP)
     if DIST.exists():
         shutil.rmtree(DIST)

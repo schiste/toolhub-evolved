@@ -150,12 +150,14 @@ def dynamic_deps(module: Path) -> list[Path]:
     return [_resolve(module, m.group("url")) for m in _DYNAMIC.finditer(module.read_text(encoding="utf-8"))]
 
 
-def static_graph(entry: Path) -> set[Path]:
+def static_graph(entry: Path, *, root: Path | None = None) -> set[Path]:
     """Every module reachable from `entry` without crossing a lazy boundary."""
     seen: set[Path] = set()
     queue = [entry.resolve()]
     while queue:
         path = queue.pop()
+        if root is not None and not path.is_relative_to(root):
+            raise BundleError("module outside the public source tree")
         if path in seen or not path.is_file():
             continue
         seen.add(path)
@@ -319,7 +321,7 @@ def plan(src: Path, core_entries: tuple[str, ...]) -> Plan:
     src = src.resolve()
     core_modules: set[Path] = set()
     for entry in core_entries:
-        core_modules |= static_graph(src / entry)
+        core_modules |= static_graph(src / entry, root=src)
 
     # Walk lazy boundaries transitively: a route can lazily load another.
     lazy_entries: set[Path] = set()
@@ -332,9 +334,9 @@ def plan(src: Path, core_entries: tuple[str, ...]) -> Plan:
                 continue
             seen_entries.add(target)
             lazy_entries.add(target)
-            frontier.extend(static_graph(target))
+            frontier.extend(static_graph(target, root=src))
 
-    private = {entry: static_graph(entry) - core_modules for entry in lazy_entries}
+    private = {entry: static_graph(entry, root=src) - core_modules for entry in lazy_entries}
     #: for each module outside core, the lazy routes whose graph contains it
     users: dict[Path, set[Path]] = {}
     for entry, graph in private.items():
@@ -402,7 +404,7 @@ def plan(src: Path, core_entries: tuple[str, ...]) -> Plan:
         for match in _WORKER_URL.finditer(module.read_text(encoding="utf-8")):
             target = _resolve(module, match.group("url"))
             if target.is_file():
-                standalone |= static_graph(target)
+                standalone |= static_graph(target, root=src)
     return Plan(bundles=bundles, owner=owner, standalone=standalone, src=src)
 
 
