@@ -31,7 +31,6 @@
 {"module":"proxy.backend.identity_graph","symbol":"SOURCE_TOOLFORGE_LDAP","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:hmjhg24ps3rydeigeen67hhhee","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"STATUS_CANDIDATE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:2cjnjufbejqdxll5inhkg63tji","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"STATUS_CONFLICT","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:xego4mm4rxgygx6xtfmtkas6ie","file":"proxy/backend/identity_graph.py"}
-{"module":"proxy.backend.identity_graph","symbol":"STATUS_REVOKED","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:2u4p4ikg6hsgmw3ht4opd56saa","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"STATUS_VERIFIED","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ijai7tplieapjiqikauospkwo4","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"TOOLFORGE_RELATIONSHIP_META_KEY","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:rnuwezyohiahsqqzg4hllfhsa4","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"TYPE_CHECKING","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:knpwmk4embakpleclxnxkjcg4q","file":"proxy/backend/identity_graph.py"}

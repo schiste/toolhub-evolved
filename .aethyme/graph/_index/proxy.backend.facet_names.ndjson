@@ -1,5 +1,4 @@
 {"module":"proxy.backend.facet_names","symbol":"CATALOG_PUBLIC_TO_STORAGE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:pzv7dmma6xetwkcoh2h7mdey6m","file":"proxy/backend/facet_names.py"}
-{"module":"proxy.backend.facet_names","symbol":"DECLARED_PUBLIC","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:2xejiabnva5d43rs4at3l6wyyu","file":"proxy/backend/facet_names.py"}
 {"module":"proxy.backend.facet_names","symbol":"DETECTED_PUBLIC","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:e7fdlx44gllgzvlncht7eadhdy","file":"proxy/backend/facet_names.py"}
 {"module":"proxy.backend.facet_names","symbol":"DISCOVERY_ALIASES","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ik67gfbfznuagdk2vdk2vikrcu","file":"proxy/backend/facet_names.py"}
 {"module":"proxy.backend.facet_names","symbol":"DISCOVERY_CANONICAL_TO_STORAGE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:52ce4gw4o3kywrjeeirweipnya","file":"proxy/backend/facet_names.py"}
