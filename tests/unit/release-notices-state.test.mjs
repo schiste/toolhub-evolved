@@ -11,8 +11,7 @@ import {
 	markWhatsNewSeen,
 	whatsNewCollapsed,
 	whatsNewForced,
-	whatsNewNever,
-	whatsNewSeen
+	whatsNewNever
 } from "../../public_html/lib/core/release-notices.js";
 
 beforeEach(() => {
@@ -24,8 +23,9 @@ beforeEach(() => {
 test("release notice preferences round-trip through browser storage", () => {
 	assert.equal(whatsNewNever(), false);
 	assert.equal(whatsNewCollapsed(), false);
-	assert.equal(whatsNewSeen("release-1"), false);
-	assert.equal(whatsNewSeen(""), false);
+	assert.equal(localStorage.getItem(WHATS_NEW_SEEN_KEY), null);
+	markWhatsNewSeen("");
+	assert.equal(localStorage.getItem(WHATS_NEW_SEEN_KEY), null);
 
 	disableWhatsNewAutoOpen();
 	markWhatsNewCollapsed();
@@ -35,7 +35,8 @@ test("release notice preferences round-trip through browser storage", () => {
 	assert.equal(localStorage.getItem(WHATS_NEW_SEEN_KEY), "release-1");
 	assert.equal(whatsNewNever(), true);
 	assert.equal(whatsNewCollapsed(), true);
-	assert.equal(whatsNewSeen("release-1"), true);
+	markWhatsNewSeen("");
+	assert.equal(localStorage.getItem(WHATS_NEW_SEEN_KEY), "release-1");
 
 	clearWhatsNewCollapsed();
 	assert.equal(whatsNewCollapsed(), false);
@@ -49,24 +50,25 @@ test("forced release notices require the explicit query value", () => {
 });
 
 test("release notice state fails closed when storage is unavailable", () => {
-	const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+	const unavailable = () => {
 		throw new Error("storage disabled");
-	});
-	assert.equal(whatsNewNever(), false);
-	assert.equal(whatsNewCollapsed(), false);
-	assert.equal(whatsNewSeen("release-1"), false);
-	getItem.mockRestore();
-
-	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-		throw new Error("storage disabled");
-	});
-	assert.doesNotThrow(() => disableWhatsNewAutoOpen());
-	assert.doesNotThrow(() => markWhatsNewCollapsed());
-	assert.doesNotThrow(() => markWhatsNewSeen("release-1"));
-	assert.doesNotThrow(() => markWhatsNewSeen(""));
-
-	vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
-		throw new Error("storage disabled");
-	});
-	assert.doesNotThrow(() => clearWhatsNewCollapsed());
+	};
+	const getItem = vi.fn(unavailable);
+	const setItem = vi.fn(unavailable);
+	const removeItem = vi.fn(unavailable);
+	vi.stubGlobal("localStorage", { getItem, setItem, removeItem });
+	try {
+		assert.equal(whatsNewNever(), false);
+		assert.equal(whatsNewCollapsed(), false);
+		assert.deepEqual(getItem.mock.calls, [[WHATS_NEW_NEVER_KEY], [WHATS_NEW_COLLAPSED_KEY]]);
+		assert.doesNotThrow(() => disableWhatsNewAutoOpen());
+		assert.doesNotThrow(() => markWhatsNewCollapsed());
+		assert.doesNotThrow(() => markWhatsNewSeen("release-1"));
+		assert.doesNotThrow(() => markWhatsNewSeen(""));
+		assert.equal(setItem.mock.calls.length, 3);
+		assert.doesNotThrow(() => clearWhatsNewCollapsed());
+		assert.deepEqual(removeItem.mock.calls, [[WHATS_NEW_COLLAPSED_KEY]]);
+	} finally {
+		vi.unstubAllGlobals();
+	}
 });

@@ -274,7 +274,7 @@ test("normalizeList normalizes embedded tools and title defaults", () => {
 	assert.equal(api.normalizeList({ id: "empty" }).description, "");
 });
 
-test("trust signals distinguish complete, fresh, endorsed, and context-fitting tools", () => {
+test("trust signals distinguish complete, endorsed, and context-fitting tools", () => {
 	const fullTool = {
 		description: "A complete tool listing with enough descriptive text.",
 		url: "https://example.org",
@@ -316,16 +316,9 @@ test("trust signals distinguish complete, fresh, endorsed, and context-fitting t
 		fits: true
 	});
 
-	const originalNow = Date.now;
-	Date.now = () => Date.parse("2026-06-25T00:00:00Z");
-	try {
-		assert.deepEqual(signals.freshness(fullTool), { known: true, fresh: true });
-		assert.deepEqual(signals.freshness({ modified: "2020-01-01T00:00:00Z" }), { known: true, fresh: false });
-		const boundary = new Date(Date.now() - 18 * 30 * 24 * 60 * 60 * 1000).toISOString();
-		assert.deepEqual(signals.freshness({ modified: boundary }), { known: true, fresh: false });
-		assert.deepEqual(signals.freshness({ modified: "not-a-date" }), { known: false, fresh: false });
-	} finally {
-		Date.now = originalNow;
+	// Listing modification is independent of description and metadata completeness.
+	for (const modified of ["2020-01-01T00:00:00Z", "not-a-date", null]) {
+		assert.deepEqual(signals.completeness({ ...fullTool, modified }), complete);
 	}
 });
 

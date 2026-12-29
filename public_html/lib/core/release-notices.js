@@ -27,11 +27,6 @@ export function whatsNewForced() {
 	}
 }
 
-/** @param {string} id @returns {boolean} */
-export function whatsNewSeen(id) {
-	return Boolean(id) && read(WHATS_NEW_SEEN_KEY) === id;
-}
-
 export function whatsNewCollapsed() {
 	return read(WHATS_NEW_COLLAPSED_KEY) === "1";
 }

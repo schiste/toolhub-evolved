@@ -32,16 +32,6 @@ export function completeness(t) {
 	return { filled, total: items.length, items };
 }
 
-/* ---- Freshness ------------------------------------------------------------
-   Is the listing recently maintained? Derived from the real modified date. */
-const FRESH_MS = 18 * 30 * 24 * 60 * 60 * 1000; // ~18 months
-/** @param {Tool} t */
-export function freshness(t) {
-	const d = t.modified ? new Date(t.modified) : null;
-	if (!d || Number.isNaN(d.getTime())) return { known: false, fresh: false };
-	return { known: true, fresh: Date.now() - d.getTime() < FRESH_MS };
-}
-
 /* ---- Endorsement: curated-list membership ---------------------------------
    The honest "popularity" proxy — how many published lists include the tool.
    Built from the list index. Keep a bounded browser copy because this derived
