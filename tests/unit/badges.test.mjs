@@ -7,8 +7,7 @@ import {
 	endorsementChip,
 	completenessMeter,
 	completenessList,
-	fitChip,
-	freshnessNote
+	fitChip
 } from "../../public_html/lib/atoms/badges.js";
 import { endorsementOf } from "../../public_html/lib/core/signals.js";
 import { icon } from "../../public_html/lib/atoms/icon.js";
@@ -218,20 +217,13 @@ test("fitChip() renders the fit signal when the wiki matches the user context", 
 	);
 });
 
-// ---- freshnessNote ------------------------------------------------------------
-test("freshnessNote() renders Maintained for a recently modified tool", () => {
-	assert.equal(freshnessNote({ modified: new Date().toISOString() }), '<span class="signal">Maintained</span>');
-});
+test.each([new Date().toISOString(), "2000-01-01T00:00:00Z", undefined])(
+	"listing modification alone does not imply a maintenance badge (%s)",
+	(modified) => {
+		assert.equal(statusBadge({ modified }), "");
+	}
+);
 
-test("freshnessNote() empty for a stale modified date", () => {
-	assert.equal(freshnessNote({ modified: "2000-01-01T00:00:00Z" }), "");
-});
-
-test("freshnessNote() empty when modified is missing", () => {
-	assert.equal(freshnessNote({}), "");
-});
-
-// ---- endorsementOf (re-export) ------------------------------------------------
 test("endorsementOf() reports membership count from the map", () => {
 	const map = new Map([["x", [{ id: "1", title: "T" }]]]);
 	assert.deepEqual(endorsementOf("x", map), { count: 1, lists: [{ id: "1", title: "T" }] });

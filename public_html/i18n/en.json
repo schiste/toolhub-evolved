@@ -344,7 +344,6 @@
 	"badges.fitsYou": "Fits you",
 	"badges.inLists": "In $1 {{PLURAL:$2|list|lists}}",
 	"badges.listCount": "$1 {{PLURAL:$2|list|lists}}",
-	"badges.maintained": "Maintained",
 	"badges.missing": "Missing",
 	"badges.wellDocumented": "Well documented",
 	"changelog.empty": "No changelog entries are available yet.",

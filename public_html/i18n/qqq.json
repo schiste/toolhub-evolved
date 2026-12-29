@@ -344,7 +344,6 @@
 	"badges.fitsYou": "Message shown in the badges interface for fits you.",
 	"badges.inLists": "Message shown in the badges interface for in lists.\n\nParameters:\n* $1 - Value substituted for $1 in the source message “In $1 {{PLURAL:$2|list|lists}}”.\n* $2 - Value substituted for $2 in the source message “In $1 {{PLURAL:$2|list|lists}}”.",
 	"badges.listCount": "Message shown in the badges interface for list count.\n\nParameters:\n* $1 - Value substituted for $1 in the source message “$1 {{PLURAL:$2|list|lists}}”.\n* $2 - Value substituted for $2 in the source message “$1 {{PLURAL:$2|list|lists}}”.",
-	"badges.maintained": "Message shown in the badges interface for maintained.",
 	"badges.missing": "Message shown in the badges interface for missing.",
 	"badges.wellDocumented": "Message shown in the badges interface for well documented.",
 	"changelog.empty": "Message shown in the changelog interface for empty.",

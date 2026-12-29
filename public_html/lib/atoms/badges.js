@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { esc } from "../core/dom.js";
 import { fmt, t } from "../core/i18n.js";
-import { completeness, fitsContext, freshness, getUserContext } from "../core/signals.js";
+import { completeness, fitsContext, getUserContext } from "../core/signals.js";
 import { icon } from "./icon.js";
 
 const STATUS_CLASSES = new Map([
@@ -111,9 +111,4 @@ export function completenessList(complete) {
 export function fitChip(tool) {
 	if (!fitsContext(tool, getUserContext()).fits) return "";
 	return `<span class="signal signal--fit">${icon("check")} ${t("badges.fitsYou", "Fits you")}</span>`;
-}
-/** @param {Tool} tool */
-export function freshnessNote(tool) {
-	if (!freshness(tool).fresh) return "";
-	return `<span class="signal">${t("badges.maintained", "Maintained")}</span>`;
 }
