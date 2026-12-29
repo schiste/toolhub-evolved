@@ -5,14 +5,21 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from typing import Any
 from urllib.parse import quote
 
 from sqlalchemy import func, select
 
-from backend import DEFAULT_DB_URL, db, maintainer_index, people_index, toolhub, toolinfo_discovery, toolinfo_sources
+from backend import (
+    db,
+    job_runner,
+    maintainer_index,
+    people_index,
+    toolhub,
+    toolinfo_discovery,
+    toolinfo_sources,
+)
 from backend.author_claims import (
     AuthorNameProvider,
     ToolforgeMaintainerProvider,
@@ -35,7 +42,7 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _configure_database() -> None:
-    db.configure(os.environ.get("TOOLHUB_DB_URL") or DEFAULT_DB_URL)
+    db.configure(job_runner.database_url())
     db.init_schema()
 
 

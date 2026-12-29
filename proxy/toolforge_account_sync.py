@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -13,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import delete, select
 
-from backend import DEFAULT_DB_URL, db, public_identity
+from backend import db, job_runner, public_identity
 from backend.models import (
     ToolforgeAccountProjection,
     ToolforgeAccountSyncState,
@@ -335,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.parse_args(argv)
     # Configures the engine directly rather than through job_runner, and
     # takes an advisory lock below, so it declares the width itself.
-    db.configure(os.environ.get("TOOLHUB_DB_URL") or DEFAULT_DB_URL, takes_lock=True)
+    db.configure(job_runner.database_url(), takes_lock=True)
     db.init_schema()
     summary = run()
     sys.stdout.write("toolforge-account-sync: " + json.dumps(summary, sort_keys=True) + "\n")

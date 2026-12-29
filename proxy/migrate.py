@@ -15,7 +15,6 @@ re-running this is cheap and safe, and a partial run simply resumes.
           ~/www/python/venv/bin/python ~/repo/proxy/migrate.py
 """
 
-import os
 import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
@@ -33,6 +32,7 @@ from backend import (
     canonical_tools,
     catalog_facets,
     catalog_projection,
+    config,
     db,
     digests,
     identity_graph,
@@ -1240,7 +1240,7 @@ def main(argv: list[str] | None = None) -> int:
     makes that failure loud instead.
     """
     args = sys.argv[1:] if argv is None else argv
-    configured = os.environ.get("TOOLHUB_DB_URL")
+    configured = config.toolhub_db_url()
     if "--require-configured-db" in args and not configured:
         sys.stderr.write(
             "migrate: TOOLHUB_DB_URL is unset, so this would migrate the local SQLite default\n"

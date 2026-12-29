@@ -2,7 +2,6 @@
 """Scheduled shared API cache prewarming for high-traffic Toolhub reads."""
 
 import json
-import os
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -10,7 +9,7 @@ from urllib.parse import urlencode
 
 import requests
 
-from backend import DEFAULT_DB_URL, api_cache, db, outbound, recent_owners
+from backend import api_cache, config, db, job_config, job_runner, outbound, recent_owners
 
 DEFAULT_UPSTREAM = "https://toolhub.wikimedia.org"
 UA = "toolhub-evolved-cache-prewarm/1.0 (https://toolhub-evolved.toolforge.org; christophe@aeptus.com)"
@@ -89,12 +88,12 @@ class PrewarmSummary:
 
 def upstream_base() -> str:
     """Return the official Toolhub base URL, overridable for tests/staging."""
-    return os.environ.get("TOOLHUB_API_BASE", DEFAULT_UPSTREAM).rstrip("/")
+    return config.toolhub_api_base(DEFAULT_UPSTREAM).rstrip("/")
 
 
 def configured_search_queries() -> tuple[str, ...]:
     """Return search terms to keep warm, configurable without a deploy."""
-    raw = os.environ.get("TOOLHUB_CACHE_PREWARM_SEARCH_QUERIES")
+    raw = job_config.optional_text("TOOLHUB_CACHE_PREWARM_SEARCH_QUERIES")
     if raw is None:
         return DEFAULT_SEARCH_QUERIES
     return tuple(term for term in (part.strip() for part in raw.split(",")) if term)
@@ -334,7 +333,7 @@ def run_once(
 
 def main() -> int:
     """Jobs-framework entrypoint: configure DB, prewarm hot Toolhub reads, report."""
-    db.configure(os.environ.get("TOOLHUB_DB_URL") or DEFAULT_DB_URL)
+    db.configure(job_runner.database_url())
     db.init_schema()
     sys.stdout.write(f"{run_once().log_line()}\n")
     return 0
