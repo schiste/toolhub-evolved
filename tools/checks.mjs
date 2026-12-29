@@ -530,13 +530,49 @@ export function scanCssDirection(css, file) {
 	return issues;
 }
 
+// View tests compare rendered markup against S[name] through expect(name, actual).
+export function scanSnapshots(code, file) {
+	if (!code.includes("S[name]")) return [];
+	const snapshots = new Map();
+	const references = new Set();
+	let dynamic = false;
+	walkAst(parseModule(code), (node) => {
+		if (node.type === "VariableDeclarator" && node.id.name === "S" && node.init?.type === "ObjectExpression") {
+			for (const property of node.init.properties) {
+				if (!property.computed && property.key?.type === "Identifier") {
+					snapshots.set(property.key.name, property.loc.start.line);
+				}
+			}
+		}
+		if (node.type === "CallExpression" && node.callee.name === "expect") {
+			const key = node.arguments[0];
+			if (key?.type === "Literal") references.add(key.value);
+			else dynamic = true;
+		}
+	});
+	if (dynamic || references.size === 0) return [];
+	return [...snapshots]
+		.filter(([key]) => !references.has(key))
+		.map(([key, line]) => ({
+			file,
+			line,
+			message: `unused view snapshot ${key}`
+		}));
+}
+
 function main() {
 	// :(glob) magic makes ** match across path segments INCLUDING zero, so the
 	// top-level entry point (public_html/main.js) is covered — a plain
 	// "public_html/**/*.js" pathspec silently skips it.
 	const files = execFileSync(
 		"git",
-		["ls-files", "public_html/index.html", ":(glob)public_html/**/*.js", ":(glob)public_html/styles/**/*.css"],
+		[
+			"ls-files",
+			"tests/unit/view-*.test.mjs",
+			"public_html/index.html",
+			":(glob)public_html/**/*.js",
+			":(glob)public_html/styles/**/*.css"
+		],
 		{
 			encoding: "utf8"
 		}
@@ -545,6 +581,7 @@ function main() {
 		.filter((file) => file && existsSync(file));
 	const issues = files.flatMap((file) => {
 		const code = readFileSync(file, "utf8");
+		if (file.endsWith(".test.mjs")) return scanSnapshots(code, file);
 		if (file.endsWith(".css")) return scanCssDirection(code, file);
 		const found = [...scanText(code, file), ...scanA11y(code, file), ...scanBalance(code, file)];
 		if (file.endsWith(".js")) {

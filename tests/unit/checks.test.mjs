@@ -10,6 +10,7 @@ import {
 	scanComments,
 	scanCssDirection,
 	scanFloating,
+	scanSnapshots,
 	scanTemplates,
 	scanText
 } from "../../tools/checks.mjs";
@@ -239,4 +240,13 @@ test("scanCssDirection accepts logical CSS and ignores comments/custom propertie
    right: 0;
 */`;
 	assert.deepEqual(scanCssDirection(css, "x.css"), []);
+});
+
+test("view snapshots must have callers unless keys are dynamic", () => {
+	const source = 'const S = {live: "a", stale: "b"}; function expect(name) {return S[name]} expect("live");';
+	assert.deepEqual(
+		scanSnapshots(source, "view").map((issue) => issue.message),
+		["unused view snapshot stale"]
+	);
+	assert.deepEqual(scanSnapshots(`${source}expect(variable);`, "view"), []);
 });
