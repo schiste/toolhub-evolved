@@ -39,7 +39,7 @@ import { healthScoreChip, maintainerDisclosure } from "../lib/molecules/tool-hea
 import { relationshipTrustMarkup } from "../lib/molecules/relationship-trust.js";
 import { openClaimDrawer } from "../lib/organisms/claim-drawer.js";
 import { setIssueContext } from "../lib/organisms/issue-drawer.js";
-import { viewNotFound } from "./static.js";
+import { viewNotFound } from "./static-routes.js";
 
 /* Split out of organisms.css; the router preloads it alongside this module. */
 export const STYLESHEET = "/styles/tool.css";

@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { button } from "../lib/atoms/button.js";
+import { t } from "../lib/core/i18n.js";
+
+// Keep the fallback small so data routes never load the prose pages for a 404.
 /* The slugs views/static.js can render, split out so the router can recognise a
    static route without importing the pages themselves.
 
@@ -27,4 +31,16 @@ export const STATIC_SLUGS = [
 /** @param {string} slug @returns {boolean} */
 export function isStaticSlug(slug) {
 	return STATIC_SLUGS.includes(slug);
+}
+
+export function viewNotFound() {
+	return {
+		title: t("static.notFound.title", "Not found — Toolhub"),
+		html: `
+		<div class="container page errorpage">
+			<h1>${t("static.notFound.heading", "Page not found")}</h1>
+			<p class="prose">${t("static.notFound.body", "We couldn't find that page. It may have moved, or the link may be incomplete.")}</p>
+			${button(t("static.notFound.homeButton", "Go to the home page"), { variant: "primary", href: "/" })}
+		</div>`
+	};
 }

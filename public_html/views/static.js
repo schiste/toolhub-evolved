@@ -3,6 +3,7 @@ import { esc, safeUrl } from "../lib/core/dom.js";
 import { t, tWithElements } from "../lib/core/i18n.js";
 import { devLoginAvailable } from "../lib/core/serversync.js";
 import { button } from "../lib/atoms/button.js";
+import { viewNotFound } from "./static-routes.js";
 import { icon } from "../lib/atoms/icon.js";
 
 /* ---- Static prose pages (T9) ------------------------------------------- */
@@ -914,14 +915,4 @@ export function signInPage(title, lead) {
 		</article></div>`
 	};
 }
-export function viewNotFound() {
-	return {
-		title: t("static.notFound.title", "Not found — Toolhub"),
-		html: `
-		<div class="container page errorpage">
-			<h1>${t("static.notFound.heading", "Page not found")}</h1>
-			<p class="prose">${t("static.notFound.body", "We couldn't find that page. It may have moved, or the link may be incomplete.")}</p>
-			${button(t("static.notFound.homeButton", "Go to the home page"), { variant: "primary", href: "/" })}
-		</div>`
-	};
-}
+export { viewNotFound };

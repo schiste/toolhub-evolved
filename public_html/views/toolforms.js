@@ -66,7 +66,7 @@ import {
 import { accountSection } from "../lib/organisms/account-workbench.js";
 import { grid } from "../lib/organisms/grid.js";
 import { toolCard } from "../lib/organisms/tool-card.js";
-import { viewNotFound } from "./static.js";
+import { viewNotFound } from "./static-routes.js";
 
 /**
  * @param {string} id

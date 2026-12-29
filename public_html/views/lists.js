@@ -38,7 +38,7 @@ import { accountEmptyState, accountWorkbenchPage } from "../lib/organisms/accoun
 import { grid } from "../lib/organisms/grid.js";
 import { listCard, listCardData } from "../lib/organisms/list-card.js";
 import { toolCard } from "../lib/organisms/tool-card.js";
-import { viewNotFound } from "./static.js";
+import { viewNotFound } from "./static-routes.js";
 
 /** @param {{ id: string, title: string, description: string, tools: string[] }} list */
 function officialListPayload(list) {
