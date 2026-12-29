@@ -45,7 +45,7 @@ _OAUTH_ERRORS = frozenset(
 
 def _oauth_error_code(payload: object) -> str:
     code = payload.get("error") if isinstance(payload, dict) else None
-    return code if isinstance(code, str) and code in _OAUTH_ERRORS else ""
+    return next((label for label in _OAUTH_ERRORS if label == code), "") if isinstance(code, str) else ""
 
 
 def _login_failed(reason: str, detail: str = "") -> Response:

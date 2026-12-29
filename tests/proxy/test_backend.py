@@ -8313,3 +8313,12 @@ def test_invalidating_the_graph_keeps_a_copy_to_serve_while_it_rebuilds(client, 
     assert builds == []
     assert len(queued) == 1
     graph_payload._REFRESHING.clear()
+
+
+def test_oauth_log_categories_are_local_strings():
+    class ProviderCode(str):
+        def __format__(self, _spec):
+            return "private-sentinel"
+
+    category = backend.oauth._oauth_error_code({"error": ProviderCode("invalid_client")})
+    assert f"{category}" == "invalid_client"
