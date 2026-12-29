@@ -3,7 +3,6 @@
 
 import argparse
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -13,10 +12,11 @@ from urllib.parse import urlsplit
 
 from sqlalchemy.exc import IntegrityError
 
-from backend import db, skill_safety, skill_snapshots
+from backend import config, db, skill_safety, skill_snapshots
+from backend.job_config import git_environment
 from backend.skill_snapshots import BundleError
 
-_LOCAL_GIT_ENV = {"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"}
+_LOCAL_GIT_ENV = {"GIT_ALLOW_PROTOCOL": ""}
 
 
 def _git_command(repo: Path, args: tuple[str, ...]) -> list[str]:
@@ -29,7 +29,7 @@ def _git(repo: Path, *args: str) -> bytes:
         capture_output=True,
         check=True,
         timeout=30,
-        env={**os.environ, **_LOCAL_GIT_ENV},
+        env={**git_environment(), **_LOCAL_GIT_ENV},
     ).stdout
 
 
@@ -41,7 +41,7 @@ def _inventory(repo: Path, tree: str) -> list[bytes]:
         command,
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
-        env={**os.environ, **_LOCAL_GIT_ENV},
+        env={**git_environment(), **_LOCAL_GIT_ENV},
     ) as process:
         blob = process.stdout.read(budget + 1)
         if len(blob) > budget:
@@ -135,7 +135,7 @@ def main(argv: list[str] | None = None) -> int:
         skill = bundle.snapshot
         status = "checked"
         if not args.check_only:
-            url = os.environ.get("TOOLHUB_DB_URL")
+            url = config.toolhub_db_url()
             if not url:
                 msg = "TOOLHUB_DB_URL must be configured for skill writes"
                 raise BundleError(msg)

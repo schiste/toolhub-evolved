@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import shutil
 import signal
@@ -37,6 +36,7 @@ from analyze_source import _local_git_context
 from backend import (
     db,
     graph_enrichment,
+    job_config,
     job_runner,
     job_runs,
     outbound,
@@ -48,6 +48,7 @@ from backend import (
     wiki_api,
     wiki_sources,
 )
+from backend.job_config import git_environment
 from backend.models import (
     CanonicalToolCache,
     RepositoryAnalysisState,
@@ -182,15 +183,11 @@ def _git_raw(args: list[str], *, cwd: Path | None = None, stdin: bytes | None = 
         message = "git command is unavailable"
         raise RepositoryScanError(message)
     env = {
-        **os.environ,
-        "GIT_TERMINAL_PROMPT": "0",
-        "GIT_CONFIG_NOSYSTEM": "1",
-        "GIT_CONFIG_GLOBAL": os.devnull,
+        **git_environment(),
         "GIT_OPTIONAL_LOCKS": "0",
         # A partial clone refetches any blob the filter omitted the moment
         # something reads it, and that refetch pulls the whole blob set rather
         # than the object asked for. Refusing it keeps an omitted blob omitted.
-        "GIT_NO_LAZY_FETCH": "1",
     }
     try:
         result = subprocess.run(  # noqa: S603 - command is fixed to the resolved Git binary and args are validated URLs.
@@ -1576,31 +1573,31 @@ def _install_shutdown() -> Callable[[], bool]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, default=int(os.environ.get("REPOSITORY_SCAN_LIMIT", "100")))
-    parser.add_argument("--force", action="store_true", default=os.environ.get("REPOSITORY_SCAN_FORCE") == "1")
-    parser.add_argument("--tool-name", default=os.environ.get("REPOSITORY_SCAN_TOOL_NAME", ""))
+    parser.add_argument("--limit", type=int, default=job_config.strict_int("REPOSITORY_SCAN_LIMIT", 100))
+    parser.add_argument("--force", action="store_true", default=job_config.enabled("REPOSITORY_SCAN_FORCE"))
+    parser.add_argument("--tool-name", default=job_config.optional_text("REPOSITORY_SCAN_TOOL_NAME") or "")
     parser.add_argument(
         "--authorship-backfill",
         action="store_true",
-        default=os.environ.get("REPOSITORY_SCAN_AUTHORSHIP_BACKFILL") == "1",
+        default=job_config.enabled("REPOSITORY_SCAN_AUTHORSHIP_BACKFILL"),
         help="re-scan only the analyzed tools whose repository the authorship layer has never read",
     )
     parser.add_argument(
         "--continuous",
         action="store_true",
-        default=os.environ.get("REPOSITORY_SCAN_CONTINUOUS") == "1",
+        default=job_config.enabled("REPOSITORY_SCAN_CONTINUOUS"),
         help="scan forever, pacing backlog and re-check work separately, instead of one bounded batch",
     )
     parser.add_argument(
         "--backlog-interval",
         type=float,
-        default=float(os.environ.get("REPOSITORY_SCAN_BACKLOG_INTERVAL") or BACKLOG_INTERVAL_SECONDS),
+        default=float(job_config.optional_text("REPOSITORY_SCAN_BACKLOG_INTERVAL") or BACKLOG_INTERVAL_SECONDS),
         help="minimum seconds between starting two not-yet-analyzed repositories",
     )
     parser.add_argument(
         "--refresh-interval",
         type=float,
-        default=float(os.environ.get("REPOSITORY_SCAN_REFRESH_INTERVAL") or REFRESH_INTERVAL_SECONDS),
+        default=float(job_config.optional_text("REPOSITORY_SCAN_REFRESH_INTERVAL") or REFRESH_INTERVAL_SECONDS),
         help="minimum seconds between re-checking two already analyzed repositories",
     )
     args = parser.parse_args(argv)
