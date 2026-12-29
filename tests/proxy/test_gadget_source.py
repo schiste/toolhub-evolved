@@ -348,3 +348,10 @@ def test_initial_source_batch_only_loads_primary_keys():
             event.remove(engine, "before_cursor_execute", observe)
     projection = statements[0].lower().split("from", 1)[0].strip()
     assert projection == "select wiki_gadgets.id"
+
+
+@pytest.mark.parametrize("reply", [b"null", b"[]", b'{"query":[]}'])
+def test_non_object_wiki_answer_is_not_an_empty_source(monkeypatch, reply):
+    monkeypatch.setattr(gadget_source.outbound, "fetch_bounded", lambda *args, **kwargs: reply)
+    with pytest.raises(gadget_source.GadgetSourceError, match="invalid wiki API response"):
+        gadget_source._query(None, "https://en.wikipedia.org/w/api.php")

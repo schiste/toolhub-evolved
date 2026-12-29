@@ -17,8 +17,7 @@ question about the same code should not have to pay for them again.
 from __future__ import annotations
 
 import hashlib
-import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import requests
 from sqlalchemy import select
@@ -73,7 +72,7 @@ def fingerprint(body: str) -> str:
     return hashlib.sha256(body.encode("utf-8", "replace")).hexdigest()
 
 
-def _query(session: requests.Session, url: str) -> Any:  # noqa: ANN401 - one decoded API payload
+def _query(session: requests.Session, url: str) -> dict[str, object]:
     """Run one Action API query, turning its in-band error into a failure.
 
     The Action API reports errors with HTTP 200 and an error object in the
@@ -81,11 +80,8 @@ def _query(session: requests.Session, url: str) -> Any:  # noqa: ANN401 - one de
     or lagged wiki as a gadget with no code at all -- and an empty body is
     indistinguishable from a gadget this deployment simply has not read yet.
     """
-    payload = json.loads(outbound.fetch_bounded(session, url, policy=outbound.WIKI_API, caller=WIKI_CALLER))
-    if code := wiki_api.api_error(payload):
-        message = f"wiki API refused the query: {code}"
-        raise GadgetSourceError(message)
-    return payload
+    raw = outbound.fetch_bounded(session, url, policy=outbound.WIKI_API, caller=WIKI_CALLER)
+    return wiki_api.decode_query(raw, GadgetSourceError)
 
 
 def _page_key(title: str) -> str:

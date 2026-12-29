@@ -2399,3 +2399,10 @@ def test_an_explicit_rescan_still_reaches_a_restricted_row(monkeypatch):
     repository_scan.run(limit=1, tool_name="private", force=True)
 
     assert asked == [PRIVATE_URL]
+
+
+@pytest.mark.parametrize("reply", [b"null", b"[]", b'{"query":[]}'])
+def test_non_object_wiki_answer_is_not_an_empty_source(monkeypatch, reply):
+    monkeypatch.setattr(repository_scan.outbound, "fetch_bounded", lambda *args, **kwargs: reply)
+    with pytest.raises(repository_scan.RepositoryScanError, match="invalid wiki API response"):
+        repository_scan._wiki_query(None, "https://en.wikipedia.org/w/api.php")

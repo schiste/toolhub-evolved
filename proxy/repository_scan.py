@@ -438,19 +438,15 @@ class _Source:
     skill_tracked_paths: tuple[str, ...] | None = None
 
 
-def _wiki_query(session: requests.Session, url: str) -> Any:  # noqa: ANN401 - one decoded API payload
+def _wiki_query(session: requests.Session, url: str) -> dict[str, object]:
     """Run one Action API query, turning its in-band error into a scan failure.
 
     The Action API reports errors with HTTP 200 and an error object in the
     body, so a caller that only checked the status would record a rate-limited
     or lagged wiki as a tool with no source at all.
     """
-    payload = json.loads(outbound.fetch_bounded(session, url, policy=outbound.WIKI_API, caller=WIKI_CALLER))
-    code = wiki_api.api_error(payload)
-    if code:
-        message = f"wiki API refused the query: {code}"
-        raise RepositoryScanError(message)
-    return payload
+    raw = outbound.fetch_bounded(session, url, policy=outbound.WIKI_API, caller=WIKI_CALLER)
+    return wiki_api.decode_query(raw, RepositoryScanError)
 
 
 def _wiki_revisions(
@@ -776,7 +772,8 @@ def _report_context(
     SHALLOW_CLONE_BLIND above is what keeps that merge honest now that it
     happens.
     """
-    repository = context.get("repository") if isinstance(context.get("repository"), dict) else {}
+    source = context.get("repository")
+    repository = source if isinstance(source, dict) else {}
     repository = {key: value for key, value in repository.items() if key not in SHALLOW_CLONE_BLIND}
     repository = {
         **repository,
