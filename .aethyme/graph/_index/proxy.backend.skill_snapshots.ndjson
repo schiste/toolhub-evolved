@@ -29,7 +29,6 @@
 {"module":"proxy.backend.skill_snapshots","symbol":"SkillSnapshotFile","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jd5wp7goolupynq75hwefgggsq","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"SkillSnapshotFile","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lmdoa5ml7g454o52id6za2j7na","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"TYPE_CHECKING","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cpjwbgjlsfqxc4cslz5dwxxnjq","file":"proxy/backend/skill_snapshots.py"}
-{"module":"proxy.backend.skill_snapshots","symbol":"_FrontmatterLoader","kind":"class","node_id":"class:schiste/toolhub-evolved:i6loqeb5wdut5kobkbhq7tyj6q","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_NAME","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:urblah6xru45n5u7f5g3g2qzfa","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_NAME.fullmatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jk6dgtiakwffn6cvqvesdfenrq","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_entry","kind":"function","node_id":"function:schiste/toolhub-evolved:h45qkvbmd7ztyryghmgcusnb7u","file":"proxy/backend/skill_snapshots.py"}
@@ -41,7 +40,6 @@
 {"module":"proxy.backend.skill_snapshots","symbol":"_fail","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:m4xlbv7ppaqf3xlv4vzswnalcq","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_fail","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:soajv2y46plk6yx3lgnbwzdphu","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_fail","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tky4mujsyceijnfem4aw3pedxi","file":"proxy/backend/skill_snapshots.py"}
-{"module":"proxy.backend.skill_snapshots","symbol":"_fail","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wrkx4tunqcdw6jlaio6zy3jkc4","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_files","kind":"function","node_id":"function:schiste/toolhub-evolved:br3ell4ughahdrr2ovbckhnyhy","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_files","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:32uq7n3y7f4veu7xzyktz5hi5a","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_files","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:of5w5rmveb25y5pttsm6jz5h4e","file":"proxy/backend/skill_snapshots.py"}
@@ -59,10 +57,8 @@
 {"module":"proxy.backend.skill_snapshots","symbol":"_published","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vv24qwkatg36uhr3eamccwq3oa","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_source_authors","kind":"function","node_id":"function:schiste/toolhub-evolved:kqulpgeunr6nxf6rjifcoumc3y","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"_source_authors","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pf536ks62etynk2ydy3634euui","file":"proxy/backend/skill_snapshots.py"}
-{"module":"proxy.backend.skill_snapshots","symbol":"_yaml_values","kind":"function","node_id":"function:schiste/toolhub-evolved:cdngexvrb4g6455e3yous3f3wu","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"all","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:werudb7npxrcuyfvusjmyrip34","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"annotations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dzps3yvp2h3skxhuagysm46uaa","file":"proxy/backend/skill_snapshots.py"}
-{"module":"proxy.backend.skill_snapshots","symbol":"any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5ikydqgzf474kk2ti6vzkz2hsi","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"attribution.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fiybj3c6zdqn5rnj4btw7uo3lu","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"authors.append","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2cb4gsbdqcxojxmepzgbwlpv2q","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"authors_by_id.values","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:t6p6nne3mjqnio3nq7pdike3rm","file":"proxy/backend/skill_snapshots.py"}
@@ -73,7 +69,6 @@
 {"module":"proxy.backend.skill_snapshots","symbol":"delete","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cvhmldfr35mjocbsmgxyx3rrcq","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"delete","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:exk3vdbrjsj56vvei5dkmkswpu","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"description.strip","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bdtr6kaykgaieanqhvcamxseoi","file":"proxy/backend/skill_snapshots.py"}
-{"module":"proxy.backend.skill_snapshots","symbol":"dict","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:x7mjxw3dohqm5i6peyhrw3lvbq","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"entrypoint.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:na2ou5qct3jvr5qri27bfcmbi4","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"fields.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ehzdkkfol2up26svrfhxbxymam","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"files.items","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xeqwlrrlvxyvwxee4pznuhznfa","file":"proxy/backend/skill_snapshots.py"}
@@ -84,7 +79,6 @@
 {"module":"proxy.backend.skill_snapshots","symbol":"hashlib.sha256","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lbveth3guqoy4wil74n5wamuxe","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"hashlib.sha256","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:n7f6sylplpychsqmwgzmuodigm","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"header.encode","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:m7br5kuvxzy3lsmwzttz6xoflq","file":"proxy/backend/skill_snapshots.py"}
-{"module":"proxy.backend.skill_snapshots","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3f3m4pkfaotzoz6rssfvinh5jq","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:myifynywgwi5zalwd27732r7na","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:uy4m3wdrdjaa46ktgvdce5r2vu","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zvbnwwlymy7t376gb6nxtigfpa","file":"proxy/backend/skill_snapshots.py"}
@@ -94,14 +88,12 @@
 {"module":"proxy.backend.skill_snapshots","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2wvkqi7yynowpscjyahxlwdt3a","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3mt6crnufnfzffnzr7vgsgrndu","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4pgbiwsglesqcd3332dljkwwre","file":"proxy/backend/skill_snapshots.py"}
-{"module":"proxy.backend.skill_snapshots","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ml53yvubommdcsbe6ne73hivca","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pbtmkciyynybukj6bfuitnsbqu","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vwbs5b7m3deg2kcco6hxi3echm","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"lines.index","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:g5jvvddxogfzx5lqw3a6uwslrm","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"list","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jfusdla3ll3patfogzuolsjzhi","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"list_files","kind":"function","node_id":"function:schiste/toolhub-evolved:2dxwvpe7trorszqjgtnvycgfcm","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"list_skills","kind":"function","node_id":"function:schiste/toolhub-evolved:rao3efljy62a3c5rnzkpvrdfzi","file":"proxy/backend/skill_snapshots.py"}
-{"module":"proxy.backend.skill_snapshots","symbol":"loader.construct_pairs","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6reamzam7yzppzcc5qgollge34","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"manifest.append","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wgahc33abng3zkqf3edxxjdhua","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bceska5o35qx62no7kxwydplua","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"metadata.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wm6wtr5c65pnhjcg7cc523rkdm","file":"proxy/backend/skill_snapshots.py"}
@@ -166,6 +158,5 @@
 {"module":"proxy.backend.skill_snapshots","symbol":"wiki.casefold","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vffljb5c6sviwzfdsbjxav6huy","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"wiki.strip","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ofoz6j3af5x6lebqcndcgg3fqi","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"withdraw","kind":"function","node_id":"function:schiste/toolhub-evolved:azbuixvshjclq4dqxmibizvbh4","file":"proxy/backend/skill_snapshots.py"}
-{"module":"proxy.backend.skill_snapshots","symbol":"yaml","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tn6xj65peokvl32y33y33ijgea","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"yaml.load","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3xa4npjs2twxzw3craouozaj5u","file":"proxy/backend/skill_snapshots.py"}
 {"module":"proxy.backend.skill_snapshots","symbol":"yaml.parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ugkhbtdyykg26373zv7dbaul3i","file":"proxy/backend/skill_snapshots.py"}
