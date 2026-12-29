@@ -37,7 +37,6 @@
 {"module":"proxy.backend.inference_enrichment","symbol":"NamedTuple","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tjt6zlvsfbwpndvpusmosdqsxq","file":"proxy/backend/inference_enrichment.py"}
 {"module":"proxy.backend.inference_enrichment","symbol":"Outcome","kind":"class","node_id":"class:schiste/toolhub-evolved:ogowllbbmriq3eo46nkqhf4q24","file":"proxy/backend/inference_enrichment.py"}
 {"module":"proxy.backend.inference_enrichment","symbol":"Outcome","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dqc4zig6yzy5tys7v3spva4b7e","file":"proxy/backend/inference_enrichment.py"}
-{"module":"proxy.backend.inference_enrichment","symbol":"PROMPT_VERSION","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:hwbicu6yh2rtttuec4sjjby2ci","file":"proxy/backend/inference_enrichment.py"}
 {"module":"proxy.backend.inference_enrichment","symbol":"PUBLISHABLE_AUDIENCES","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ozva5gkmami5qyoohade7v6ehm","file":"proxy/backend/inference_enrichment.py"}
 {"module":"proxy.backend.inference_enrichment","symbol":"REFUSAL_OPENERS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:b72e54fieymui7kygix3mog5va","file":"proxy/backend/inference_enrichment.py"}
 {"module":"proxy.backend.inference_enrichment","symbol":"REPUBLISH_SLICE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:kaqorao2nanybm4ggq2hitfo4y","file":"proxy/backend/inference_enrichment.py"}
