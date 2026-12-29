@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from backend.author_claims import claim_payload as author_claim_payload
 from backend.author_claims import public_key_fingerprint
@@ -77,19 +77,19 @@ def with_common_meta(payload: dict, row: object, *, include_official_id: bool = 
     out["source"] = source
     out["syncStatus"] = status
     out["syncLabel"] = sync_label(status)
-    if getattr(row, "last_synced_at", None):
-        out["lastSyncedAt"] = iso(row.last_synced_at)
-    if getattr(row, "last_error", None):
-        out["lastError"] = row.last_error
-    if include_official_id and getattr(row, "official_list_id", None) is not None:
-        out["officialId"] = row.official_list_id
-    if include_official_id and getattr(row, "official_crawler_url_id", None) is not None:
-        out["officialId"] = row.official_crawler_url_id
-        out["id"] = row.official_crawler_url_id
-    if getattr(row, "last_toolhub_response", None):
-        out["toolhubResponse"] = row.last_toolhub_response
-    if getattr(row, "validation_errors", None):
-        out["validationErrors"] = row.validation_errors
+    if last_synced_at := getattr(row, "last_synced_at", None):
+        out["lastSyncedAt"] = iso(last_synced_at)
+    if last_error := getattr(row, "last_error", None):
+        out["lastError"] = last_error
+    if include_official_id and (official_list_id := getattr(row, "official_list_id", None)) is not None:
+        out["officialId"] = official_list_id
+    if include_official_id and (official_crawler_url_id := getattr(row, "official_crawler_url_id", None)) is not None:
+        out["officialId"] = official_crawler_url_id
+        out["id"] = official_crawler_url_id
+    if last_toolhub_response := getattr(row, "last_toolhub_response", None):
+        out["toolhubResponse"] = last_toolhub_response
+    if validation_errors := getattr(row, "validation_errors", None):
+        out["validationErrors"] = validation_errors
     return out
 
 
@@ -175,7 +175,11 @@ def thanks_payload(row: ToolThanks) -> dict:
     }
 
 
-def moderation_item(kind: str, row: object) -> dict:
+class _ModerationRow(Protocol):
+    id: int
+
+
+def moderation_item(kind: str, row: _ModerationRow) -> dict:
     payload_builders = {
         "catalog-curations": lambda item: {
             "id": item.id,

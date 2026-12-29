@@ -7,7 +7,7 @@ adapter preserves provider patch points for existing integrations.
 """
 
 from datetime import timedelta
-from typing import Any
+from typing import Any, TypeGuard
 from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request
@@ -41,6 +41,7 @@ from backend.models import (
     User,
     utcnow,
 )
+from backend.request_body import json_object
 from backend.security import current_user_id, login_required, write_guard
 from backend.sync import (
     AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME,
@@ -70,7 +71,7 @@ from backend.v1_policy import EVENT_TYPES as DEFAULT_EVENT_TYPES
 v1_tools_bp = Blueprint("v1_tools", __name__)
 
 
-def _is_http_url(value: Any) -> bool:  # noqa: ANN401
+def _is_http_url(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and value.startswith(("http://", "https://")) and len(value) <= common.MAX_URL
 
 
@@ -444,9 +445,13 @@ def v1_tool_event(name: str) -> Response:
     assert uid is not None  # noqa: S101 — write_guard guarantees this
     common.require_policy_or_abort(authz.ACTION_PUBLIC_WRITE)
     clean_name = common.clean_name(name)
-    value = request.get_json(silent=True) or {}
-    event_type = value.get("eventType") if isinstance(value, dict) else None
-    if clean_name is None or event_type not in compat.value("EVENT_TYPES", DEFAULT_EVENT_TYPES):
+    value = json_object() or {}
+    event_type = value.get("eventType")
+    if (
+        clean_name is None
+        or not isinstance(event_type, str)
+        or event_type not in compat.value("EVENT_TYPES", DEFAULT_EVENT_TYPES)
+    ):
         return common.bad("eventType must be one of view, launch, save, list_add")
     now = utcnow()
     with db.session_scope() as s:
@@ -514,8 +519,8 @@ def v1_tool_health_target(name: str) -> Response:
     assert uid is not None  # noqa: S101 — write_guard guarantees this
     common.require_policy_or_abort(authz.ACTION_PUBLIC_WRITE)
     clean_name = common.clean_name(name)
-    value = request.get_json(silent=True) or {}
-    target_url = value.get("url") if isinstance(value, dict) else None
+    value = json_object()
+    target_url = value.get("url") if value is not None else None
     if clean_name is None or not _is_http_url(target_url):
         return common.bad("health target needs an http(s) url")
     with db.session_scope() as s:
@@ -574,8 +579,8 @@ def _tool_media_post(clean_name: str) -> Response:
         return guard
     user = common.require_policy_or_abort(authz.ACTION_PUBLIC_WRITE)
     uid = user.id
-    value = request.get_json(silent=True)
-    if not isinstance(value, dict):
+    value = json_object()
+    if value is None:
         return common.bad("media body must be a JSON object")
     media_url = value.get("url")
     license_id = str(value.get("license") or "").strip()

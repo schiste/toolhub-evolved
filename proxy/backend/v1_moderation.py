@@ -6,10 +6,11 @@ own blueprint. Shared policy has an explicit owner, while the compatibility
 adapter preserves provider patch points for existing integrations.
 """
 
-from typing import Any
+from typing import Any, TypeAlias
 
 from flask import Blueprint, Response, jsonify, request
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from backend import (
     authz,
@@ -30,6 +31,7 @@ from backend.models import (
     ToolThanks,
     utcnow,
 )
+from backend.request_body import json_object
 from backend.security import login_required, write_guard
 from backend.sync import (
     CURATION_KIND_WIKI_USERSCRIPT_OWNER,
@@ -121,8 +123,8 @@ def v1_moderation_people_candidates() -> Response:
 def v1_moderation_people_candidate_update(mapping_id: int) -> Response:
     """Approve, reject, or split one candidate and persist the disposition."""
     user = common.require_policy_or_abort(authz.ACTION_OPERATOR)
-    value = request.get_json(silent=True)
-    if not isinstance(value, dict):
+    value = json_object()
+    if value is None:
         return common.bad("moderation body must be a JSON object")
     decision = str(value.get("decision") or "").strip()
     allowed = people_reconcile.MAPPING_DECISIONS - {people_reconcile.MAPPING_CANDIDATE}
@@ -208,8 +210,8 @@ def v1_moderation_people_conflicts() -> Response:
 def v1_moderation_people_conflict_update(conflict_id: int) -> Response:
     """Record an operator disposition; identity changes remain a separate audited action."""
     user = common.require_policy_or_abort(authz.ACTION_OPERATOR)
-    value = request.get_json(silent=True)
-    if not isinstance(value, dict):
+    value = json_object()
+    if value is None:
         return common.bad("moderation body must be a JSON object")
     status = str(value.get("status") or "").strip()
     if status not in PEOPLE_CONFLICT_STATUSES:
@@ -236,11 +238,14 @@ def v1_moderation_people_conflict_update(conflict_id: int) -> Response:
     return jsonify({"ok": True, "conflict": payload})
 
 
-def _moderation_row(s: Any, kind: str, item_id: int) -> object | None:  # noqa: ANN401
+_ModerationRow: TypeAlias = CatalogCuration | ToolRecord | ToolHealthTarget | ToolMedia | ToolThanks
+
+
+def _moderation_row(s: Session, kind: str, item_id: int) -> _ModerationRow | None:
     return s.get(MODERATION_MODELS[kind], item_id)
 
 
-def _apply_public_review_status(row: Any, reviewer_id: int, review_status: str) -> None:  # noqa: ANN401 - mixed moderation row models
+def _apply_public_review_status(row: _ModerationRow, reviewer_id: int, review_status: str) -> None:
     row.review_status = review_status
     if isinstance(row, CatalogCuration):
         row.reviewed_by_user_id = reviewer_id
@@ -269,7 +274,7 @@ def _moderation_row_visible(kind: str, row: object | None) -> bool:
     return True
 
 
-def _public_moderation_item(session: Any, kind: str, row: object) -> dict[str, Any]:  # noqa: ANN401 - SQLAlchemy session API
+def _public_moderation_item(session: Session, kind: str, row: _ModerationRow) -> dict[str, Any]:
     item = common.moderation_item(kind, row)
     if isinstance(row, CatalogCuration) and row.edit_kind == CURATION_KIND_WIKI_USERSCRIPT_OWNER:
         canonical = session.get(CanonicalToolCache, row.tool_name)
@@ -277,7 +282,7 @@ def _public_moderation_item(session: Any, kind: str, row: object) -> dict[str, A
     return item
 
 
-def _owner_curation_conflict_response(session: Any, row: object, review_status: str) -> Response | None:  # noqa: ANN401 - SQLAlchemy session API
+def _owner_curation_conflict_response(session: Session, row: _ModerationRow, review_status: str) -> Response | None:
     if (
         not isinstance(row, CatalogCuration)
         or row.edit_kind != CURATION_KIND_WIKI_USERSCRIPT_OWNER
@@ -373,11 +378,11 @@ def v1_moderation_public_data_update(kind: str, item_id: int) -> Response:
     if kind not in MODERATION_KINDS:
         return common.deny(common.HTTP_NOT_FOUND, "moderation record not found")
     user = common.require_policy_or_abort(authz.ACTION_PUBLIC_REVIEW)
-    value = request.get_json(silent=True)
-    if not isinstance(value, dict):
+    value = json_object()
+    if value is None:
         return common.bad("moderation body must be a JSON object")
     review_status = value.get("reviewStatus") or value.get("review_status")
-    if review_status not in PUBLIC_REVIEW_STATUSES:
+    if not isinstance(review_status, str) or review_status not in PUBLIC_REVIEW_STATUSES:
         return common.bad("reviewStatus must be pending, approved, or rejected")
     with db.session_scope() as s:
         row = _moderation_row(s, kind, item_id)

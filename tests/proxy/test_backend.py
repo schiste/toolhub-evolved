@@ -8335,3 +8335,14 @@ def test_oauth_log_categories_are_local_strings(label, caplog):
     backend.oauth._log_provider_failure({"error": ProviderCode(label)})
     assert caplog.messages == [f"oauth sign-in failed: {label}"]
     assert not caplog.records[0].args
+
+
+@pytest.mark.parametrize("value", [["invalid"], {"unexpected": True}])
+def test_collection_values_are_invalid_enum_fields(client, value):
+    sign_in(client, add_user("Reviewer", "2", role=authz.ROLE_REVIEWER))
+    headers = {"X-CSRF-Token": "tok"}
+    assert client.post("/v1/tools/alpha/events/", json={"eventType": value}, headers=headers).status_code == 400
+    assert client.post("/v1/write/tools/alpha/retry/", json={"kind": value}, headers=headers).status_code == 400
+    assert client.put(
+        "/v1/moderation/public-data/tool-records/1/", json={"reviewStatus": value}, headers=headers
+    ).status_code == 400

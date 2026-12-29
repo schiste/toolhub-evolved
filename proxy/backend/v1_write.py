@@ -34,6 +34,7 @@ from backend.models import (
     User,
     utcnow,
 )
+from backend.request_body import json_object
 from backend.security import current_user_id, write_guard
 from backend.sync import (
     SOURCE_LOCAL,
@@ -869,11 +870,11 @@ def write_crawler_url_delete(url_id: int) -> Response:
 
 
 def _tool_fallback_kind() -> tuple[str | None, Response | None]:
-    value = request.get_json(silent=True) or {}
-    kind = value.get("kind") if isinstance(value, dict) else None
-    if kind not in TOOL_FALLBACK_KINDS:
+    value = json_object()
+    kind = value.get("kind") if value is not None else None
+    if not isinstance(kind, str) or kind not in TOOL_FALLBACK_KINDS:
         return None, common.bad("kind must be new, edit, or annotations")
-    return str(kind), None
+    return kind, None
 
 
 def _discard_response() -> Response:
