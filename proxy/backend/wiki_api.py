@@ -20,9 +20,9 @@ the set twice.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from hashlib import sha256
-from typing import Any
 from urllib.parse import urlencode, urlparse
 
 from backend import wiki_sources
@@ -130,8 +130,20 @@ def subpages_url(domain: str, namespace_id: int, prefix: str) -> str:
     )
 
 
-def _object(value: object) -> dict[str, Any]:
+def _object(value: object) -> dict[str, object]:
     return value if isinstance(value, dict) else {}
+
+
+def decode_query(raw: bytes, failure: type[Exception]) -> dict[str, object]:
+    """Distinguish empty queries from malformed answers and in-band API errors."""
+    payload = json.loads(raw)
+    if not isinstance(payload, dict) or not isinstance(payload.get("query", {}), dict):
+        message = "invalid wiki API response"
+        raise failure(message)
+    if code := api_error(payload):
+        message = f"wiki API refused the query: {code}"
+        raise failure(message)
+    return payload
 
 
 def api_error(payload: object) -> str:
@@ -144,12 +156,12 @@ def api_error(payload: object) -> str:
     return str(_object(_object(payload).get("error")).get("code") or "")[:64]
 
 
-def _pages(payload: object) -> list[dict[str, Any]]:
+def _pages(payload: object) -> list[dict[str, object]]:
     raw = _object(_object(payload).get("query")).get("pages")
     return [page for page in raw if isinstance(page, dict)] if isinstance(raw, list) else []
 
 
-def _revision(page: dict[str, Any]) -> Revision | None:
+def _revision(page: dict[str, object]) -> Revision | None:
     revisions = page.get("revisions")
     title = str(page.get("title") or "")
     if not title or not isinstance(revisions, list) or not revisions:
@@ -197,7 +209,8 @@ def messages(payload: object) -> dict[str, str]:
     """
     query = _object(_object(payload).get("query"))
     found: dict[str, str] = {}
-    for item in query.get("allmessages") or []:
+    items = query.get("allmessages")
+    for item in items if isinstance(items, list) else []:
         entry = _object(item)
         name = str(entry.get("name") or "")
         content = entry.get("content")
@@ -255,7 +268,7 @@ def user_namespace_spellings(payload: object) -> tuple[str, ...]:
     return tuple(found)
 
 
-def _namespace_names(query: dict[str, Any]) -> set[str]:
+def _namespace_names(query: dict[str, object]) -> set[str]:
     """Every name and alias this wiki uses for any namespace, casefolded."""
     found: set[str] = set()
     namespaces = _object(query.get("namespaces"))

@@ -444,3 +444,7 @@ def test_a_spelling_a_wiki_leaves_empty_reserves_no_interwiki_prefix():
     # to the reserved set would reserve every interwiki prefix at once. Only the
     # three names this wiki actually uses -- User, Wikipedia, U -- are taken.
     assert wiki_api.interwiki_hosts(payload) == {"d": "www.wikidata.org"}
+
+
+def test_malformed_message_collection_is_not_iterated():
+    assert wiki_api.messages({"query": {"allmessages": 42}}) == {}

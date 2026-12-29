@@ -856,3 +856,19 @@ def test_refresh_known_discoveries_handles_stale_rows_and_missing_urls(monkeypat
         row = s.query(ToolinfoDiscovery).filter_by(tool_name="missing-tool").one()
         assert row.status == "not_found"
         assert row.last_error == "toolinfo.json not found at root or in sitemap.xml"
+
+
+def test_normalized_metadata_preserves_legacy_strings_and_never_promotes_false_flags():
+    base = {"name": "alpha", "title": "Alpha", "description": "Catalog tool", "url": "https://example.org"}
+    record = toolinfo_discovery.normalize_record({
+        **base, "experimental": "false", "deprecated": False, "license": ["unexpected"],
+        "keywords": "alpha, beta", "for_wikis": "enwiki", "available_ui_languages": ["en", {}],
+    })
+    assert record["experimental"] is record["deprecated"] is False
+    assert record["license"] is None
+    assert record["keywords"] == ["alpha", "beta"]
+    assert record["forWikis"] == []
+    assert record["uiLanguages"] == ["en"]
+    legacy = toolinfo_discovery.normalize_record({**base, "keywords": ["demo", 7, None], "deprecated": True})
+    assert legacy["keywords"] == ["demo", "7"]
+    assert legacy["deprecated"] is True

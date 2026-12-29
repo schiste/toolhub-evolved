@@ -51,7 +51,17 @@ def fetch_toolinfo_json_once(url: str, session: requests.Session | None = None) 
         return json.loads(_fetch_body(active_session, url, accept="application/json").decode("utf-8"))
 
 
-def normalize_record(item: dict) -> dict | None:
+def _optional_text(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None
+
+
+def _strings(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [str(item) for item in value if isinstance(item, (str, int)) and not isinstance(item, bool)]
+
+
+def normalize_record(item: dict[str, object]) -> dict[str, object] | None:
     """Map a toolinfo item to the SPA's compact record shape (None when invalid).
 
     Lives here rather than in ``crawl.py`` so the backend package does not have
@@ -68,14 +78,14 @@ def normalize_record(item: dict) -> dict | None:
         "title": item["title"],
         "description": item["description"],
         "url": item["url"],
-        "repository": item.get("repository") or None,
-        "license": item.get("license") or None,
-        "toolType": item.get("tool_type") or None,
-        "keywords": keywords,
-        "forWikis": item.get("for_wikis", []),
-        "uiLanguages": item.get("available_ui_languages", []),
-        "deprecated": bool(item.get("deprecated")),
-        "experimental": bool(item.get("experimental")),
+        "repository": _optional_text(item.get("repository")),
+        "license": _optional_text(item.get("license")),
+        "toolType": _optional_text(item.get("tool_type")),
+        "keywords": _strings(keywords),
+        "forWikis": _strings(item.get("for_wikis")),
+        "uiLanguages": _strings(item.get("available_ui_languages")),
+        "deprecated": item.get("deprecated") is True,
+        "experimental": item.get("experimental") is True,
         "origin": "crawler",
     }
 
@@ -378,7 +388,8 @@ def ensure_pending_for_candidates(candidates: dict[str, dict]) -> dict[str, dict
     tool_names = list(candidates)
     with db.session_scope() as s:
         for tool_name, entry in candidates.items():
-            tool_url = tool_discovery_candidate_url(entry.get("tool") if isinstance(entry.get("tool"), dict) else {})
+            tool = entry.get("tool")
+            tool_url = tool_discovery_candidate_url(tool if isinstance(tool, dict) else {})
             if tool_url:
                 upsert_pending(s, tool_name=tool_name, tool_url=tool_url)
             else:
