@@ -1,34 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
 import selectorParser from "postcss-selector-parser";
 import stylelint from "stylelint";
+import { hasClass, references } from "./selector-refs.mjs";
 
 const ruleName = "toolhub/no-unused-style";
 const messages = stylelint.utils.ruleMessages(ruleName, {
-	unused: (name) => `No markup reference for .${name}`,
+	unused: (name) => `No markup reference for ${name}`,
 	token: (name) => `No consumer for ${name}`
 });
-
-// The digest endpoint emits markup that never appears in browser source.
-// Index words once per lint run, including dynamic prefixes like toast--.
-function references() {
-	const files = readdirSync("public_html", { recursive: true })
-		.filter((file) => /\.(?:html|js|css)$/.test(file))
-		.map((file) => join("public_html", file));
-	files.push("proxy/backend/digests.py");
-	const words = new Set();
-	const tokens = new Set();
-	for (const file of files) {
-		const source = readFileSync(file, "utf8");
-		if (file.endsWith(".css")) {
-			for (const match of source.matchAll(/var\(\s*(--[\w-]+)/g)) tokens.add(match[1]);
-		} else {
-			for (const word of source.match(/[\w-]+/g) ?? []) words.add(word);
-		}
-	}
-	return { words, tokens };
-}
 
 // TOKENS.md reserves these public aliases for legacy consumers.
 const aliases = new Set(
@@ -39,7 +18,7 @@ function rule(enabled) {
 	return (root, result) => {
 		if (!enabled) return;
 		index ??= references();
-		const { words, tokens } = index;
+		const { classes, words, tokens } = index;
 		if (root.source.input.file?.endsWith("/tokens.css")) {
 			root.walkDecls(/^--/, (node) => {
 				const { prop } = node;
@@ -48,12 +27,15 @@ function rule(enabled) {
 			});
 		}
 		root.walkRules((node) => {
+			function report(name) {
+				stylelint.utils.report({ ruleName, result, node, message: messages.unused(name) });
+			}
 			selectorParser((selectors) => {
 				selectors.walkClasses(({ value }) => {
-					if (words.has(value)) return;
-					const modifier = value.indexOf("--");
-					if (modifier > 0 && words.has(value.slice(0, modifier + 2))) return;
-					stylelint.utils.report({ ruleName, result, node, message: messages.unused(value) });
+					if (!hasClass(classes, value)) report(`.${value}`);
+				});
+				selectors.walkAttributes(({ attribute }) => {
+					if (attribute.startsWith("data-") && !words.has(attribute)) report(`[${attribute}]`);
 				});
 			}).processSync(node.selector);
 		});
