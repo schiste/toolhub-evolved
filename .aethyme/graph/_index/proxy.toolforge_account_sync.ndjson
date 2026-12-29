@@ -1,6 +1,5 @@
 {"module":"proxy.toolforge_account_sync","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:a7kj4ryikvq3h3jkgy7n2wxn2q","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"Callable","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ufjufxvbnv26dx2uerdj7robli","file":"proxy/toolforge_account_sync.py"}
-{"module":"proxy.toolforge_account_sync","symbol":"DEFAULT_DB_URL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fka32peewnlss3mo5uks6o4gci","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"DISABLED_POLICY","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:qwyf33sbddktgp4pbflchz366q","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"DISABLED_POLICY.casefold","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ugxlyteydpxwq4x5gqjbicwfee","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"GROUP_ATTRIBUTES","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ki6ym4vzopazqeug7zri3en5ai","file":"proxy/toolforge_account_sync.py"}
@@ -99,6 +98,8 @@
 {"module":"proxy.toolforge_account_sync","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ks2huiupsreulwa5ykvxqr5nfe","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nkcgj56imoyx4ga3ved3u3o654","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"item.items","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:evvjcbnk2npxbgskqpbp3cmnrm","file":"proxy/toolforge_account_sync.py"}
+{"module":"proxy.toolforge_account_sync","symbol":"job_runner","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4kug4sfoduvjalc7y2gplxxdle","file":"proxy/toolforge_account_sync.py"}
+{"module":"proxy.toolforge_account_sync","symbol":"job_runner.database_url","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2encp25xh7ulbfmzyvahncmrsy","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"json","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ofeiq4monmvzsw2ppycrinzp74","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"json.dumps","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2gja6qnatdvpn5syxwcbrhyibq","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"ldap_client.Connection","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7mc4jdgffkb3fakkx5c4c3xja4","file":"proxy/toolforge_account_sync.py"}
@@ -114,8 +115,6 @@
 {"module":"proxy.toolforge_account_sync","symbol":"member_dns.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kcrbr5nicj34fhrdcukruyhati","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"normalized.items","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qdwnsp2qni7rj6ig636pdlwfd4","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"normalized.values","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:leuqoz4escc4mxzyvb7ydoftwm","file":"proxy/toolforge_account_sync.py"}
-{"module":"proxy.toolforge_account_sync","symbol":"os","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2gwzg4bzefmzt3ei3hp4cmua74","file":"proxy/toolforge_account_sync.py"}
-{"module":"proxy.toolforge_account_sync","symbol":"os.environ.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:braafo2v3b5kio34jeapmamz5u","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"parser.parse_args","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lfb2rjhfxfmtn4fzuktwrz2bbm","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"public_identity","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ur7vwdtqyj72ubv3kiqzqbzf7u","file":"proxy/toolforge_account_sync.py"}
 {"module":"proxy.toolforge_account_sync","symbol":"public_identity.tool_names_from_member_dns","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lorghgg2cdb427kbvgb2f25h7m","file":"proxy/toolforge_account_sync.py"}

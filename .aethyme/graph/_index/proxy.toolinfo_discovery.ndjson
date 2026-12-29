@@ -1,11 +1,10 @@
 {"module":"proxy.toolinfo_discovery","symbol":"_int_env","kind":"function","node_id":"function:schiste/toolhub-evolved:6dd7v4jk3phcegacm335yar6fa","file":"proxy/toolinfo_discovery.py"}
 {"module":"proxy.toolinfo_discovery","symbol":"_int_env","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:q2wwifriqijhcwrhcf5ks5puby","file":"proxy/toolinfo_discovery.py"}
-{"module":"proxy.toolinfo_discovery","symbol":"int","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ns3fvixhcgoabd4xeafiwhyvvi","file":"proxy/toolinfo_discovery.py"}
+{"module":"proxy.toolinfo_discovery","symbol":"job_config","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:imdec2sl6q5zfci6o3ba7myg2a","file":"proxy/toolinfo_discovery.py"}
+{"module":"proxy.toolinfo_discovery","symbol":"job_config.env_int","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:d3wzztqssmhahfyofs2mtvsxwa","file":"proxy/toolinfo_discovery.py"}
 {"module":"proxy.toolinfo_discovery","symbol":"job_runner","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:omdrjifuif3t63s24vmkbvxbs4","file":"proxy/toolinfo_discovery.py"}
 {"module":"proxy.toolinfo_discovery","symbol":"job_runner.run_job","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yuymgtd3erb5ke6vd3vr6ltv7e","file":"proxy/toolinfo_discovery.py"}
 {"module":"proxy.toolinfo_discovery","symbol":"main","kind":"function","node_id":"function:schiste/toolhub-evolved:ltgbmm56ljirlmzxgfnsuzznfu","file":"proxy/toolinfo_discovery.py"}
 {"module":"proxy.toolinfo_discovery","symbol":"max","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kkaj3oqpl56cusxksjpjyrbdla","file":"proxy/toolinfo_discovery.py"}
-{"module":"proxy.toolinfo_discovery","symbol":"os","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jqsgd6xsukbcq73kkbmaqpenti","file":"proxy/toolinfo_discovery.py"}
-{"module":"proxy.toolinfo_discovery","symbol":"os.environ.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7vufdjcpkgirvdeqlepkm3suw4","file":"proxy/toolinfo_discovery.py"}
 {"module":"proxy.toolinfo_discovery","symbol":"sys","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:oxasadtidjotezww4i2b7pfdb4","file":"proxy/toolinfo_discovery.py"}
 {"module":"proxy.toolinfo_discovery","symbol":"toolinfo_discovery","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nnvjxiwu4wt6caxqkzz4clbsy4","file":"proxy/toolinfo_discovery.py"}
