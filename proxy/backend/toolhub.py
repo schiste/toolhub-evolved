@@ -6,7 +6,6 @@ The browser writes to our CSRF-protected /v1 endpoints; those endpoints use the
 per-user grant stored here to call the official Toolhub API.
 """
 
-import os
 from datetime import UTC, datetime, timedelta
 from json import dumps, loads
 from urllib.parse import urlencode
@@ -15,7 +14,7 @@ import requests
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend import api_cache, canonical_tools, db, outbound, token_crypto
+from backend import api_cache, canonical_tools, config, db, outbound, token_crypto
 from backend.models import ToolhubToken, utcnow
 
 DEFAULT_BASE_URL = "https://toolhub.wikimedia.org"
@@ -45,13 +44,13 @@ class ToolhubAPIError(RuntimeError):
 
 def base_url() -> str:
     """Return the official Toolhub base URL, overridable for tests/staging."""
-    return os.environ.get("TOOLHUB_API_BASE", DEFAULT_BASE_URL).rstrip("/")
+    return config.toolhub_api_base(DEFAULT_BASE_URL).rstrip("/")
 
 
 def oauth_client() -> tuple[str, str] | None:
     """Return the OAuth client id/secret configured for official Toolhub."""
-    cid = os.environ.get("TOOLHUB_OAUTH_CLIENT_ID", "")
-    secret = os.environ.get("TOOLHUB_OAUTH_CLIENT_SECRET", "")
+    cid = config.toolhub_oauth_client_id()
+    secret = config.toolhub_oauth_client_secret()
     return (cid, secret) if cid and secret else None
 
 

@@ -8,7 +8,6 @@ to perform official Toolhub writes on the user's behalf.
 """
 
 import logging
-import os
 import secrets
 
 import requests
@@ -16,16 +15,13 @@ from flask import Blueprint, Response, jsonify, redirect, request, session, url_
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
-from backend import authz, db, people_index, security, toolhub
+from backend import authz, config, db, people_index, security, toolhub
 from backend.models import User
 
 oauth_bp = Blueprint("oauth", __name__)
 
 HTTP_UNAVAILABLE = 503
 HTTP_NOT_FOUND = 404
-DEV_LOGIN_ENV = "TOOLHUB_DEV_LOGIN"
-DEV_LOGIN_USERNAME_ENV = "TOOLHUB_DEV_USERNAME"
-DEV_LOGIN_USER_ID_ENV = "TOOLHUB_DEV_USER_ID"
 _log = logging.getLogger(__name__)
 
 
@@ -61,11 +57,7 @@ def _loopback_request() -> bool:
 
 def dev_login_available() -> bool:
     """Report whether local-only development sign-in is available for this request."""
-    return (
-        os.environ.get("TOOLHUB_INSECURE_COOKIES") == "1"
-        and os.environ.get(DEV_LOGIN_ENV) == "1"
-        and _loopback_request()
-    )
+    return config.local_development() and config.toolhub_dev_login() == "1" and _loopback_request()
 
 
 def _safe_next() -> str:
@@ -78,9 +70,9 @@ def _safe_next() -> str:
 
 def _clean_dev_identity() -> tuple[str, str]:
     """Resolve the local dev identity without trusting oversized query values."""
-    username = str(request.args.get("username") or os.environ.get(DEV_LOGIN_USERNAME_ENV) or "Local developer").strip()
+    username = str(request.args.get("username") or config.toolhub_dev_username() or "Local developer").strip()
     username = username[:255] or "Local developer"
-    toolhub_user_id = str(request.args.get("user_id") or os.environ.get(DEV_LOGIN_USER_ID_ENV) or "local-dev").strip()
+    toolhub_user_id = str(request.args.get("user_id") or config.toolhub_dev_user_id() or "local-dev").strip()
     toolhub_user_id = toolhub_user_id[:64] or "local-dev"
     return toolhub_user_id, username
 
@@ -132,10 +124,10 @@ def _callback_url() -> str | None:
     comes only from TOOLHUB_EVOLVED_BASE_URL; header derivation stays available
     for local development, where there is no registered callback to protect.
     """
-    base = os.environ.get("TOOLHUB_EVOLVED_BASE_URL", "").rstrip("/")
+    base = config.toolhub_evolved_base_url()
     if base:
         return f"{base}/oauth/callback"
-    if os.environ.get("TOOLHUB_INSECURE_COOKIES") == "1":
+    if config.local_development():
         scheme = request.headers.get("X-Forwarded-Proto") or request.scheme
         return url_for("oauth.oauth_callback", _external=True, _scheme=scheme)
     return None

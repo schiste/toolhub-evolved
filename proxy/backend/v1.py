@@ -13,7 +13,6 @@ auditlogs) are append-only, idempotent by client id.
 """
 
 import json
-import os
 import re
 from datetime import UTC, datetime
 from email.utils import format_datetime
@@ -29,6 +28,7 @@ from backend import (
     authz,
     canonical_tools,
     catalog_read,
+    config,
     db,
     github_issues,
     graph_payload,
@@ -119,10 +119,10 @@ def _public_base_url() -> str:
     Header derivation stays available under the local-development flag, where
     there is no shared cache and no registered hostname to protect.
     """
-    configured = os.environ.get("TOOLHUB_EVOLVED_BASE_URL", "").rstrip("/")
+    configured = config.toolhub_evolved_base_url()
     if configured:
         return configured
-    if os.environ.get("TOOLHUB_INSECURE_COOKIES") == "1":
+    if config.local_development():
         return request.url_root.rstrip("/")
     return DEFAULT_PUBLIC_BASE_URL
 

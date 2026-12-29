@@ -18,17 +18,17 @@ Rotating the key does not corrupt anything: unreadable ciphertext is treated as
 """
 
 import base64
-import os
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from backend import config
+
 # Stored values carry a version prefix so the format can change later and so
 # `decrypt` can recognise pre-encryption rows. See `decrypt` for that path.
 PREFIX = "v1:"
 _HKDF_INFO = b"toolhub-evolved:oauth-grant-encryption"
-_KEY_ENV = "TOOLHUB_TOKEN_KEY"
 
 _fernet: Fernet | None = None
 
@@ -46,7 +46,7 @@ def _derive_key(secret: str) -> bytes:
 def configure(secret_key: str) -> None:
     """Set up the process-wide grant cipher (called from backend.register)."""
     global _fernet  # noqa: PLW0603 — module-level singleton, mirrors backend.db
-    _fernet = Fernet(_derive_key(os.environ.get(_KEY_ENV) or secret_key))
+    _fernet = Fernet(_derive_key(config.toolhub_token_key() or secret_key))
 
 
 def _cipher() -> Fernet:

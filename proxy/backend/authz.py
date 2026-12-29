@@ -6,9 +6,10 @@ permissions. This module only governs Toolhub Evolved's own complementary data:
 drafts, overlays, moderation queues, and operator-only local controls.
 """
 
-import os
 from dataclasses import dataclass
 from typing import Any
+
+from backend import config
 
 ROLE_USER = "user"
 ROLE_REVIEWER = "reviewer"
@@ -79,7 +80,7 @@ def user_role(user: object) -> str:
 
 
 def _configured_subjects(name: str) -> set[str]:
-    return {part.strip().casefold() for part in os.environ.get(name, "").split(",") if part.strip()}
+    return {part.strip().casefold() for part in config.role_members(name).split(",") if part.strip()}
 
 
 def configured_login_role(toolhub_user_id: str, username: str) -> str:
