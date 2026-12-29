@@ -233,3 +233,18 @@ def test_skill_author_projection_preserves_source_spelling_and_links_only_public
             "Another Author", "Toolforge Only", "No Public Profile", "WikiOnly"
         ]
         assert all("person_id" not in author and "github_login" not in author for author in projected[1:])
+
+
+def test_snapshot_read_imports_do_not_initialize_directory_or_yaml_drivers():
+    import sys
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from backend import skill_snapshots; "
+            "assert not {'ldap3', 'yaml', 'backend.ldap_client', 'backend.snapshot_yaml'}.intersection(sys.modules)",
+        ],
+        cwd=Path(__file__).resolve().parents[2] / "proxy",
+        check=True,
+    )

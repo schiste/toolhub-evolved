@@ -12,7 +12,6 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
-import yaml
 from sqlalchemy import delete, select
 
 from backend import people_index, skill_safety
@@ -53,21 +52,11 @@ def _fail(reason: str) -> None:
     raise BundleError(reason)
 
 
-def _yaml_values(loader: yaml.SafeLoader, node: yaml.MappingNode) -> dict:
-    pairs = loader.construct_pairs(node, deep=True)
-    if any(not isinstance(key, str) for key, _value in pairs) or len(dict(pairs)) != len(pairs):
-        _fail("YAML keys must be unique strings")
-    return dict(pairs)
-
-
-class _FrontmatterLoader(yaml.SafeLoader):
-    """A safe YAML mapping with unambiguous JSON-compatible keys."""
-
-
-_FrontmatterLoader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _yaml_values)
-
-
 def _parse_frontmatter(body: bytes) -> dict:
+    import yaml  # noqa: PLC0415 - read-only snapshot requests do not parse headers
+
+    from backend.snapshot_yaml import FrontmatterLoader  # noqa: PLC0415 - defer safe loader setup
+
     try:
         # Split only the header, so an ordinary Markdown rule in the body is harmless.
         lines = body.decode("utf-8").splitlines()
@@ -87,7 +76,7 @@ def _parse_frontmatter(body: bytes) -> dict:
                 depth -= 1
             if depth > MAX_YAML_DEPTH:
                 _fail("frontmatter exceeds depth limit")
-        metadata = yaml.load(header, Loader=_FrontmatterLoader)  # noqa: S506 - subclasses SafeLoader
+        metadata = yaml.load(header, Loader=FrontmatterLoader)  # noqa: S506 - subclasses SafeLoader
         json.dumps(metadata, allow_nan=False)
     except (ValueError, TypeError, yaml.YAMLError) as exc:
         msg = "SKILL.md has invalid YAML frontmatter"
