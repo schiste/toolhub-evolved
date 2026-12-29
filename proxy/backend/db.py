@@ -597,11 +597,14 @@ def configure(url: str, *, web: bool = False, concurrency: int = 1, takes_lock: 
         _engine.dispose()
     if url in {"sqlite://", "sqlite:///:memory:"}:
         # In-memory SQLite: share the one database across connections/threads.
-        _engine = create_engine(url, poolclass=StaticPool, connect_args={"check_same_thread": False})
+        _engine = create_engine(
+            url, poolclass=StaticPool, hide_parameters=True, connect_args={"check_same_thread": False}
+        )
     else:
         pool_size, max_overflow = pool_limits(web=web, concurrency=concurrency, takes_lock=takes_lock)
         _engine = create_engine(
             url,
+            hide_parameters=True,
             pool_pre_ping=True,
             pool_size=pool_size,
             max_overflow=max_overflow,

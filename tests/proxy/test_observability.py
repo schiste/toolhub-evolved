@@ -11,12 +11,14 @@ from types import SimpleNamespace
 
 import pytest
 from flask import Flask
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
 
 import backend  # noqa: E402
-from backend import observability  # noqa: E402
+from backend import db, observability  # noqa: E402
 
 
 @pytest.fixture
@@ -148,3 +150,20 @@ def test_slow_requests_are_counted_by_normalized_method_and_route() -> None:
     assert 'toolhub_http_requests_over_500ms_total{method="GET",route="/v1/tools/<name>/"} 2' in output
     assert 'toolhub_http_requests_over_500ms_total{method="OTHER",route="/livez"} 0' in output
     assert 'toolhub_http_request_duration_seconds_bucket{le="0.5"} 2' in output
+
+
+def test_request_logs_collapse_unrecognized_methods(client, caplog):
+    caplog.set_level(logging.INFO)
+    response = client.open("/livez", method="PRIVATE-SENTINEL")
+    assert response.status_code == 405
+    assert "method=OTHER" in caplog.text
+    assert "PRIVATE-SENTINEL" not in caplog.text
+
+
+@pytest.mark.parametrize("memory", [True, False])
+def test_database_exceptions_hide_bound_parameters(tmp_path, memory):
+    db.configure("sqlite://" if memory else f"sqlite:///{tmp_path}/observability.sqlite3")
+    with db.engine().connect() as connection, pytest.raises(OperationalError) as error:
+        connection.execute(text("SELECT :value FROM missing_table"), {"value": "private-sentinel"})
+    assert "missing_table" in str(error.value)
+    assert "private-sentinel" not in str(error.value)

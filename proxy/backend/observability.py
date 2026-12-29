@@ -64,7 +64,7 @@ class RequestMetrics:
         """Record one completed request under normalized finite labels."""
         bounded_duration = max(0.0, duration_seconds)
         status_class = f"{status // 100}xx"
-        bounded_method = method if method in KNOWN_METHODS else OTHER_METHOD
+        bounded_method = _method_label(method)
         with self._lock:
             self._request_total += 1
             self._duration_seconds += bounded_duration
@@ -101,6 +101,10 @@ def _request_id() -> str:
     return supplied if REQUEST_ID_PATTERN.fullmatch(supplied) else uuid4().hex
 
 
+def _method_label(method: str) -> str:
+    return method if method in KNOWN_METHODS else OTHER_METHOD
+
+
 def _route_label() -> str:
     return request.url_rule.rule if request.url_rule is not None else "<unmatched>"
 
@@ -120,7 +124,7 @@ def complete_request(response: Response) -> Response:
     current_app.logger.info(
         "request_complete request_id=%s method=%s route=%s status=%d duration_ms=%.1f",
         g.toolhub_request_id,
-        request.method,
+        _method_label(request.method),
         route,
         response.status_code,
         duration * 1000,
