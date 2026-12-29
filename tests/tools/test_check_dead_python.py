@@ -156,3 +156,16 @@ def test_defer_optional_features_and_keep_quality_tools_out_of_production(tmp_pa
     ]
     assert list(check_dead_python.check(dependencies_only=True)) == expected
     assert list(check_dead_python.check()) == expected
+
+
+def test_environment_reads_are_confined_to_configuration():
+    modules = {
+        Path("proxy/backend/service.py"): b"import os as system\nsystem.environ['NAME']\nfrom os import getenv as read",
+        Path("proxy/backend/config.py"): b"os.getenv('NAME')",
+        Path("proxy/backend/task.py"): b"# os.environ\nos.getenv('NAME')",
+    }
+    assert list(check_dead_python.environment_reads(modules)) == [
+        "proxy/backend/service.py:3: use backend.config",
+        "proxy/backend/service.py:2: use backend.config",
+        "proxy/backend/task.py:2: use backend.config",
+    ]

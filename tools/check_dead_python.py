@@ -199,6 +199,37 @@ def check_dependencies(sources):
                 yield f"{requirements}:{number}: unused dependency {package}"
 
 
+def environment_reads(sources):
+    """Keep process configuration out of service modules."""
+    for path, source in sources.items():
+        if Path("proxy/backend") not in path.parents or path in {
+            Path("proxy/backend/config.py"),
+            Path("proxy/backend/job_config.py"),
+        }:
+            continue
+        if not re.search(rb"\b(?:environ|getenv)\b|from\s+os\s+import\s*\*", source):
+            continue
+        nodes = list(ast.walk(ast.parse(source)))
+        names = {"os"} | {
+            alias.asname or alias.name
+            for node in nodes
+            if isinstance(node, ast.Import)
+            for alias in node.names
+            if alias.name == "os"
+        }
+        for node in nodes:
+            if isinstance(node, ast.ImportFrom) and node.module == "os":
+                if any(alias.name in {"environ", "getenv", "*"} for alias in node.names):
+                    yield f"{path}:{node.lineno}: use backend.config"
+            if (
+                isinstance(node, ast.Attribute)
+                and node.attr in {"environ", "getenv"}
+                and isinstance(node.value, ast.Name)
+                and node.value.id in names
+            ):
+                yield f"{path}:{node.lineno}: use backend.config"
+
+
 def check(*, dependencies_only=False):
     roots = ("proxy",) if dependencies_only else ("proxy", "tools", "tests")
     sources = {
@@ -210,6 +241,7 @@ def check(*, dependencies_only=False):
     yield from check_dependencies(sources)
     if dependencies_only:
         return
+    yield from environment_reads(sources)
     counts = index_names(sources)
     yield from unused_constants(sources, counts)
     names = Counter()
@@ -260,7 +292,12 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dependencies-only", action="store_true", help="Run the startup and dependency gate alone")
-    findings = list(check(dependencies_only=parser.parse_args().dependencies_only))
+    parser.add_argument("--configuration-only", action="store_true", help="Check service environment access alone")
+    args = parser.parse_args()
+    if args.configuration_only:
+        findings = list(environment_reads({path: path.read_bytes() for path in Path("proxy/backend").rglob("*.py")}))
+    else:
+        findings = list(check(dependencies_only=args.dependencies_only))
     for finding in findings:
         print(finding)
     raise SystemExit(int(bool(findings)))

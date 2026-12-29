@@ -235,3 +235,64 @@ The first CI run of #766 passed 4,020 proxy tests with 25 skips, then failed whi
 | Tool forms      |  57,473 |  40,296 |          45,000 |
 
 Moving the unchanged missing-page renderer to the small route module costs 168 bytes at landing. The original static view still exports it. The source check passed in 0.20 seconds. The 319 view tests passed before and after the change. Twelve baseline build tests and all 21 combined build and bundler tests passed. TypeScript, ESLint, Knip, export and HTML checks passed. No URL, error or asynchronous behavior changed.
+
+## Wave 2 · #11 · Configuration and secret isolation
+
+### Discovery
+
+PR #767 landed the browser budgets at `667c047c1a0227c65b9d83cfee399f006c5fd3ae`. A syntax scan identified direct environment access in the following modules. Locations are relative to `proxy/`. Counts refer to syntax nodes. Values are intentionally omitted.
+
+| File and lines                                                  | Risk and proposed action                                                                 |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `backend/__init__.py:74,77,90,91,92,117,125,133`                | Validate proxy hops before DB setup. Preserve host and session validation.               |
+| `backend/authz.py:82`                                           | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/digest_delivery.py:34,75`                              | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/digests.py:274,380,781,782,793,806,1219,1254,1308`     | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/github_issues.py:69,74,79,112`                         | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/inference_enrichment.py:1194,1195,1202,1210,1253,1259` | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/job_config.py:12,20`                                   | Dedicated numeric configuration boundary. Preserve documented defaults.                  |
+| `backend/job_runner.py:58,135`                                  | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/oauth.py:65,66,81,83,135,138`                          | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/run_budget.py:80`                                      | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/token_crypto.py:49`                                    | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/tool_assets.py:73`                                     | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/toolhub.py:48,53,54`                                   | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/v1.py:122,125`                                         | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/wiki_replica.py:123`                                   | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/wikimedia_delivery.py:89,93,95`                        | Service reads deployment settings directly. Use named configuration accessors.           |
+| `backend/workers.py:72`                                         | Service reads deployment settings directly. Use named configuration accessors.           |
+| `cache_prewarm.py:92,97,337`                                    | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `catalog_projection.py:15`                                      | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `catalog_validation.py:13`                                      | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `digest_audit.py:46,51,54`                                      | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `digest_deliver.py:14`                                          | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `gadget_census.py:38,45`                                        | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `gadget_source.py:26`                                           | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `graph_enrichment.py:17`                                        | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `inference_enrichment.py:21`                                    | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `list_revision_sync.py:15`                                      | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `maintainer_backfill.py:240,244`                                | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `migrate.py:1243`                                               | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `people_reconcile.py:174,180,206,262`                           | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `phabricator_realname_sync.py:405,410`                          | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `projection_refresh.py:305,315`                                 | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `publish_skill.py:32,44,138`                                    | Git inherits unrelated credentials. Allow only necessary process settings.               |
+| `repository_enrichment.py:82,471`                               | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `repository_scan.py:185,1579,1580,1581,1585,1591,1597,1603`     | Git inherits unrelated credentials. Allow only necessary process settings.               |
+| `scoped_enrichment.py:38`                                       | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `tool_assets.py:15`                                             | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `toolforge_account_sync.py:338`                                 | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `toolinfo_discovery.py:12`                                      | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `toolinfo_sources.py:14`                                        | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+| `userscript_sweep.py:46,86,165`                                 | Job entry point. Centralize configuration while preserving CLI precedence and fallbacks. |
+
+- `backend/oauth.py:32–43,219,239–247` and `backend/v1_digests.py:301,307,321` log untrusted error details or account identifiers. High risk. Retain safe categories and status, test with sentinel values. `backend/observability.py:120` should log the normalized method.
+- `tools/build_dist.py:287–290,413–453,479–487` accepts a raw version and copies assets before swapping output. High risk. Validate version and artifact paths and scan output before publication. Keep the existing redacted gitleaks job in `.github/workflows/ci.yml:164–181`.
+- No private environment references were found in browser sources. Keep public documentation URLs and URL parser bases. Preserve runtime overrides, exact local development flags, explicitly nullable settings and documented job defaults.
+- Additional privacy review found that `public_html/lib/core/diagnostics.js:144–175,233–257` and `public_html/lib/organisms/issue-drawer.js:52–59` can include sensitive keys and query values in issue reports. Redact structured values and sanitize final report URLs. Check SQL parameter masking in `backend/db.py:600–610`.
+
+#### Backend service settings
+
+- Phase B. The CI Python check now inspects service environment reads, including aliases. The standalone `python tools/check_dead_python.py --configuration-only` detected 52 reads in 16 modules in 1.31 seconds before migration. Dedicated configuration modules are excluded.
+- Phase C. Centralize settings in `backend/config.py`. Validate proxy hops, session signing and trusted hosts before database or filesystem initialization. Preserve optional job settings at invocation and the exact local opt-in value. The standalone check returned zero findings in 0.86 seconds. CLI settings, logging and browser work remain open.
+- Phase D. Static type checking passed on the settings module. Ruff and formatting passed across the proxy. The auth subset passed 44 tests. Of 456 tooling and job tests, 455 initially passed. The icon job reopened the default SQLite path in a clean checkout without a storage directory. Its test now selects an isolated in-memory database and passed on rerun. The full Python gate and 13 gate tests passed. Standalone timing varied under load, with a 0.92 second repeat after optimizing candidate selection and a 3.62 second run during concurrent tests. Diff review preserved route, database and credential fallback contracts.
