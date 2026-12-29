@@ -8,7 +8,7 @@ adapter preserves provider patch points for existing integrations.
 
 from typing import Any
 
-from flask import Blueprint, Response, jsonify, request
+from flask import Blueprint, Response, jsonify
 from sqlalchemy import delete, func, select
 
 from backend import (
@@ -26,6 +26,7 @@ from backend.models import (
     User,
     utcnow,
 )
+from backend.request_body import json_value
 from backend.security import current_user_id, login_required, write_guard
 from backend.sync import (
     REVIEW_OPEN,
@@ -380,7 +381,7 @@ def v1_overlay_put(key: str) -> Response:
     uid = current_user_id()
     assert uid is not None  # noqa: S101 — write_guard guarantees this
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_WRITE, authz.Resource(owner_user_id=uid))
-    value = request.get_json(silent=True)
+    value = json_value()
     if value is None:
         return common.bad("body must be JSON")
     if key == "favorites":

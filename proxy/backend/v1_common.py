@@ -52,6 +52,7 @@ from backend.models import (
     User,
     utcnow,
 )
+from backend.request_body import json_object
 from backend.security import current_user_id
 from backend.sync import (
     AUTHOR_CLAIM_TOOLINFO_URL_CONTROL,
@@ -231,7 +232,7 @@ def payload_value(payload: dict, camel: str, snake: str | None = None) -> Any:  
     return payload.get(snake or camel)
 
 
-def clean_name(value: str) -> str | None:
+def clean_name(value: object) -> str | None:
     value = str(value or "").strip()
     return value[:MAX_NAME] if value else None
 
@@ -381,8 +382,10 @@ def latest_public_health_core_statement(tool_name: str) -> Select[tuple[SourceAn
 
 
 def source_repository_summary(report: dict[str, Any]) -> dict[str, Any] | None:
-    context = report.get("repositoryContext") if isinstance(report.get("repositoryContext"), dict) else {}
-    repository = context.get("repository") if isinstance(context.get("repository"), dict) else {}
+    context = report.get("repositoryContext")
+    context = context if isinstance(context, dict) else {}
+    repository = context.get("repository")
+    repository = repository if isinstance(repository, dict) else {}
     if not repository:
         return None
 
@@ -438,13 +441,15 @@ def source_technology_summary(report: dict[str, Any]) -> list[dict[str, Any]]:
     the first as a `spec`, would present as the source's answer a choice the
     source never made.
     """
-    rows = report.get("technology") if isinstance(report.get("technology"), list) else []
+    rows = report.get("technology")
+    rows = rows if isinstance(rows, list) else []
     summary: list[dict[str, Any]] = []
     for row in rows:
         if not isinstance(row, dict):
             continue
         version = str(row.get("version") or "")
-        specs = row.get("versionSpecs") if isinstance(row.get("versionSpecs"), list) else []
+        specs = row.get("versionSpecs")
+        specs = specs if isinstance(specs, list) else []
         spec = str(specs[0]) if len(specs) == 1 else ""
         if not version and not spec:
             continue
@@ -517,10 +522,13 @@ def maintainer_activity_label(activity_status: str, summary_status: str) -> str:
 
 
 def maintainer_dimension(summary: dict[str, Any]) -> dict[str, Any]:
-    counts = summary.get("healthCounts") if isinstance(summary.get("healthCounts"), dict) else {}
-    people = summary.get("people") if isinstance(summary.get("people"), list) else []
+    counts = summary.get("healthCounts")
+    counts = counts if isinstance(counts, dict) else {}
+    people = summary.get("people")
+    people = people if isinstance(people, list) else []
     best = people[0] if people and isinstance(people[0], dict) else {}
-    activity = best.get("activity") if isinstance(best.get("activity"), dict) else {}
+    activity = best.get("activity")
+    activity = activity if isinstance(activity, dict) else {}
     summary_status = str(summary.get("status") or "unknown")
     activity_status = str(activity.get("status") or "unknown")
     score = clean_int(summary.get("bestConfidence"))
@@ -781,8 +789,8 @@ def invalidate_official_api_cache(path: str, request_payload: object | None, res
 
 def json_object_body() -> tuple[dict | None, Response | None]:
     """Return the request JSON object or a normalized 400 response."""
-    value = request.get_json(silent=True)
-    if not isinstance(value, dict):
+    value = json_object()
+    if value is None:
         return None, bad("body must be a JSON object")
     return value, None
 
@@ -1128,8 +1136,13 @@ def clean_tool_record(rec: dict) -> dict | None:
     (missing url, non-list keywords, …).
     """
     title, description, url = rec.get("title"), rec.get("description"), rec.get("url")
-    text_ok = isinstance(title, str) and title.strip() and isinstance(description, str)
-    if not (text_ok and isinstance(url, str) and url.startswith("https://")):
+    if not (
+        isinstance(title, str)
+        and title.strip()
+        and isinstance(description, str)
+        and isinstance(url, str)
+        and url.startswith("https://")
+    ):
         return None
     clean: dict[str, Any] = {
         "title": title[:MAX_NAME],

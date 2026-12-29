@@ -13,6 +13,7 @@ from backend import (
     toolhub,
 )
 from backend import v1_common as common
+from backend.request_body import json_object
 from backend.security import write_guard
 from backend.v1_policy import HTTP_NO_CONTENT
 
@@ -53,8 +54,8 @@ def _official_response(method: str, path: str, payload: object | None = None) ->
 
 def _official_json_response(method: str, path: str) -> Response:
     """Parse a JSON object body and forward it to official Toolhub."""
-    value = request.get_json(silent=True)
-    if not isinstance(value, dict):
+    value = json_object()
+    if value is None:
         return common.bad("body must be a JSON object")
     return _official_response(method, path, value)
 
