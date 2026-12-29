@@ -21,9 +21,9 @@
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-export const AUDIT_LEVEL = "moderate";
+const AUDIT_LEVEL = "moderate";
 //: Severities at or above AUDIT_LEVEL, in npm's own vocabulary.
-export const BLOCKING = ["moderate", "high", "critical"];
+const BLOCKING = ["moderate", "high", "critical"];
 
 /** Decide from one `npm audit --json` payload. Returns {ok, reason, counts}. */
 export function verdict(raw) {

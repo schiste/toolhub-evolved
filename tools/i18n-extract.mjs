@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as espree from "espree";
 
-export const MESSAGE_KEY_PATTERN = /^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/;
+const MESSAGE_KEY_PATTERN = /^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/;
 /** Banana positional parameter, e.g. `$1`. */
 const BANANA_PARAM = /\$(\d+)/g;
 /** Named `{placeholder}` — the pre-banana syntax, now only ever literal text. */
@@ -338,7 +338,7 @@ export function extractCatalogFromEntries(entries) {
  * @param {string} [root]
  * @returns {{ catalog: Record<string, string>, problems: string[] }}
  */
-export function extractCatalogFromFiles(files, root = ROOT) {
+function extractCatalogFromFiles(files, root = ROOT) {
 	return extractCatalogFromEntries(files.map((file) => [path.relative(root, file), readFileSync(file, "utf8")]));
 }
 

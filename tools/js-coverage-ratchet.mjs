@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const POLICY_PATH = path.join(ROOT, ".coverage-ratchet.json");
 const SUMMARY_PATH = path.join(ROOT, "coverage", "coverage-summary.json");
-export const METRICS = ["statements", "branches", "functions", "lines"];
+const METRICS = ["statements", "branches", "functions", "lines"];
 
 /** @param {unknown} value @param {string} label */
 function percentage(value, label) {

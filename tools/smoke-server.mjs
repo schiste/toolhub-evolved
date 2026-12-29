@@ -201,7 +201,7 @@ async function staticFile(res, pathname) {
 	}
 }
 
-export function createSmokeServer() {
+function createSmokeServer() {
 	return createServer((req, res) => {
 		const url = new URL(req.url, `http://${req.headers.host}`);
 		if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/v1/catalog/")) {
