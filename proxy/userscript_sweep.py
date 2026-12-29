@@ -3,10 +3,10 @@
 
 from __future__ import annotations
 
-import os
 import sys
 
 from backend import (
+    job_config,
     job_runner,
     userscript_coverage,
     userscript_creation_dates,
@@ -42,10 +42,7 @@ class CensusIncompleteError(RuntimeError):
 
 
 def _int_env(name: str, default: int) -> int:
-    try:
-        return max(0, int(os.environ.get(name, default)))
-    except (TypeError, ValueError):
-        return default
+    return max(0, job_config.env_int(name, default))
 
 
 def _progress(summary: dict) -> str:
@@ -83,8 +80,7 @@ def _progress(summary: dict) -> str:
 
 def _override() -> list[str]:
     """List the wikis an operator named by hand, if any."""
-    raw = os.environ.get("USERSCRIPT_WIKIS", "")
-    return [wiki.strip() for wiki in raw.split(",") if wiki.strip()]
+    return job_config.wiki_override("USERSCRIPT_WIKIS")
 
 
 def _queue() -> tuple[wiki_schedule.Due, ...]:
@@ -162,7 +158,7 @@ def main() -> int:
     one corpus starves the next thousand. `USERSCRIPT_DOCS_REQUESTS=0` turns it
     off entirely for a run that needs its budget elsewhere.
     """
-    full = os.environ.get("USERSCRIPT_SWEEP", "").strip().lower() in {"1", "true", "yes"}
+    full = job_config.full_userscript_sweep()
     limit = _int_env("USERSCRIPT_LIMIT", 0)
     watch_limit = _int_env("USERSCRIPT_WATCH_LIMIT", userscript_sweep.WATCH_LIMIT) or userscript_sweep.WATCH_LIMIT
     watch_windows = (

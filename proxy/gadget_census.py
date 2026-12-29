@@ -3,13 +3,13 @@
 
 from __future__ import annotations
 
-import os
 import sys
 
 from backend import (
     gadget_creation_dates,
     gadget_inventory,
     gadget_toolinfo,
+    job_config,
     job_runner,
     wiki_edit_dates,
     wiki_registry,
@@ -34,16 +34,12 @@ DEFAULT_BUDGET = 1800
 
 
 def _int_env(name: str, default: int) -> int:
-    try:
-        return max(0, int(os.environ.get(name, default)))
-    except (TypeError, ValueError):
-        return default
+    return max(0, job_config.env_int(name, default))
 
 
 def _override() -> list[str]:
     """List the wikis an operator named by hand, if any."""
-    raw = os.environ.get("GADGET_WIKIS", "")
-    return [wiki.strip() for wiki in raw.split(",") if wiki.strip()]
+    return job_config.wiki_override("GADGET_WIKIS")
 
 
 def _queue() -> tuple[wiki_schedule.Due, ...]:

@@ -1,20 +1,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Toolforge job entrypoint that names the tools recent list revisions changed."""
 
-import os
 import sys
 
-from backend import catalog_read, job_runner, list_revisions
+from backend import catalog_read, job_config, job_runner, list_revisions
 
 RECENT_PATH = "/api/recent/"
 
 
 def _limit() -> int:
     """Cap how many revisions one run may resolve, from the environment."""
-    try:
-        return max(1, int(os.environ.get("LIST_REVISION_LIMIT", "")))
-    except ValueError:
-        return list_revisions.DEFAULT_INGEST_LIMIT
+    return max(1, job_config.env_int("LIST_REVISION_LIMIT", list_revisions.DEFAULT_INGEST_LIMIT))
 
 
 def main() -> int:

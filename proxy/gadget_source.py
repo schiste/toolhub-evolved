@@ -12,10 +12,9 @@ Every gadget has code. This puts it where the lane can reach it.
 
 from __future__ import annotations
 
-import os
 import sys
 
-from backend import gadget_source, job_runner
+from backend import gadget_source, job_config, job_runner
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -23,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv:
         sys.stderr.write("gadget-source: takes no arguments\n")
         return 2
-    limit = int(os.environ.get("GADGET_SOURCE_LIMIT") or gadget_source.DEFAULT_LIMIT)
+    limit = int(job_config.optional_text("GADGET_SOURCE_LIMIT") or gadget_source.DEFAULT_LIMIT)
     job_runner.configure()
     return job_runner.run_job(
         "gadget-source",
