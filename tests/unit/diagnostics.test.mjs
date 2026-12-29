@@ -97,3 +97,48 @@ test("browser diagnostics cap verbose Error details", () => {
 	const errors = pageDiagnostics().errors;
 	assert.equal(errors.at(-1).message.length, 4_000);
 });
+
+test("diagnostics keep useful timing and route metadata without query, fragment or credentials", () => {
+	const detail = { path: "/tools/view?user=private-query", nested: [{ access_token: "private-token" }], status: 201 };
+	detail.cycle = detail;
+	detail.toJSON = () => ({ secret: "private-custom" });
+	detail.count = 6n;
+	const previous = location.href;
+	try {
+		history.replaceState(null, "", "/tools/view?q=private-query#private-anchor");
+		markPageDiagnostics(location.pathname + location.search + location.hash);
+		markFrontendTiming("load", detail);
+		const snapshot = pageDiagnostics();
+		assert.equal(snapshot.url, `${location.origin}/tools/view`);
+		assert.equal(snapshot.path, "/tools/view");
+		assert.equal(snapshot.timings.at(-1).detail.status, 201);
+		assert.equal(snapshot.timings.at(-1).detail.cycle, "[object]");
+		assert.equal(snapshot.timings.at(-1).detail.count, "6");
+		assert.doesNotMatch(JSON.stringify(snapshot), /private-/);
+		assert.equal(detail.nested[0].access_token, "private-token");
+	} finally {
+		history.replaceState(null, "", previous);
+		markPageDiagnostics();
+	}
+});
+
+test("browser diagnostics redact structured values, quoted text and complete authorization headers", () => {
+	initPageDiagnostics();
+	markPageDiagnostics("/report");
+	for (const reason of [
+		{ account: { clientSecret: "private-client", "X-Api-Key": "private-key", password: "private-password" } },
+		'{"nested":{"refresh_token": "private-text"}}',
+		"Authorization: Bearer private-token",
+		"Cookie: name=private-cookie; second=private-value",
+		new Error("failed https://private-user:private-pass@example.org/a?q=private-query#private-anchor"),
+		[{ headers: { authorization: "Basic private-basic" } }],
+		"Bearer private-bearer"
+	]) {
+		const event = new Event("unhandledrejection");
+		Object.defineProperty(event, "reason", { value: reason });
+		window.dispatchEvent(event);
+		const last = pageDiagnostics().errors.at(-1);
+		assert.equal(last.kind, "unhandledrejection");
+		assert.doesNotMatch(last.message, /private-/);
+	}
+});

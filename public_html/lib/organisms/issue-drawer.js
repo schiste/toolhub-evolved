@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { $, $$, $input, esc } from "../core/dom.js";
 import { backendErrorExplanation } from "../core/api.js";
-import { pageDiagnostics } from "../core/diagnostics.js";
+import { diagnosticContext, pageDiagnostics } from "../core/diagnostics.js";
 import { t } from "../core/i18n.js";
 import { signedIn } from "../core/session.js";
 import { oauthAvailable, serverWrite } from "../core/serversync.js";
@@ -56,7 +56,7 @@ function contextSnapshot(includeConsole = true) {
 		diagnostics.errors = [];
 	}
 	const custom = contextProvider?.();
-	return custom && typeof custom === "object" ? { ...diagnostics, custom } : diagnostics;
+	return custom && typeof custom === "object" ? { ...diagnostics, custom: diagnosticContext(custom) } : diagnostics;
 }
 
 /** @param {Record<string, any>} context @returns {string} */

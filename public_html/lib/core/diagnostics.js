@@ -157,9 +157,7 @@ function diagnosticValue(value, depth = 0) {
 	}
 	if (typeof value === "object") {
 		try {
-			return redact(
-				JSON.stringify(value, (_key, item) => (typeof item === "bigint" ? String(item) : item))
-			).slice(0, 4000);
+			return JSON.stringify(diagnosticContext(value)).slice(0, 4000);
 		} catch {
 			return "[unserializable object]";
 		}
@@ -169,9 +167,40 @@ function diagnosticValue(value, depth = 0) {
 
 /** @param {string} value */
 function redact(value) {
-	return value.replaceAll(
-		/(authorization|cookie|token|secret|password|csrf)(\s*[:=]\s*)[^\s,;]+/gi,
-		"$1$2[redacted]"
+	// Drop the remainder of unstructured text at a credential marker. Values
+	// may span words, escaped JSON or several cookie pairs.
+	const safe = value.replaceAll(/(?:https?:\/\/|\/)[^\s"'<>]+/gi, (url) =>
+		url.split(/[?#]/, 1)[0].replace(/^(https?:)?\/\/[^/]*@/i, "$1//")
+	);
+	const marker = safe.search(
+		/(?:authorization|cookie|token|secret|password|csrf|api[-_]?key)["']?\s*[:=]|\bbearer\s/i
+	);
+	return marker < 0 ? safe : `${safe.slice(0, marker)}[redacted]`;
+}
+
+/**
+ * Copy data before review. Never pass a live provider object or a toJSON
+ * method to the issue publisher. Depth is bounded for cyclic console data.
+ * @param {unknown} value
+ * @param {number} [depth]
+ * @param {WeakSet<object>} [seen]
+ * @returns {unknown}
+ */
+export function diagnosticContext(value, depth = 0, seen = new WeakSet()) {
+	if (typeof value === "string") return redact(value);
+	if (typeof value === "bigint") return String(value);
+	if (typeof value === "function") return undefined;
+	if (value === null || typeof value !== "object") return value;
+	if (depth >= 8 || seen.has(value)) return "[object]";
+	seen.add(value);
+	if (Array.isArray(value)) return value.map((item) => diagnosticContext(item, depth + 1, seen));
+	return Object.fromEntries(
+		Object.entries(value).map(([key, item]) => [
+			key,
+			/authorization|cookie|token|secret|password|csrf|api[-_]?key/i.test(key)
+				? "[redacted]"
+				: diagnosticContext(item, depth + 1, seen)
+		])
 	);
 }
 
@@ -179,10 +208,7 @@ function redact(value) {
 function recordConsole(level, args) {
 	PAGE_LOGS.push({
 		level,
-		message: args
-			.map((value) => diagnosticValue(value))
-			.join(" ")
-			.slice(0, 6000),
+		message: redact(args.map((value) => diagnosticValue(value)).join(" ")).slice(0, 6000),
 		at: Date.now()
 	});
 	if (PAGE_LOGS.length > PAGE_LOG_LIMIT) PAGE_LOGS.splice(0, PAGE_LOGS.length - PAGE_LOG_LIMIT);
@@ -232,7 +258,7 @@ export function initPageDiagnostics() {
 /** @param {string} [path] */
 export function markPageDiagnostics(path = typeof location === "object" ? location.pathname : "/") {
 	pageStartedAt = Date.now();
-	pagePath = path;
+	pagePath = path.split(/[?#]/, 1)[0];
 }
 
 export function pageDiagnostics() {
@@ -241,9 +267,9 @@ export function pageDiagnostics() {
 		perf()?.getEntriesByType?.("navigation")?.[0]
 	);
 	return {
-		url: typeof location === "object" ? location.href : pagePath,
+		url: typeof location === "object" ? location.origin + location.pathname : pagePath,
 		path: pagePath,
-		title: typeof document === "object" ? document.title : "",
+		title: typeof document === "object" ? redact(document.title) : "",
 		locale: typeof document === "object" ? document.documentElement.lang : "",
 		translations: translationMetrics(),
 		userAgent: typeof navigator === "object" ? navigator.userAgent : "",
@@ -254,7 +280,7 @@ export function pageDiagnostics() {
 				: {},
 		console: recent(PAGE_LOGS),
 		errors: recent(PAGE_ERRORS),
-		timings: FRONTEND_TIMINGS.slice(-30),
+		timings: diagnosticContext(FRONTEND_TIMINGS.slice(-30)),
 		navigation: navigation
 			? {
 					type: navigation.type,

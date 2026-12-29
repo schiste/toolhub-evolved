@@ -83,3 +83,33 @@ test("drawer collects context, requires review, then publishes the approved repo
 	assert.equal(serverWrite.mock.calls[0][2].context.custom.name, "example");
 	assert.match(document.querySelector("#issue-drawer-body").textContent, /Issue published/);
 });
+
+test("issue context is a sanitized snapshot even with console collection off", async () => {
+	const custom = {
+		kind: "tool",
+		name: "example",
+		url: "https://example.org/tools?search=private-query#private-anchor",
+		nested: [{ csrfToken: "private-token", enabled: true }]
+	};
+	setIssueContext(() => custom);
+	serverWrite.mockResolvedValue({ number: 7, url: "https://example.org/issues/7" });
+	document.querySelector("[data-issue-trigger-public]").click();
+	document.querySelector("[name=includeConsole]").checked = false;
+	document.querySelector("[name=title]").value = "Public title";
+	document.querySelector("[name=description]").value = "Public body";
+	document.querySelector("[data-issue-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+	const preview = document.querySelector(".issue-drawer__context-json").textContent;
+	assert.doesNotMatch(preview, /private-/);
+	assert.equal(custom.nested[0].csrfToken, "private-token");
+	custom.nested[0].enabled = false;
+	document.querySelector("[data-issue-publish]").click();
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	const report = serverWrite.mock.calls[0][2];
+	assert.equal(report.title, "Public title");
+	assert.equal(report.description, "Public body");
+	assert.deepEqual(report.context.console, []);
+	assert.deepEqual(report.context.errors, []);
+	assert.equal(report.context.custom.url, "https://example.org/tools");
+	assert.equal(report.context.custom.nested[0].enabled, true);
+	assert.equal(JSON.stringify(report.context, null, 2), preview);
+});
