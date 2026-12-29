@@ -7,7 +7,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 ## Wave 1 — Subtract first
 
 - [x] #4 Dead code, zombie exports and orphan artifacts (Green) — four phases completed with retained reference implementations documented below
-- [ ] #13 Bundle, dependency and supply-chain bloat (Green)
+- [x] #13 Bundle, dependency and supply-chain bloat (Green)
 
 ## Wave 2 — Trust and architectural boundaries
 
@@ -221,3 +221,17 @@ One graph exception remains. Automatic review declined removal of the global gra
 - The targeted test set grew from 90 to 92 passing cases. A fresh interpreter checks the import boundary. Ruff, formatting and diff checks passed. No route, database or payload changes.
 
 The first CI run of #766 passed 4,020 proxy tests with 25 skips, then failed while combining statement and branch coverage. The import probe ran from the proxy directory and missed the root coverage configuration. It now runs at the repository root with an explicit proxy import path. The focused run passed 25 tests and produced branch data. Its partial coverage does not meet the full-suite threshold by itself. The dependency fixture now verifies both the focused and combined commands.
+
+### Browser dependency gate and remediation · #13
+
+[PR #766](https://github.com/schiste/toolhub-evolved/pull/766) passed all eight checks after the coverage correction and merged at `d4ea04d1ab9dc421dec5b3185a7b1de2ac983ca4`. The browser source check found four eager paths to static prose in 0.43 seconds. The production build test independently failed all four budgets before cleanup. ESLint now restricts full utility, date, HTTP and cloud SDK imports. The build test counts emitted static dependencies once per route, excluding the cached app and respecting the absence of compression on small files.
+
+| Gzipped payload |  Before |   After | Budget in bytes |
+| --------------- | ------: | ------: | --------------: |
+| Landing         | 102,306 | 102,474 |         120,000 |
+| My Tools        |  82,233 |  65,056 |          70,000 |
+| Tool            |  61,594 |  44,414 |          50,000 |
+| Lists           |  47,354 |  30,176 |          35,000 |
+| Tool forms      |  57,473 |  40,296 |          45,000 |
+
+Moving the unchanged missing-page renderer to the small route module costs 168 bytes at landing. The original static view still exports it. The source check passed in 0.20 seconds. The 319 view tests passed before and after the change. Twelve baseline build tests and all 21 combined build and bundler tests passed. TypeScript, ESLint, Knip, export and HTML checks passed. No URL, error or asynchronous behavior changed.

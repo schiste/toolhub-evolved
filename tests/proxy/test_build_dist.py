@@ -175,6 +175,23 @@ def test_build_keeps_worker_modules_on_disk(monkeypatch, tmp_path):
 _LANDING_GZIP_LIMIT = 120_000
 
 
+def _lazy_route_bytes(bundles, sources, module):
+    """Count each emitted static dependency once, excluding the cached app."""
+    (entry,) = [name for name, text in sources.items() if f"\n// {module}\n" in text]
+    pending = [entry]
+    seen = {"app.js"}
+    total = 0
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        packed = bundles / f"{name}.gz"
+        total += (packed if packed.exists() else bundles / name).stat().st_size
+        pending.extend(re.findall(r'^import \{[^}]+\} from "/bundle/([^"?]+\.js)(?:\?[^"\n]*)?";', sources[name], re.M))
+    return total
+
+
 def test_landing_page_costs_one_request_within_budget(monkeypatch, tmp_path):
     """Measured against the real app, not a fixture.
 
@@ -202,6 +219,13 @@ def test_landing_page_costs_one_request_within_budget(monkeypatch, tmp_path):
     assert "/" not in hints
     packed = (dist / "bundle" / "app.js.gz").stat().st_size
     assert packed <= _LANDING_GZIP_LIMIT, f"landing bundle is {packed} gzipped bytes"
+    bundles = dist / "bundle"
+    sources = {path.name: path.read_text(encoding="utf-8") for path in bundles.glob("*.js")}
+    limits = {"my-tools.js": 70_000, "tool.js": 50_000, "lists.js": 35_000, "toolforms.js": 45_000}
+    sizes = {module: _lazy_route_bytes(bundles, sources, module) for module in limits}
+    assert all(0 < sizes[module] <= limit for module, limit in limits.items()), sizes
+    assert any(re.search(r"^export \{[^}]*\bviewNotFound\b", text, re.M) for text in sources.values() if "\n// static.js\n" in text)
+
 
 
 def test_js_build_preserves_template_literal_class_spacing():

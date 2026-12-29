@@ -265,6 +265,10 @@ export default [
 				"error",
 				{
 					patterns: [
+						"lodash",
+						"moment",
+						"axios",
+						"aws-sdk",
 						"node:*",
 						"fs",
 						"path",
@@ -338,6 +342,7 @@ export default [
 		rules: {
 			...sharedRules,
 			...importRules,
+			"no-restricted-imports": ["error", { paths: ["lodash", "moment", "axios", "aws-sdk"] }],
 			"no-console": "off"
 		}
 	},

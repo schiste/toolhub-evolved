@@ -18,6 +18,7 @@
 // bloat (a dependency vendored in, a generated blob committed, AI-spawned module
 // sprawl). If the app legitimately outgrows it, raise LIMIT in one obvious place,
 // with justification — an explicit decision, not a silent baseline.
+import { dirname, join } from "node:path";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 
@@ -40,6 +41,30 @@ const EXCLUDED_ROUTE_DOCS = new Set(["public_html/views/_fixtures.js", "public_h
 const files = execFileSync("git", ["ls-files", ":(glob)public_html/**/*.js"], { encoding: "utf8" })
 	.split("\n")
 	.filter((file) => file && !EXCLUDED_ROUTE_DOCS.has(file));
+// Include synchronous transitive imports, never a lazy route boundary.
+const edges = new Map();
+const staticImport = /^(?:import|export)\s+(?:[^;"']*?\s+from\s+)?["'](\.[^"']+)["']/gm;
+function loadsProse(file, visited) {
+	if (file === "public_html/views/static.js") return true;
+	if (visited.has(file)) return false;
+	visited.add(file);
+	if (!edges.has(file)) {
+		const source = readFileSync(file, "utf8");
+		edges.set(
+			file,
+			Array.from(source.matchAll(staticImport), ([, path]) => join(dirname(file), path))
+		);
+	}
+	return edges.get(file).some((path) => loadsProse(path, visited));
+}
+for (const name of ["tool", "lists", "toolforms", "my-tools"]) {
+	const file = `public_html/views/${name}.js`;
+	if (loadsProse(file, new Set())) {
+		console.error(`${file}: loads all static prose on a non-static route`);
+		process.exitCode = 1;
+	}
+}
+
 const total = files.reduce((sum, file) => sum + readFileSync(file).length, 0);
 const kb = (n) => `${Math.round(n / 1000)} KB`;
 
