@@ -5,6 +5,7 @@
 {"module":"proxy.backend.oauth","symbol":"SQLAlchemyError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fzzafrvzl74fcytqd6koggh34e","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"User","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:b5jjhvs3resghqgy4iy56u6hvi","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"User","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:s5mw7tgdhtoqm7lbifapjjx75q","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"_OAUTH_ERRORS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:b62ob2mfnu6y2lzklhszeb7bpm","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_callback_preconditions","kind":"function","node_id":"function:schiste/toolhub-evolved:ozdr5fhiwua4coewsvbbtj3bjy","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_callback_preconditions","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:egdxt52ookoiicnaww26q4hkcu","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_callback_url","kind":"function","node_id":"function:schiste/toolhub-evolved:qf6gkmr5xawm6ztdjxgvsw55nu","file":"proxy/backend/oauth.py"}
@@ -20,8 +21,12 @@
 {"module":"proxy.backend.oauth","symbol":"_login_failed","kind":"function","node_id":"function:schiste/toolhub-evolved:vknerfhummsdmsa4s6k6hdxq6e","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_login_failed","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:e3nstzfku5kp4v4iqbv7s3dm4a","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_login_failed","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:h5dxufynt7yhs7nwgxuzpffyzu","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"_login_failed","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:l33hlbrts7u63fhqgvptu2iic4","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_loopback_request","kind":"function","node_id":"function:schiste/toolhub-evolved:sk7oyeswmgxoi2so7muayc6eaq","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_loopback_request","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gz64yljvfykicxdi3zjn5chuue","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"_oauth_error_code","kind":"function","node_id":"function:schiste/toolhub-evolved:6yelibds43yg2k6vlooxuhmmlm","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"_oauth_error_code","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:63nlq3gozbztdiswpa7tmvtnmi","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"_oauth_error_code","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:owcr4rmezve354dufnbxselfoq","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_persist_login","kind":"function","node_id":"function:schiste/toolhub-evolved:us3bkrxl7jpmzinwiuwyqbyc5e","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_persist_login","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:v2enewlqrr553ygyfq4tuq3fv4","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_safe_next","kind":"function","node_id":"function:schiste/toolhub-evolved:plbnq2zfow6cezef3jnjdzkapi","file":"proxy/backend/oauth.py"}
@@ -29,6 +34,8 @@
 {"module":"proxy.backend.oauth","symbol":"_set_session","kind":"function","node_id":"function:schiste/toolhub-evolved:uxcvewyynttfowhsqwphof3xrq","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_set_session","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:d4baurgpvq6arh7zb6wih5wkmu","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"_set_session","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fgxoezxaqqib6r4frfx2l2y3mu","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"_token_rejected","kind":"function","node_id":"function:schiste/toolhub-evolved:q3whfjldb4tf2qu7yyitbwzv7e","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"_token_rejected","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:f7qdmue45ci3xo36prjaddvdim","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"authz","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:f2sfp2iipq5ahvzlb5vhkif4za","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"authz.role_for_login","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hufz24hiq3qelc6mzcta4apld4","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"config","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hvpm6txgout3ayzw5lqmr4dvc4","file":"proxy/backend/oauth.py"}
@@ -52,6 +59,7 @@
 {"module":"proxy.backend.oauth","symbol":"host.rsplit","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kb5tyyfds2suzhr4exag5jkbym","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"host.startswith","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4y3lfwzqqckkrkfc2umo2ernqm","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2bnejccf37ohvod7m4v3ed4pci","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vhsya3lowqozrywzarg4huu7fa","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"issue:","kind":"credential_operation","node_id":"credential_operation:schiste/toolhub-evolved:pyv5gaz4kvpb33uajmm7s7lqgm","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"issue:# Strand every cookie already issued to this user, not just this browser's.","kind":"credential_operation","node_id":"credential_operation:schiste/toolhub-evolved:x7r4ccnrmpbpgpijwndh3a6upa","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"jsonify","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6jc4tk3eymvym5g3d3264ejtyy","file":"proxy/backend/oauth.py"}
@@ -63,6 +71,7 @@
 {"module":"proxy.backend.oauth","symbol":"oauth_dev_login","kind":"function","node_id":"function:schiste/toolhub-evolved:liqizmhtpgsuud4gffibr6q7ru","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"oauth_login","kind":"function","node_id":"function:schiste/toolhub-evolved:yxkkradihf4yegkrw754efrbdu","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"oauth_logout","kind":"function","node_id":"function:schiste/toolhub-evolved:wf6frwavpqxbkxou64d2sx3cii","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"payload.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gxmcdktiw67u4qyxr3nyqjwfpi","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"people_index","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:iaazvsywuc3dqcd5oo7xg5baqq","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"people_index.link_user","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:eehmvzsfwxf6ji4dpovrnlh4tq","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"redirect","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5tihnplkdlol4keb6k7vipty54","file":"proxy/backend/oauth.py"}
@@ -79,6 +88,7 @@
 {"module":"proxy.backend.oauth","symbol":"request.headers.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:c5dgmmut73kjw2mmh2sut2it3m","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"request.host.lower","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:toae2vxytz5lp4lpxfultz7bzu","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"requests","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rdkvu523x3tw2sutnsc4jvcx3m","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"response.json","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4hhbysq45j5dgpzhor3t4biuuu","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"s.add","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bsvy4oqezcb4swkgbnqkmj5kve","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"s.execute","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:selo4uew32j5f5kdubls3ukptm","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"s.flush","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xsv4k3nidvegnwaofkfd3rfiga","file":"proxy/backend/oauth.py"}
@@ -113,6 +123,7 @@
 {"module":"proxy.backend.oauth","symbol":"toolhub.wikimedia_global_user_id","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ee2wfylj4jc3fq2lgl2vcnzxoe","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"toolhub.wikimedia_global_user_id","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mi7rzuzvifiecm2m4744pnmsey","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"type","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ffu3qcjeied6phqdcszmj5mjpa","file":"proxy/backend/oauth.py"}
+{"module":"proxy.backend.oauth","symbol":"type","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p7gbeu3rshfjap7omdwpg3kk64","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"url_for","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bnvejcj6jmtnb5hpdc5ri4ehsm","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"url_for","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vgqu54q3tsw7j6j76x6fcb4dyi","file":"proxy/backend/oauth.py"}
 {"module":"proxy.backend.oauth","symbol":"value.startswith","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dxa2euy42nzqsectemcevhtp3e","file":"proxy/backend/oauth.py"}
