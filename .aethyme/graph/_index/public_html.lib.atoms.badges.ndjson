@@ -23,9 +23,6 @@
 {"module":"public_html.lib.atoms.badges","symbol":"fitsContext","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gafr7365summ6kqbdswfxtqkp4","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"fmt","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dpjnprtqzybtkyvrq5peiwlz74","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"fmt","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:z3x62fkptxojehmad7vxi74qsm","file":"public_html/lib/atoms/badges.js"}
-{"module":"public_html.lib.atoms.badges","symbol":"freshness","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:og6z2a5thhb45d6rl5wfckez6u","file":"public_html/lib/atoms/badges.js"}
-{"module":"public_html.lib.atoms.badges","symbol":"freshness","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zbkoumpqmxwn2nafruydgzqw64","file":"public_html/lib/atoms/badges.js"}
-{"module":"public_html.lib.atoms.badges","symbol":"freshnessNote","kind":"function","node_id":"function:schiste/toolhub-evolved:43kk7ntmspwjlshrstuxtcekqi","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"getUserContext","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:25poxogmydggewtabrybwhyqmq","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"getUserContext","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6vk7o6gnojbpjts6g62sqa4tya","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"icon","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4cvepfllxi3xrcsplttqiftm7y","file":"public_html/lib/atoms/badges.js"}
@@ -41,6 +38,5 @@
 {"module":"public_html.lib.atoms.badges","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3ar4qi3agofrt4dvovznodoeou","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7k72ld2ik2ytb3jtreliwtkide","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:oy27sooasyk5e7elpsivu4b73q","file":"public_html/lib/atoms/badges.js"}
-{"module":"public_html.lib.atoms.badges","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rg5m4b7rbm25il3ncsgs32uslq","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:t2nkxmtjdzp6rmpmtt4j3weih4","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:te2b7d5hfrxriwxjezww7bwtum","file":"public_html/lib/atoms/badges.js"}
