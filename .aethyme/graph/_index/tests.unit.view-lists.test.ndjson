@@ -59,6 +59,7 @@
 {"module":"tests.unit.view-lists.test","symbol":"mount official edit: rejected delete shows an error","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:p7tpzr2fdhmrrye2fqnjhamqnu","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"mount official edit: successful write without returned id stays on the current list","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:s7wiiair4ivtj7cb3yf4qoioe4","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"mountEdit","kind":"function","node_id":"function:schiste/toolhub-evolved:am7beazituutyhse6grockwvia","file":"tests/unit/view-lists.test.mjs"}
+{"module":"tests.unit.view-lists.test","symbol":"officialListSource","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tufih2wwf3h2x5v2cptg6ypl6y","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"r.mount","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p3wdyw6q5vfii2rwbcw5wngi3q","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"rawTool","kind":"function","node_id":"function:schiste/toolhub-evolved:fd5xcnpig2v3od3k7fsoen67mm","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"test","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:z5gtzcp4ud6vrbazgjt7g6ltuq","file":"tests/unit/view-lists.test.mjs"}
