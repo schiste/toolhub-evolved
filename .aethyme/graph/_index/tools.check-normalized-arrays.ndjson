@@ -1,0 +1,3 @@
+{"module":"tools.check-normalized-arrays","symbol":"consumers","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:2xjcdukmzzriral34kvncjg6te","file":"tools/check-normalized-arrays.mjs"}
+{"module":"tools.check-normalized-arrays","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dy5un6i7j7ngqzkch2bgszvqp4","file":"tools/check-normalized-arrays.mjs"}
+{"module":"tools.check-normalized-arrays","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lioz2icp5z7bfjubgukwynzrky","file":"tools/check-normalized-arrays.mjs"}
