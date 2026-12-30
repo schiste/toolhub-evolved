@@ -96,7 +96,7 @@ async function buildMemberships() {
 		// Stryker disable next-line ArrayDeclaration: the `|| []` fallback only triggers for tool-less lists; a non-empty fallback array's string element has no `.name`, so it is skipped by the `if (!name)` guard — same result as the empty fallback.
 		for (const tool of isJsonArray(l.tools) ? l.tools : []) {
 			if (!isJsonRecord(tool)) continue;
-			const name = tool && tool.name;
+			const name = tool.name;
 			if (!name) continue;
 			if (!map.has(name)) map.set(name, []);
 			map.get(name).push({ id: l.id, title: l.title || "Untitled list" });
@@ -161,10 +161,10 @@ export const listMemberships = memoizeAsync(async () => {
 });
 /**
  * @param {string} name
- * @param {Map<string, Array<{ id: string, title: string }>>} map
+ * @param {Map<string, Array<{ id: string, title: string }>> | null} map
  */
 export function endorsementOf(name, map) {
-	const lists = (map && map.get(name)) || [];
+	const lists = map?.get(name) || [];
 	return { count: lists.length, lists };
 }
 
@@ -212,22 +212,20 @@ export function hasContext() {
 // "*.wikipedia.org" fits "en.wikipedia.org"). "*" (all wikis) is NOT a specific
 // fit, so the cue stays meaningful instead of matching everything.
 /**
- * @param {string[]} forWikis
+ * @param {string[] | undefined} forWikis
  * @param {string} wiki
  */
 export function wikiMatches(forWikis, wiki) {
-	// Stryker disable next-line ArrayDeclaration: forWikis is always an array from normalizeTool; the `|| []` fallback only fires for a null forWikis, and a non-empty fallback's sentinel string can only match the impossible wiki id "Stryker was here".
-	return (forWikis || []).some((w) => w === wiki || (w.startsWith("*.") && wiki.endsWith(w.slice(1))));
+	return (forWikis ?? []).some((w) => w === wiki || (w.startsWith("*.") && wiki.endsWith(w.slice(1))));
 }
 /**
- * @param {Tool} t
+ * @param {Partial<Pick<Tool,"forWikis"|"audiences">>} t
  * @param {UserContext} [ctx]
  */
 export function fitsContext(t, ctx) {
 	const activeCtx = ctx || getUserContext();
 	const wiki = activeCtx.wiki ? wikiMatches(t.forWikis, activeCtx.wiki) : false;
-	// Stryker disable next-line ArrayDeclaration: t.audiences is always an array from normalizeTool; the `|| []` fallback only fires for a tool lacking audiences, and the mutated sentinel only matches the impossible role "Stryker was here".
-	const role = activeCtx.role ? (t.audiences || []).includes(activeCtx.role) : false;
+	const role = activeCtx.role ? (t.audiences ?? []).includes(activeCtx.role) : false;
 	return { wiki, role, fits: wiki || role };
 }
 
@@ -591,7 +589,7 @@ function scheduleEvolvedSummaryRefresh(names, view = SUMMARY_VIEW_CARD) {
  * @returns {Promise<T[]>}
  */
 export async function attachEvolvedSummaries(tools, opts = {}) {
-	const names = [...new Set((tools || []).map((tool) => tool && tool.name).filter(Boolean))].slice(0, 50);
+	const names = [...new Set(tools.map((tool) => tool.name).filter(Boolean))].slice(0, 50);
 	if (names.length === 0) return tools;
 	// Before deciding what is stale, recover what an earlier page load stored:
 	// these attach synchronously below and so land in the first paint.

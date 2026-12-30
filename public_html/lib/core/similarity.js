@@ -22,7 +22,7 @@ const TERM_FACETS = {
 };
 
 /**
- * @typedef {{ tools: Tool[], byName: Map<string, Tool>, vectors: Map<string, Map<string, number>>, df: Map<string, number>, N: number }} SimIndex
+ * @typedef {{ tools: (Tool|null)[], byName: Map<string, Tool>, vectors: Map<string, Map<string, number>>, df: Map<string, number>, N: number }} SimIndex
  */
 
 /** @param {string} term */
@@ -106,6 +106,7 @@ export function vectorFor(tool, index) {
 	return normalizeVector(vector);
 }
 
+/** @returns {Promise<SimIndex>} */
 async function buildSimilarityIndex() {
 	const tools = await loadAllTools();
 	const N = tools.length;
