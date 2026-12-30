@@ -144,6 +144,10 @@ jobs:
             - run: pip install -r tools/python-quality-requirements.txt
             - name: Check infrastructure error handling
               run: time python tools/check_failures.py
+            - name: Check shared policies
+              run: |
+                  time python tools/check_policies.py
+                  time python tools/check_selection.py
             - name: Check concurrency guards
               run: time python tools/check_concurrency.py
             - name: Shared job ownership and cache writes
