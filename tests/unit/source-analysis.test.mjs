@@ -246,9 +246,12 @@ test("source analysis workspace submits JSON source bundles and reviews reports"
 	document.querySelector("#source-analysis-label").value = "local checkout";
 	document.querySelector("#source-analysis-json").value = sourceAnalysisSampleJson();
 	document.querySelector("#source-analysis-context-json").value = '{"declared":{"oauthScopes":["editpage"]}}';
-	document.querySelector("[data-source-analysis-form]").dispatchEvent(new Event("submit", { bubbles: true }));
+	for (let n = 0; n < 10; n++) {
+		document.querySelector("[data-source-analysis-form]").dispatchEvent(new Event("submit", { bubbles: true }));
+	}
 	await tick();
 	await tick();
+	assert.equal(h.serverWrite.mock.calls.length, 1);
 
 	assert.deepEqual(h.serverWrite.mock.calls[0], [
 		"POST",

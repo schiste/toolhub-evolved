@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { serverSession } from "../core/session.js";
 import { reportFailure } from "../core/failures.js";
 import { ownedWikiScripts, ownerEditContext, proposeOwnerEdit } from "../core/owner-edits-api.js";
 import { isJsonArray, isJsonRecord, parseJson } from "../core/json.js";
@@ -336,11 +337,16 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 			const listRegion = list;
 			/** @type {Record<string,unknown>[]} */
 			let entries = [];
+			const owner = serverSession();
+			let editorId = 0;
+			const saving = new Set();
+			const mounted = () => workspaceRoot.isConnected && owner === serverSession();
 			let activeToolName = "";
 			let activeContext = {};
 
 			async function loadEntries() {
 				const data = await ownedWikiScripts();
+				if (!mounted()) return;
 				if (!data) {
 					listRegion.innerHTML = `<p class="empty" role="alert">${t("wikiUserScripts.loadFailed", "Wiki user-script listings could not be loaded.")}</p>`;
 					return;
@@ -358,6 +364,7 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 
 			/** @param {string} toolName */
 			async function openEditor(toolName) {
+				const id = ++editorId;
 				const entry = entries.find((item) => item.toolName === toolName);
 				const card = [...workspaceRoot.querySelectorAll("[data-wiki-owner-entry]")].find(
 					(item) => item.getAttribute("data-wiki-owner-entry") === toolName
@@ -376,6 +383,7 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 				panel.hidden = false;
 				panel.innerHTML = `<p class="empty">${t("wikiUserScripts.checkingOwner", "Checking exact Wikimedia page ownership...")}</p>`;
 				const context = await ownerEditContext(toolName);
+				if (id !== editorId || !mounted()) return;
 				if (!context) {
 					panel.innerHTML = `<p class="empty" role="alert">${t("wikiUserScripts.ownerCheckFailed", "Ownership could not be verified. No edit form is available.")}</p>`;
 					return;
@@ -390,7 +398,11 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 				const button = target.closest("[data-wiki-owner-open]");
 				if (!button) return;
 				const toolName = button.getAttribute("data-wiki-owner-open") || "";
-				openEditor(toolName).catch((error) => {
+				if (!mounted() || saving.has(toolName)) return;
+				const task = openEditor(toolName);
+				const id = editorId;
+				task.catch((error) => {
+					if (id !== editorId || !mounted()) return;
 					const card = button.closest("[data-wiki-owner-entry]");
 					const panel = card?.querySelector("[data-wiki-owner-editor]");
 					if (panel) panel.innerHTML = `<p class="empty" role="alert">${esc(errorMessage(error))}</p>`;
@@ -403,7 +415,9 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 				event.preventDefault();
 				const toolName = form.getAttribute("data-wiki-owner-form") || "";
 				const entry = entries.find((item) => item.toolName === toolName);
-				const panel = activeToolName === toolName ? form.closest(".wiki-user-scripts__editor") : null;
+				if (!mounted() || activeToolName !== toolName || saving.has(toolName)) return;
+				const id = editorId;
+				const panel = form.closest(".wiki-user-scripts__editor");
 				const status = form.querySelector("[data-owner-editor-notice]");
 				const rationale = form.querySelector("[data-owner-edit-rationale]");
 				const submit = form.querySelector('button[type="submit"]');
@@ -438,8 +452,10 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 				}
 				if (submit instanceof HTMLButtonElement) submit.disabled = true;
 				if (status) status.textContent = t("wikiUserScripts.saving", "Saving your proposal for moderation...");
+				saving.add(toolName);
 				proposeOwnerEdit(toolName, patch, rationale.value.trim())
 					.then(async (response) => {
+						if (id !== editorId || !mounted()) return;
 						let refreshed = null;
 						try {
 							refreshed = await ownerEditContext(toolName);
@@ -447,6 +463,7 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 							// The proposal is already saved; keep the returned revision if refresh fails.
 							reportFailure("refresh-owner-edit");
 						}
+						if (id !== editorId || !mounted()) return;
 						const prior = record(activeContext);
 						const refreshedContext = record(refreshed);
 						const serverItems = historyItems(
@@ -478,6 +495,9 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 							);
 						}
 						if (submit instanceof HTMLButtonElement) submit.disabled = false;
+					})
+					.finally(() => {
+						saving.delete(toolName);
 					});
 			});
 

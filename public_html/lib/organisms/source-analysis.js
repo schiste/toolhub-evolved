@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { actionHandler, runTask } from "../core/failures.js";
+import { serverSession } from "../core/session.js";
+import { exclusiveAction, runTask } from "../core/failures.js";
 import { recentSourceReports, analyzeSource, reviewSourceReport } from "../core/source-analysis-api.js";
 import { isJsonArray, isJsonRecord, parseJson } from "../core/json.js";
 import { $, dirAttrs, esc, safeUrl } from "../core/dom.js";
@@ -577,13 +578,18 @@ function setSourceAnalysisStatus(message, kind = "") {
 	out.textContent = message;
 }
 
+let reportRequest = 0;
 async function loadReports() {
+	const id = ++reportRequest;
+	const owner = serverSession();
 	const list = $("[data-source-analysis-list]");
 	if (!list) return;
 	try {
 		const data = await recentSourceReports();
+		if (id !== reportRequest || !list.isConnected || owner !== serverSession()) return;
 		list.innerHTML = reportsList(arrayRows(data?.results).filter((row) => isReport(row)));
 	} catch (error) {
+		if (id !== reportRequest || !list.isConnected || owner !== serverSession()) return;
 		list.innerHTML = `<p class="empty">${esc(backendErrorExplanation(error))}</p>`;
 	}
 }
@@ -594,6 +600,14 @@ async function submitAnalysis(event) {
 	const form = /** @type {HTMLFormElement} */ (event.currentTarget);
 	const fileInput = /** @type {HTMLInputElement | null} */ ($("#source-analysis-files"));
 	const submit = $("[data-source-analysis-submit]");
+	const owner = serverSession();
+	const currentForm = () => form.isConnected && serverSession() === owner;
+	const input = {
+		toolName: /** @type {HTMLInputElement | null} */ ($("#source-analysis-tool"))?.value.trim() || "",
+		sourceLabel: /** @type {HTMLInputElement | null} */ ($("#source-analysis-label"))?.value.trim() || "",
+
+		context: /** @type {HTMLTextAreaElement | null} */ ($("#source-analysis-context-json"))?.value
+	};
 	let files;
 	try {
 		files = [
@@ -601,9 +615,11 @@ async function submitAnalysis(event) {
 			...(await sourceFilesFromInput(fileInput))
 		];
 	} catch (error) {
+		if (!currentForm()) return;
 		setSourceAnalysisStatus(backendErrorExplanation(error), "err");
 		return;
 	}
+	if (!currentForm()) return;
 	if (files.length === 0) {
 		setSourceAnalysisStatus(
 			t("sourceAnalysis.noFilesSelected", "Select source files or paste a JSON file list."),
@@ -615,15 +631,14 @@ async function submitAnalysis(event) {
 	if (submit instanceof HTMLButtonElement) submit.disabled = true;
 	setSourceAnalysisStatus(t("sourceAnalysis.analyzing", "Analyzing source..."));
 	try {
-		const repositoryContext = repositoryContextJson(
-			/** @type {HTMLTextAreaElement | null} */ ($("#source-analysis-context-json"))?.value
-		);
+		const repositoryContext = repositoryContextJson(input.context);
 		const result = await analyzeSource({
-			toolName: /** @type {HTMLInputElement | null} */ ($("#source-analysis-tool"))?.value.trim() || "",
-			sourceLabel: /** @type {HTMLInputElement | null} */ ($("#source-analysis-label"))?.value.trim() || "",
+			toolName: input.toolName,
+			sourceLabel: input.sourceLabel,
 			files,
 			repositoryContext
 		});
+		if (!currentForm()) return;
 		const report = result?.sourceAnalysis;
 		if (report !== null && report !== undefined && !isReport(report)) {
 			throw new TypeError("Invalid source analysis report");
@@ -636,6 +651,7 @@ async function submitAnalysis(event) {
 		setSourceAnalysisStatus(t("sourceAnalysis.saved", "Source analysis saved."), "ok");
 		await loadReports();
 	} catch (error) {
+		if (!currentForm()) return;
 		setSourceAnalysisStatus(
 			t("sourceAnalysis.failed", "Analysis failed: $1", backendErrorExplanation(error)),
 			"err"
@@ -653,6 +669,8 @@ async function handleSourceAnalysisAction(event) {
 			? event.target.closest("[data-source-analysis-review], [data-source-analysis-copy]")
 			: null;
 	if (!(target instanceof HTMLElement)) return;
+	const owner = serverSession();
+	const currentAction = () => target.isConnected && serverSession() === owner;
 	const id = Number(
 		target.getAttribute("data-source-analysis-id") ||
 			target.closest("[data-source-analysis-report]")?.getAttribute("data-source-analysis-report") ||
@@ -665,6 +683,7 @@ async function handleSourceAnalysisAction(event) {
 			return;
 		}
 		await navigator.clipboard.writeText(JSON.stringify(fullSuggestionPatch(reportBody(report)), null, 2));
+		if (!currentAction()) return;
 		setSourceAnalysisStatus(t("sourceAnalysis.copied", "Suggested patch copied."), "ok");
 		return;
 	}
@@ -673,9 +692,11 @@ async function handleSourceAnalysisAction(event) {
 	setSourceAnalysisStatus(t("sourceAnalysis.reviewing", "Saving review..."));
 	try {
 		await reviewSourceReport(id, reviewStatus);
+		if (!currentAction()) return;
 		setSourceAnalysisStatus(t("sourceAnalysis.reviewSaved", "Review saved."), "ok");
 		await loadReports();
 	} catch (error) {
+		if (!currentAction()) return;
 		setSourceAnalysisStatus(
 			t("sourceAnalysis.reviewFailed", "Review failed: $1", backendErrorExplanation(error)),
 			"err"
@@ -753,17 +774,18 @@ export function sourceAnalysisWorkspace() {
 				</div>`
 		}),
 		mount() {
+			const resource = {};
 			$("[data-source-analysis-form]")?.addEventListener(
 				"submit",
-				actionHandler("submit-analysis", submitAnalysis)
+				exclusiveAction("submit-analysis", submitAnalysis, resource)
 			);
 			$("[data-source-analysis-current]")?.addEventListener(
 				"click",
-				actionHandler("review-analysis", handleSourceAnalysisAction)
+				exclusiveAction("review-analysis", handleSourceAnalysisAction, resource)
 			);
 			$("[data-source-analysis-list]")?.addEventListener(
 				"click",
-				actionHandler("review-analysis", handleSourceAnalysisAction)
+				exclusiveAction("review-analysis", handleSourceAnalysisAction, resource)
 			);
 			runTask("load-source-reports", loadReports());
 		}

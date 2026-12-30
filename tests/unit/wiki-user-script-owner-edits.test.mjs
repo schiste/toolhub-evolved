@@ -355,9 +355,12 @@ test("owner edit submits bounded changes and keeps a saved revision when refresh
 	const refreshFailure = vi.fn();
 	window.addEventListener("toolhub:operation-failed", refreshFailure, { once: true });
 	h.backendGetJson.mockRejectedValueOnce(new Error("refresh offline"));
-	submit(form);
+	for (let n = 0; n < 10; n++) {
+		submit(form);
+	}
 	await tick();
 	await tick();
+	assert.equal(h.serverWrite.mock.calls.length, 1);
 
 	const [method, path, body] = h.serverWrite.mock.calls[0];
 	assert.equal(method, "POST");
