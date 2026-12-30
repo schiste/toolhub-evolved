@@ -11,7 +11,7 @@ export async function viewMembers() {
 			const params = new URLSearchParams(location.search);
 			params.delete("view");
 			history.replaceState({}, "", `/people${params.size > 0 ? `?${params}` : ""}`);
-			view.mount?.();
+			view.mount();
 		}
 	};
 }

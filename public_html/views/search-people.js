@@ -22,7 +22,7 @@ export async function searchPeoplePreview(query) {
 		const profiles = directory.primaryResults
 			.map((item) => {
 				if (
-					item?.kind === "person" &&
+					item.kind === "person" &&
 					isJsonRecord(item.person) &&
 					typeof item.person.id === "string" &&
 					item.person.id &&
@@ -33,7 +33,7 @@ export async function searchPeoplePreview(query) {
 					return `<li><a href="${esc(personHref(item.person.id, typeof item.person.slug === "string" ? item.person.slug : ""))}"${dirAttrs(name)}>${esc(name)}</a></li>`;
 				}
 				if (
-					item?.kind === "account" &&
+					item.kind === "account" &&
 					isJsonRecord(item.account) &&
 					(typeof item.account.id === "string" || typeof item.account.id === "number") &&
 					item.account.id &&

@@ -31,7 +31,7 @@ function positiveInteger(value, fallback) {
 }
 
 /** @param {URLSearchParams} [params] */
-export function accountDirectoryState(params = new URLSearchParams(globalThis.location?.search || "")) {
+export function accountDirectoryState(params = new URLSearchParams(globalThis.location.search)) {
 	const requestedSize = positiveInteger(params.get("page_size"), DEFAULT_PAGE_SIZE);
 	const ordering = String(params.get("ordering") || "name");
 	return {
@@ -71,7 +71,7 @@ function option(value, current, label) {
 /** @param {unknown} value */
 function syncNotice(value) {
 	const sync = isJsonRecord(value) ? value : {};
-	const status = String(sync?.status || "unavailable");
+	const status = String(sync.status || "unavailable");
 	if (status === "ready") return "";
 	if (status === "stale") {
 		const completed =
@@ -91,13 +91,13 @@ function syncNotice(value) {
 
 /** @param {Record<string,unknown>} account @param {ReturnType<typeof accountDirectoryState>} state */
 function accountCard(account, state) {
-	const name = String(account?.username || t("accounts.unknown", "Unknown account"));
+	const name = String(account.username || t("accounts.unknown", "Unknown account"));
 	const groups =
-		Array.isArray(account?.groups) && account.groups.length > 0
+		Array.isArray(account.groups) && account.groups.length > 0
 			? account.groups.join(", ")
 			: t("accounts.registered", "Registered account");
 	const joined = timeTag(typeof account.dateJoined === "string" ? account.dateJoined : undefined);
-	return `<a class="account-card" href="${esc(accountDirectoryHref(state, { accountId: String(account?.id || "") }))}">
+	return `<a class="account-card" href="${esc(accountDirectoryHref(state, { accountId: String(account.id || "") }))}">
 		${avatar(name, "account-card__avatar")}
 		<span class="account-card__body"><strong class="account-card__name"${dirAttrs(name)}>${esc(name)}</strong><small>${esc(groups)}${joined ? ` · ${t("accounts.joined", "joined")} ${joined}` : ""}</small>${typeof account.personId === "string" && account.personId ? `<small>${t("accounts.linkedPerson", "Linked to a public person through a stable identifier")}</small>` : ""}</span>
 	</a>`;
@@ -147,29 +147,29 @@ function accountRequestError() {
 
 /** @param {Record<string,unknown>} account @param {ReturnType<typeof accountDirectoryState>} state */
 function accountDetail(account, state) {
-	const name = String(account?.username || t("accounts.unknown", "Unknown account"));
+	const name = String(account.username || t("accounts.unknown", "Unknown account"));
 	const groups =
-		Array.isArray(account?.groups) && account.groups.length > 0
+		Array.isArray(account.groups) && account.groups.length > 0
 			? account.groups.join(", ")
 			: t("accounts.noGroups", "No special groups");
 	const personLink =
 		typeof account.personId === "string" && account.personId
 			? `<a href="${personHref(account.personId)}">${t("accounts.openPerson", "Open linked public person")}</a>`
-			: account?.identityLinkStatus === "conflict"
+			: account.identityLinkStatus === "conflict"
 				? `<span>${t("accounts.identityConflict", "Stable identifiers point to different people; no automatic link is shown.")}</span>`
 				: `<span>${t("accounts.noPersonLink", "No public person is linked by a stable identifier.")}</span>`;
 	return `<section class="account-detail" aria-labelledby="account-detail-title">
 		<a class="back" href="${esc(accountDirectoryHref(state, { accountId: "" }))}">${t("accounts.backToDirectory", "← Back to community directory")}</a>
 		<div class="account-detail__head">${avatar(name, "account-card__avatar")}<div><h2 id="account-detail-title"${dirAttrs(name)}>${esc(name)}</h2><p class="muted">${t("accounts.officialProfile", "Official Toolhub account projection")}</p></div></div>
 		<dl class="account-detail__facts">
-			<div><dt>${t("accounts.toolhubId", "Toolhub user ID")}</dt><dd>${esc(account?.id || "")}</dd></div>
+			<div><dt>${t("accounts.toolhubId", "Toolhub user ID")}</dt><dd>${esc(account.id || "")}</dd></div>
 			<div><dt>${t("accounts.registration", "Toolhub registration")}</dt><dd>${timeTag(typeof account.dateJoined === "string" ? account.dateJoined : undefined) || t("accounts.notProvided", "Not provided")}</dd></div>
 			<div><dt>${t("accounts.groups", "Official groups")}</dt><dd>${esc(groups)}</dd></div>
-			<div><dt>${t("accounts.wikimediaId", "Wikimedia global user ID")}</dt><dd>${esc(account?.wikimediaGlobalUserId || t("accounts.notProvided", "Not provided"))}</dd></div>
-			<div><dt>${t("accounts.wikimediaRegistration", "Wikimedia registration")}</dt><dd>${esc(account?.wikimediaRegisteredAt || t("accounts.notProvided", "Not provided"))}</dd></div>
+			<div><dt>${t("accounts.wikimediaId", "Wikimedia global user ID")}</dt><dd>${esc(account.wikimediaGlobalUserId || t("accounts.notProvided", "Not provided"))}</dd></div>
+			<div><dt>${t("accounts.wikimediaRegistration", "Wikimedia registration")}</dt><dd>${esc(account.wikimediaRegisteredAt || t("accounts.notProvided", "Not provided"))}</dd></div>
 			<div><dt>${t("accounts.publicPerson", "Public person")}</dt><dd>${personLink}</dd></div>
 		</dl>
-		${syncNotice(account?.sync)}
+		${syncNotice(account.sync)}
 	</section>`;
 }
 
@@ -197,7 +197,7 @@ export async function viewAccounts(options = {}) {
 		? detailError || !detail
 			? accountRequestError()
 			: accountDetail(detail, state)
-		: `${accountForm(state)}<div data-account-results>${directoryError || !directory ? accountRequestError() : `${syncNotice(directory?.sync)}${accountResults(directory, state)}`}</div>`;
+		: `${accountForm(state)}<div data-account-results>${directoryError || !directory ? accountRequestError() : `${syncNotice(directory.sync)}${accountResults(directory, state)}`}</div>`;
 	return {
 		title:
 			state.accountId && typeof detail?.username === "string" && detail.username
@@ -246,7 +246,7 @@ export async function viewAccounts(options = {}) {
 				control.addEventListener("change", navigateFromForm)
 			);
 			$("[data-account-pager]")?.addEventListener("click", (event) => {
-				const button = /** @type {HTMLElement | null} */ (event.target?.closest?.("[data-page]"));
+				const button = event.target instanceof Element ? event.target.closest("[data-page]") : null;
 				if (!button) return;
 				navigateTo(
 					accountDirectoryHref(state, {

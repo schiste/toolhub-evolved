@@ -113,9 +113,9 @@ function profileLinks(person) {
  * @param {{count?: unknown, page?: number, pageSize?: number, pageCount?: number}} toolPage
  */
 function relatedTools(tools, toolPage) {
-	const count = Number(toolPage?.count) || tools.length;
-	const page = Number(toolPage?.page) || 1;
-	const pageSize = Number(toolPage?.pageSize) || Math.max(1, tools.length);
+	const count = Number(toolPage.count) || tools.length;
+	const page = Number(toolPage.page) || 1;
+	const pageSize = Number(toolPage.pageSize) || Math.max(1, tools.length);
 	const first = tools.length > 0 ? (page - 1) * pageSize + 1 : 0;
 	const last = first + tools.length - 1;
 	const range =
@@ -134,17 +134,17 @@ function relatedTools(tools, toolPage) {
 					)
 				: `<p class="empty">${t("authors.noToolsOnPage", "No related tools on this page.")}</p>`
 		}
-		<nav class="pager" data-person-tools-pager aria-label="${esc(t("authors.relatedToolsPagination", "Related tools pagination"))}">${renderPager(page, Number(toolPage?.pageCount) || 1)}</nav>
+		<nav class="pager" data-person-tools-pager aria-label="${esc(t("authors.relatedToolsPagination", "Related tools pagination"))}">${renderPager(page, Number(toolPage.pageCount) || 1)}</nav>
 	</section>`;
 }
 
 /** @param {DirectoryRow} activity @param {number} toolCount */
 function activityStats(activity, toolCount) {
 	const stats = [
-		[t("authors.relatedToolsStat", "Related tools"), activity?.relatedToolCount ?? toolCount],
-		[t("authors.verifiedToolsStat", "Tools with a verified relationship"), activity?.verifiedToolCount ?? 0],
-		[t("authors.contributionsStat", "Public contributions"), activity?.contributionCount ?? 0],
-		[t("authors.recentContributionsStat", "Recent contributions"), activity?.recentContributionCount ?? 0]
+		[t("authors.relatedToolsStat", "Related tools"), activity.relatedToolCount ?? toolCount],
+		[t("authors.verifiedToolsStat", "Tools with a verified relationship"), activity.verifiedToolCount ?? 0],
+		[t("authors.contributionsStat", "Public contributions"), activity.contributionCount ?? 0],
+		[t("authors.recentContributionsStat", "Recent contributions"), activity.recentContributionCount ?? 0]
 	];
 	return `<dl class="author-page__stats">${stats
 		.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${Number(value) || 0}</dd></div>`)
@@ -219,7 +219,7 @@ async function resolvedView(data) {
 						slug: person.slug,
 						displayName: person.displayName,
 						identifiers: person.identifiers,
-						relationships: tool.personRelationships || []
+						relationships: tool.personRelationships
 					}
 				]
 			: [];
@@ -229,7 +229,7 @@ async function resolvedView(data) {
 }
 
 function profileToolPage() {
-	return positiveInteger(new URLSearchParams(globalThis.location?.search || "").get("page"), 1);
+	return positiveInteger(new URLSearchParams(globalThis.location.search).get("page"), 1);
 }
 
 /** @param {Profile["identifiers"][number]} identifier */
@@ -241,7 +241,7 @@ function identifierLabel(identifier) {
 		wikimedia_global_user_id: t("authors.wikimediaId", "Wikimedia ID"),
 		wiki_username: t("authors.wikiUsername", "Wiki")
 	});
-	return `${labels[identifier?.namespace] || identifier?.namespace || t("authors.identifier", "Identifier")}: ${identifier?.value || ""}`;
+	return `${labels[identifier.namespace] || identifier.namespace || t("authors.identifier", "Identifier")}: ${identifier.value}`;
 }
 
 /** @param {DirectoryRow} person */
@@ -274,28 +274,28 @@ function renderDisambiguation(name, resolution) {
 
 /** Legacy name route; the name is resolved through current identifiers first. @param {string} name */
 export async function viewAuthor(name) {
-	const context = new URLSearchParams(globalThis.location?.search || "").get("context");
+	const context = new URLSearchParams(globalThis.location.search).get("context");
 	const resolution = await resolvePersonHandle(name, context === "attribution" ? { context } : {}).catch(() => null);
-	if (resolution?.status === "resolved" && resolution?.person?.id) {
+	if (resolution?.status === "resolved" && resolution.person?.id) {
 		const page = profileToolPage();
 		const canonicalHref = `${personHref(resolution.person)}${page > 1 ? `?page=${page}` : ""}`;
-		globalThis.history?.replaceState?.({}, "", canonicalHref);
+		globalThis.history.replaceState({}, "", canonicalHref);
 		const person = await personById(resolution.person.id, { toolPage: page });
 		return resolvedView(person);
 	}
 	if (resolution?.status === "ambiguous") return renderDisambiguation(name, resolution);
 	// Toolhub remains canonical and is the final fallback while a newly changed
 	// catalog record is waiting for the local people projection to refresh.
-	const entry = await toolsByAuthor(name);
-	await attachEvolvedSummaries(entry.tools || [], { graceMs: EVOLVED_SUMMARY_GRACE_MS });
+	const { tools = [], profile, name: displayName } = await toolsByAuthor(name);
+	await attachEvolvedSummaries(tools, { graceMs: EVOLVED_SUMMARY_GRACE_MS });
 	return renderPerson(
 		publicProfile({
-			displayName: entry.name || name,
+			displayName: displayName || name,
 			identifiers: [],
-			profile: { websiteUrl: authorProfileUrl(entry.profile) },
+			profile: { websiteUrl: authorProfileUrl(profile) },
 			activity: { status: "unknown" }
 		}),
-		entry.tools || []
+		tools
 	);
 }
 
@@ -303,9 +303,9 @@ export async function viewAuthor(name) {
 export async function viewPerson(personReference) {
 	const person = await personById(personReference, { toolPage: profileToolPage() });
 	if (!person) return resolvedView(null);
-	const canonicalHref = `${personHref(person)}${globalThis.location?.search || ""}`;
-	if (globalThis.location?.pathname !== personHref(person)) {
-		globalThis.history?.replaceState?.({}, "", canonicalHref);
+	const canonicalHref = `${personHref(person)}${globalThis.location.search}`;
+	if (globalThis.location.pathname !== personHref(person)) {
+		globalThis.history.replaceState({}, "", canonicalHref);
 	}
 	return resolvedView(person);
 }
@@ -403,11 +403,11 @@ function personCard(item) {
 	if (identityLabels.length === 0) {
 		identityLabels.push(
 			...person.identifiers
-				.filter((identifier) => identifier?.value)
+				.filter((identifier) => identifier.value)
 				.map((identifier) => identifierLabel(identifier))
 		);
 	}
-	if (identityLabels.length === 0) identityLabels.push(identityQualityLabel(person.identityQuality || ""));
+	if (identityLabels.length === 0) identityLabels.push(identityQualityLabel(person.identityQuality));
 	const matchBasis = labels(item.matchBasis);
 	const matchDetail = matchBasis.includes("tool")
 		? t("authors.matchedByTool", "Matched through a related tool")
@@ -420,7 +420,7 @@ function personCard(item) {
 			: "";
 	return entityCard({
 		kind: t("authors.personResult", "Person"),
-		kindDetail: identityQualityLabel(person.identityQuality || ""),
+		kindDetail: identityQualityLabel(person.identityQuality),
 		title: name,
 		href: personHref(person),
 		visual: picture,
@@ -444,10 +444,10 @@ function personCard(item) {
 function supportingEvidenceDisclosure(evidence) {
 	if (evidence.length === 0) return "";
 	const observations = evidence.reduce(
-		(total, item) => total + (Number(item?.evidenceCount) || Number(item?.attributionCount) || 0),
+		(total, item) => total + (Number(item.evidenceCount) || Number(item.attributionCount) || 0),
 		0
 	);
-	const tools = evidence.reduce((total, item) => total + (Number(item?.toolCount) || 0), 0);
+	const tools = evidence.reduce((total, item) => total + (Number(item.toolCount) || 0), 0);
 	return `<details class="community-supporting-evidence">
 		<summary class="community-supporting-evidence__summary">${esc(
 			t(
@@ -543,8 +543,8 @@ function attributionSignals(attribution) {
 	const breakdown = directoryRows(attribution.relationshipBreakdown);
 	return breakdown.map((relationship) => {
 		const role = relationshipLabel(text(relationship.type));
-		const count = Number(relationship?.toolCount) || 0;
-		if (relationship?.status === "verified") {
+		const count = Number(relationship.toolCount) || 0;
+		if (relationship.status === "verified") {
 			return t(
 				"authors.verifiedRelationshipToolCount",
 				"Verified $1 relationship · $2 {{PLURAL:$3|tool|tools}}",
@@ -553,7 +553,7 @@ function attributionSignals(attribution) {
 				count
 			);
 		}
-		if (relationship?.status === "stale") {
+		if (relationship.status === "stale") {
 			return t(
 				"authors.staleRelationshipToolCount",
 				"Previous $1 verification—renewal needed · $2 {{PLURAL:$3|tool|tools}}",
@@ -575,8 +575,8 @@ function attributionSignals(attribution) {
 /** @param {DirectoryRow} attribution */
 function unresolvedAttribution(attribution) {
 	const label = text(attribution.label) || t("authors.unknownAttribution", "Unknown attribution");
-	const tools = Number(attribution?.toolCount) || 0;
-	const observations = Number(attribution?.evidenceCount) || Number(attribution?.attributionCount) || 0;
+	const tools = Number(attribution.toolCount) || 0;
+	const observations = Number(attribution.evidenceCount) || Number(attribution.attributionCount) || 0;
 	const signals = attributionSignals(attribution);
 	const content = `
 		<span class="people-attribution__mark" aria-hidden="true">?</span>
@@ -597,7 +597,7 @@ function positiveInteger(value, fallback) {
 }
 
 /** @param {URLSearchParams} [params] */
-export function peopleDirectoryState(params = new URLSearchParams(globalThis.location?.search || "")) {
+export function peopleDirectoryState(params = new URLSearchParams(globalThis.location.search)) {
 	const requestedSize = positiveInteger(params.get("page_size"), DEFAULT_PAGE_SIZE);
 	const legacyView = String(params.get("view") || "");
 	return {
@@ -644,8 +644,8 @@ function option(value, current, label) {
 /** @param {Directory} directory @param {ReturnType<typeof peopleDirectoryState>} state */
 function communityResultSummary(directory, state) {
 	const results = directory.results;
-	const count = Number(directory?.count) || 0;
-	const totalCount = Number(directory?.totalCount) || count;
+	const count = Number(directory.count) || 0;
+	const totalCount = Number(directory.totalCount) || count;
 	const first = results.length > 0 ? (directory.page - 1) * directory.pageSize + 1 : 0;
 	const last = first + results.length - 1;
 	const source = directory.counts;
@@ -721,18 +721,18 @@ function communityDirectoryResults(directory, state) {
 	const results = directory.results;
 	const cards = results
 		.map((item) => {
-			if (item?.kind === "person") return personResult(item);
-			if (item?.kind === "account") return accountResultCard(item, state);
+			if (item.kind === "person") return personResult(item);
+			if (item.kind === "account") return accountResultCard(item, state);
 			return "";
 		})
 		.filter(Boolean)
 		.map((/** @type {string} */ card) => `<li>${card}</li>`)
 		.join("");
-	const truncated = directory?.truncated
+	const truncated = directory.truncated
 		? `<p class="account-directory__notice account-directory__notice--warning" role="status">${t("authors.refineResults", "Many records matched. Refine the search to see the most relevant identities and evidence.")}</p>`
 		: "";
 	const relatedTools = directoryToolSection(
-		directory?.relatedTools,
+		directory.relatedTools,
 		t("authors.relatedToolsAndMatches", "Related tools and strong matches"),
 		t(
 			"authors.relatedToolsAndMatchesIntro",
@@ -745,7 +745,7 @@ function communityDirectoryResults(directory, state) {
 		otherResults.length > 0
 			? `<details class="community-other-matches"><summary class="community-other-matches__summary">${esc(t("authors.otherTextMatches", "$1 other text {{PLURAL:$2|match|matches}}", fmt(directory.otherMatches.count), directory.otherMatches.count))}</summary>${directoryToolSection(directory.otherMatches, t("authors.otherTextMatchesTitle", "Tools mentioning this text"), t("authors.otherTextMatchesIntro", "These tools matched only in descriptive text and may not be maintained or authored by the person you searched for."), "community-other-tools-title")}</details>`
 			: "";
-	const evidence = standaloneEvidenceSection(directory?.unresolvedEvidence);
+	const evidence = standaloneEvidenceSection(directory.unresolvedEvidence);
 	const hasAny = results.length > 0 || relatedTools || otherMatches || evidence;
 	return `<section aria-labelledby="community-results-title">
 		<h2 id="community-results-title" class="skip-label">${t("authors.directoryResults", "Directory results")}</h2>
@@ -763,7 +763,7 @@ function peopleSearchError() {
 
 /** @param {Directory["accountSync"]} sync */
 function accountEvidenceNotice(sync) {
-	const status = String(sync?.status || "unavailable");
+	const status = String(sync.status || "unavailable");
 	if (status === "ready") return "";
 	if (status === "stale") {
 		return `<p class="account-directory__notice account-directory__notice--warning" role="status">${t("authors.staleAccountEvidence", "Official Toolhub account evidence is temporarily stale; the last complete snapshot is being used.")}</p>`;
@@ -860,7 +860,7 @@ export async function viewPeople() {
 						<span class="browse__count" aria-live="polite">${directory ? communityResultSummary(directory, state) : t("authors.directoryResults", "Directory results")}</span>
 						${directoryResultControls(state)}
 					</div>
-					${directory ? accountEvidenceNotice(directory?.accountSync) : ""}
+					${directory ? accountEvidenceNotice(directory.accountSync) : ""}
 					<div data-people-results>${directory ? communityDirectoryResults(directory, state) : peopleSearchError()}</div>
 				</div>
 			</div>
