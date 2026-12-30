@@ -11,6 +11,7 @@ import { loadingRegion, skeletonBlock } from "../lib/molecules/skeleton.js";
 /* Split out of organisms.css; the router preloads it alongside this module. */
 export const STYLESHEET = "/styles/graph.css";
 
+/** @type {[number, ...number[]]} */
 const GRAPH_LIMITS = [250, 500, 1000, 2000, 4000];
 const GRAPH_GROUPINGS = [
 	"similarity",

@@ -413,7 +413,8 @@ function trendHTML(runs) {
 	const rows = usable
 		.map(([key, points]) => {
 			const first = points[0];
-			const last = points[points.length - 1];
+			const last = points.at(-1);
+			if (first === undefined || last === undefined) return "";
 			const delta = last - first;
 			const direction = delta > 0 ? "up" : delta < 0 ? "down" : "flat";
 			const change =

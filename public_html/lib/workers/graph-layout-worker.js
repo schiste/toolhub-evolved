@@ -18,6 +18,10 @@ const THETA = 0.75;
  */
 
 /**
+ * @typedef {[Quad, Quad, Quad, Quad]} Quadrants
+ */
+
+/**
  * A Barnes-Hut quadtree cell. `body` holds a single node until the cell splits;
  * `children` is the four sub-cells once it has.
  * @typedef {object} Quad
@@ -28,7 +32,7 @@ const THETA = 0.75;
  * @property {number} cx centre of mass, x
  * @property {number} cy centre of mass, y
  * @property {SimNode | null} body
- * @property {Quad[] | null} children
+ * @property {Quadrants | null} children
  */
 
 /**
@@ -48,14 +52,17 @@ function clamp(value, min, max) {
 	return Math.max(min, Math.min(max, value));
 }
 
-/** @param {Quad} quad @param {SimNode} node @returns {number} which of the four sub-cells */
+/** @param {Quad} quad @param {SimNode} node @returns {0|1|2|3} which of the four sub-cells */
 function childIndex(quad, node) {
-	return (node.x >= quad.x + quad.span / 2 ? 1 : 0) + (node.y >= quad.y + quad.span / 2 ? 2 : 0);
+	const right = node.x >= quad.x + quad.span / 2;
+	if (node.y >= quad.y + quad.span / 2) return right ? 3 : 2;
+	return right ? 1 : 0;
 }
 
-/** @param {Quad} quad @returns {Quad[]} the four new sub-cells, also stored on `quad` */
+/** @param {Quad} quad @returns {Quadrants} the four new sub-cells, also stored on `quad` */
 function subdivide(quad) {
 	const half = quad.span / 2;
+	/** @type {Quadrants} */
 	const children = [
 		makeQuad(quad.x, quad.y, half),
 		makeQuad(quad.x + half, quad.y, half),

@@ -45,7 +45,9 @@ function crawlerGraph(runs) {
 	const points = runs
 		.filter((run) => run && (run.start_date || run.total_tools || run.new_tools || run.updated_tools))
 		.reverse();
-	if (points.length === 0) {
+	const first = points[0];
+	const last = points.at(-1);
+	if (!first || !last) {
 		return `<section class="crawler-graph crawler-graph--empty" aria-label="${esc(t("parity.crawlerRunGraph", "Crawler run graph"))}"><p class="empty">${esc(t("parity.crawlerGraphEmpty", "No crawler run data to graph yet."))}</p></section>`;
 	}
 	const maxTotal = Math.max(1, ...points.map((run) => crawlerMetric(run.total_tools)));
@@ -88,8 +90,6 @@ function crawlerGraph(runs) {
 			return `<circle class="crawler-graph__point" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3"><title>${esc(title)}</title></circle>`;
 		})
 		.join("");
-	const first = points[0];
-	const last = points[points.length - 1];
 	return `<section class="crawler-graph" aria-labelledby="crawler-graph-title">
 		<div class="crawler-graph__head">
 			<h2 class="crawler-graph__title" id="crawler-graph-title">${esc(t("parity.runHistory", "Run history"))}</h2>
