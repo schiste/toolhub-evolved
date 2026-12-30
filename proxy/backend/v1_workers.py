@@ -16,7 +16,7 @@ def v1_workers() -> Response:
         payload = workers.snapshot(session)
     # Short cache: this is the page people open precisely when they suspect
     # something has stopped, so it must not answer with a stale all-clear.
-    return common.public_json_response(payload, max_age=60)
+    return common.public_json_response(dict(payload), max_age=60)
 
 
 @v1_workers_bp.route("/v1/workers/<name>/")

@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime
 from email.utils import format_datetime
+from typing import TypeAlias
 from xml.sax.saxutils import escape, quoteattr
 
 from flask import Blueprint, Response, jsonify, request
@@ -28,6 +29,7 @@ from backend.security import current_user_id, login_required, write_guard
 from backend.sync import clean_error
 from backend.wikimedia_delivery import WikimediaAPIError, WikimediaClient, clean_wiki_domain
 
+_DigestResponse: TypeAlias = Response | tuple[Response, int]
 _log = logging.getLogger(__name__)
 
 v1_digests_bp = Blueprint("v1_digests", __name__)
@@ -120,7 +122,7 @@ def _edition_tool_counts(editions: list[DigestEdition]) -> dict[int, int]:
 
 
 @v1_digests_bp.route("/v1/digests/")
-def digest_archive() -> Response:
+def digest_archive() -> _DigestResponse:
     """Return the newest immutable published editions from the local database."""
     cadence = request.args.get("cadence", "").strip().casefold() or None
     if cadence is not None and cadence not in CADENCES:
@@ -161,7 +163,7 @@ def digest_archive() -> Response:
 
 
 @v1_digests_bp.route("/v1/digests/<cadence>/<edition_key>/")
-def digest_detail(cadence: str, edition_key: str) -> Response:
+def digest_detail(cadence: str, edition_key: str) -> _DigestResponse:
     """Return one published edition by its stable cadence and UTC period key."""
     with db.session_scope() as session:
         edition = session.execute(
@@ -286,7 +288,7 @@ def _request_subscription() -> tuple[str, str, str, str]:
 
 @v1_digests_bp.route("/v1/digests/subscriptions/", methods=["POST"])
 @write_guard
-def subscriptions_post() -> Response:  # noqa: PLR0911 - each upstream/identity failure has a distinct API response
+def subscriptions_post() -> tuple[Response, int]:  # noqa: PLR0911 - each upstream/identity failure has a distinct API response
     try:
         channel, cadence, language, domain = _request_subscription()
     except (TypeError, ValueError) as exc:
@@ -356,7 +358,7 @@ def subscriptions_post() -> Response:  # noqa: PLR0911 - each upstream/identity 
     return jsonify({"subscription": payload}), 201
 
 
-def _apply_token(action: str) -> Response:
+def _apply_token(action: str) -> _DigestResponse:
     body = json_object()
     token = str(body.get("token") or "") if body is not None else ""
     try:
@@ -378,18 +380,18 @@ def _apply_token(action: str) -> Response:
 
 
 @v1_digests_bp.route("/v1/digests/subscriptions/confirm/", methods=["POST"])
-def subscriptions_confirm() -> Response:
+def subscriptions_confirm() -> _DigestResponse:
     return _apply_token("confirm")
 
 
 @v1_digests_bp.route("/v1/digests/subscriptions/unsubscribe/", methods=["POST"])
-def subscriptions_unsubscribe() -> Response:
+def subscriptions_unsubscribe() -> _DigestResponse:
     return _apply_token("unsubscribe")
 
 
 @v1_digests_bp.route("/v1/digests/subscriptions/<int:subscription_id>/", methods=["DELETE"])
 @write_guard
-def subscriptions_delete(subscription_id: int) -> Response:
+def subscriptions_delete(subscription_id: int) -> _DigestResponse:
     uid = current_user_id()
     with db.session_scope() as session:
         row = session.get(DigestSubscription, subscription_id)

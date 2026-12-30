@@ -2656,3 +2656,13 @@ def test_invalid_wikimedia_token_is_never_cached(monkeypatch):
         client.csrf_token("meta.wikimedia.org")
     payload["query"]["tokens"]["csrftoken"] = "valid"
     assert client.csrf_token("meta.wikimedia.org") == "valid"
+
+
+def test_digest_archive_and_detail_keep_status_and_error_body_together():
+    client = _web_client()
+    invalid = client.get("/v1/digests/?limit=not-an-integer")
+    assert invalid.status_code == 400
+    assert invalid.get_json() == {"error": "limit and page must be integers"}
+    missing = client.get("/v1/digests/daily/2000-01-01/")
+    assert missing.status_code == 404
+    assert missing.get_json() == {"error": "digest edition not found"}

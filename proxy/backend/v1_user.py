@@ -202,7 +202,22 @@ def v1_user_delete_evolved_data() -> Response:
         ).scalar_one()
         deleted["digestSubscriptions"] = int(subscription_count)
         s.execute(delete(DigestSubscription).where(DigestSubscription.user_id == uid))
-        for key, model in {
+        user_models: dict[
+            str,
+            type[
+                Favorite
+                | ToolList
+                | ToolRecord
+                | ToolOverlay
+                | ActivityRow
+                | CrawlerUrl
+                | ToolEvent
+                | ToolThanks
+                | ToolMedia
+                | SourceAnalysisReport
+                | ToolinfoControlChallenge
+            ],
+        ] = {
             "favorites": Favorite,
             "lists": ToolList,
             "toolNew": ToolRecord,
@@ -214,7 +229,8 @@ def v1_user_delete_evolved_data() -> Response:
             "media": ToolMedia,
             "sourceAnalysisReports": SourceAnalysisReport,
             "ownershipChallenges": ToolinfoControlChallenge,
-        }.items():
+        }
+        for key, model in user_models.items():
             count = s.execute(select(func.count()).select_from(model).where(model.user_id == uid)).scalar_one()
             deleted[key] = int(count)
             s.execute(delete(model).where(model.user_id == uid))
