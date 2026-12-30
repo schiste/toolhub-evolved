@@ -2,6 +2,13 @@
 import { t } from "./i18n.js";
 
 /**
+ * @typedef {"text" | "boolean" | "set" | "ordered-list"} ChangeKind
+ * @typedef {object} ChangeDescriptor
+ * @property {string} key
+ * @property {string} label
+ * @property {unknown} before
+ * @property {unknown} after
+ * @property {ChangeKind} [type]
  * @typedef {Pick<Tool,"title"|"description"|"url"|"repository"|"license"|"toolType"|"keywords"|"forWikis"|"uiLanguages"|"deprecated"|"experimental"> & {toolinfoUrl?:string|null,comment?:string}} ToolFields
  * @typedef {{audiences:string[],tasks:string[],toolType:string|null,icon:string|null}} AnnotationFields
  */
@@ -66,7 +73,7 @@ export function localCurationPatch(current, fields) {
 /**
  * @param {ToolFields} current
  * @param {ToolFields} fields
- * @returns {import("../molecules/change-review.js").ChangeDescriptor[]}
+ * @returns {ChangeDescriptor[]}
  */
 export function toolCoreChangeDescriptors(current, fields) {
 	return [
@@ -150,7 +157,7 @@ export function officialAnnotationPayload(anno) {
 /**
  * @param {Tool} current
  * @param {AnnotationFields} anno
- * @returns {import("../molecules/change-review.js").ChangeDescriptor[]}
+ * @returns {ChangeDescriptor[]}
  */
 export function annotationChangeDescriptors(current, anno) {
 	return [

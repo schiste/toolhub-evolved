@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { isJsonRecord } from "../core/json.js";
-import { backendGetJson } from "../core/api.js";
 
 /**
  * Mount a view that renders one backend JSON document, with a retry.
@@ -17,13 +16,13 @@ import { backendGetJson } from "../core/api.js";
  *
  * @param {object} options
  * @param {string} options.name kebab-case view name, e.g. "workers"
- * @param {string} options.endpoint backend path passed to backendGetJson
+ * @param {() => Promise<unknown>} options.readReport
  * @param {(payload: Record<string,unknown>) => string} options.render markup for a loaded document
  * @param {() => string} options.renderLoading markup shown while fetching
  * @param {() => string} options.renderError markup shown when the fetch fails
  * @returns {() => void} a mount function for the view object
  */
-export function mountJsonReport({ name, endpoint, render, renderLoading, renderError }) {
+export function mountJsonReport({ name, readReport, render, renderLoading, renderError }) {
 	return function mount() {
 		const root = document.querySelector(`[data-${name}-root]`);
 		if (!(root instanceof HTMLElement)) return;
@@ -32,7 +31,7 @@ export function mountJsonReport({ name, endpoint, render, renderLoading, renderE
 			target.setAttribute("aria-busy", "true");
 			target.innerHTML = renderLoading();
 			try {
-				const payload = await backendGetJson(endpoint);
+				const payload = await readReport();
 				// The route may have changed while the request was in flight.
 				if (!target.isConnected) return;
 				target.innerHTML = isJsonRecord(payload) ? render(payload) : renderError();

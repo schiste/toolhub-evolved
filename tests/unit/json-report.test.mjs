@@ -3,17 +3,12 @@ import assert from "node:assert/strict";
 import { beforeEach, test, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ backendGetJson: vi.fn() }));
-vi.mock("../../public_html/lib/core/api.js", async (importOriginal) => ({
-	...(await importOriginal()),
-	backendGetJson: h.backendGetJson
-}));
-
 import { mountJsonReport } from "../../public_html/lib/organisms/json-report.js";
 
 const mount = () =>
 	mountJsonReport({
 		name: "report",
-		endpoint: "/v1/example/",
+		readReport: () => h.backendGetJson("/v1/example/"),
 		render: (payload) => `<p class="ok">${payload.value}</p>`,
 		renderLoading: () => `<p class="loading">Loading</p>`,
 		renderError: () => `<p class="failed">Failed</p><button data-report-retry>Retry</button>`

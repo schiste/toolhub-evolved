@@ -4,13 +4,8 @@ import { t } from "../core/i18n.js";
 import { button } from "../atoms/button.js";
 
 /**
- * @typedef {"text" | "boolean" | "set" | "ordered-list"} ChangeKind
- * @typedef {object} ChangeDescriptor
- * @property {string} key
- * @property {string} label
- * @property {unknown} before
- * @property {unknown} after
- * @property {ChangeKind} [type]
+ * @typedef {import("../core/toolform-contracts.js").ChangeKind} ChangeKind
+ * @typedef {import("../core/toolform-contracts.js").ChangeDescriptor} ChangeDescriptor
  * @typedef {object} FieldChange
  * @property {string} key
  * @property {string} label
