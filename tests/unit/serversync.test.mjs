@@ -179,3 +179,169 @@ test("push failures are swallowed; later pushes still run", async () => {
 	session.USER.name = "Ada Lovelace";
 	session.applyExp(false);
 });
+
+test("string flags never grant a session or enable sign-in capabilities", async () => {
+	const { serversync, session } = await load();
+	const calls = mockFetch({
+		"/v1/user/": { json: { authenticated: "false", csrf: "unexpected", username: "Ada" } },
+		"/v1/config/": { json: { oauth: "false", devLogin: 1 } }
+	});
+	assert.equal(await serversync.initServerSync(), false);
+	assert.equal(session.serverUserName(), null);
+	assert.equal(serversync.csrfToken(), "");
+	assert.equal(serversync.officialWriteAvailable(), false);
+	assert.equal(serversync.oauthAvailable(), false);
+	assert.equal(serversync.devLoginAvailable(), false);
+	assert.equal(
+		calls.some(({ url }) => url === "/v1/overlay/"),
+		false
+	);
+});
+
+test("incompatible session fields do not become strings or official grants", async () => {
+	const { serversync, session } = await load();
+	for (const invalid of [{ username: {} }, { csrf: ["token"] }]) {
+		mockFetch({ "/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token", ...invalid } } });
+		assert.equal(await serversync.initServerSync(), false);
+		assert.equal(serversync.csrfToken(), "");
+	}
+	mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token", officialWrites: "false" } }
+	});
+	assert.equal(await serversync.initServerSync(), true);
+	assert.equal(session.serverUserName(), "Ada");
+	assert.equal(serversync.officialWriteAvailable(), false);
+	assert.equal(serversync.csrfToken(), "token");
+});
+
+test("overlay hydration validates each collection before storing or replacing it", async () => {
+	const { serversync, store } = await load();
+	const user = { authenticated: true, username: "Ada", csrf: "token" };
+	const valid = {
+		favorites: ["one"],
+		lists: [{ id: "list", title: "Test", tools: ["one"] }],
+		toolEdits: { one: { title: "Example" } },
+		toolAnnos: { one: { license: "cc0" } },
+		toolNew: { one: { title: "New" } },
+		crawlerUrls: [{ url: "https://example.org/data" }],
+		revisions: [{ id: 1 }],
+		auditlogs: [{ id: 3 }]
+	};
+	mockFetch({ "/v1/user/": { json: user }, "/v1/overlay/": { json: valid } });
+	assert.equal(await serversync.initServerSync(), true);
+	for (const [key, value] of Object.entries(valid)) assert.deepEqual(store.demoStore.get(key), value);
+	const invalid = {
+		favorites: ["one", false],
+		lists: [{ id: "list", title: "Test", tools: [null] }],
+		toolEdits: { one: null },
+		toolAnnos: [],
+		toolNew: { one: "broken" },
+		crawlerUrls: [{ url: 1 }],
+		revisions: [false],
+		auditlogs: [null]
+	};
+	const calls = mockFetch({
+		"/v1/user/": { json: user },
+		"/v1/overlay/": { json: { ...invalid, toolAnnos: { one: { title: "Kept" } } } }
+	});
+	assert.equal(await serversync.initServerSync(), true);
+	for (const [key, value] of Object.entries(valid)) {
+		if (key === "toolAnnos") continue;
+		assert.deepEqual(store.demoStore.get(key), value);
+	}
+	assert.deepEqual(store.toolAnnosMap(), { one: { title: "Kept" } });
+	store.toggleFav("two");
+	await flush();
+	assert.equal(
+		calls.some(({ opts }) => opts.method === "PUT"),
+		false
+	);
+});
+
+test("losing a valid session detaches earlier overlay write-through", async () => {
+	const { serversync, store } = await load();
+	mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token" } },
+		"/v1/overlay/": { json: {} }
+	});
+	await serversync.initServerSync();
+	const calls = mockFetch({ "/v1/user/": { json: { authenticated: false } } });
+	await serversync.initServerSync();
+	store.demoStore.set("favorites", []);
+	await flush();
+	assert.equal(
+		calls.some(({ opts }) => opts.method === "PUT"),
+		false
+	);
+});
+
+test("write replies preserve empty responses and reject malformed fields", async () => {
+	const { serversync } = await load();
+	mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token" } },
+		"/v1/write/lists/": { json: { local: { title: 4 } } },
+		"/v1/tools/test/": { json: null },
+		"/v1/issue-reports/": { json: { url: 3, number: 4 } },
+		"/v1/me/account-links/toolforge/challenges/": { json: { challengeId: "abc", challenge: 42 } },
+		"/v1/toolinfo/signing-payload/": { json: { canonicalPayload: [] } }
+	});
+	await serversync.initServerSync();
+	assert.equal(await serversync.serverWrite("DELETE", "/v1/tools/test/"), null);
+	for (const path of [
+		"/v1/write/lists/",
+		"/v1/issue-reports/",
+		"/v1/me/account-links/toolforge/challenges/",
+		"/v1/toolinfo/signing-payload/"
+	]) {
+		await assert.rejects(serversync.serverWrite("POST", path), /invalid.*response/i);
+	}
+});
+
+test("server write responses retain their endpoint-specific fields", async () => {
+	const { serversync } = await load();
+	const replies = {
+		"/v1/issue-reports/": { url: "https://github.com/example/issues/42", number: 42 },
+		"/v1/me/account-links/toolforge/challenges/": { challengeId: "abc", challenge: "proof" },
+		"/v1/toolinfo/ownership-challenges/": { challenge: { id: 3, token: "opaque" } },
+		"/v1/toolinfo/signing-payload/": {
+			canonicalPayload: "{}",
+			canonicalPayloadBase64: "e30=",
+			signatureMetadata: {},
+			signedToolinfoPreview: {}
+		},
+		"/v1/write/lists/": { local: { title: "Example", tools: ["one"], officialId: 5 }, toolhub: { id: 5 } }
+	};
+	mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token" } },
+		...Object.fromEntries(Object.entries(replies).map(([path, json]) => [path, { json }]))
+	});
+	await serversync.initServerSync();
+	for (const [path, reply] of Object.entries(replies)) {
+		assert.deepEqual(await serversync.serverWrite("POST", path), reply);
+	}
+});
+
+test("lifecycle metadata preserves valid nested statuses and false ownership", async () => {
+	const { serversync } = await load();
+	assert.deepEqual(
+		serversync.lifecycleMeta(
+			{ local: { viewerOwned: false, visibility: "public", toolhubResponse: { status: 403, code: "denied" } } },
+			["visibility"]
+		),
+		{
+			source: "local",
+			syncStatus: "local_fallback",
+			viewerOwned: false,
+			visibility: "public",
+			toolhubResponse: { status: 403, code: "denied" },
+			toolhubStatus: 403,
+			toolhubCode: "denied"
+		}
+	);
+	assert.deepEqual(
+		serversync.lifecycleMeta({
+			local: { viewerOwned: "false", officialId: "12", toolhubResponse: [1], lastError: 32 }
+		}),
+		{ source: "local", syncStatus: "local_fallback" }
+	);
+});
