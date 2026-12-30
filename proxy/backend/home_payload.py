@@ -23,7 +23,7 @@ from datetime import timedelta
 from threading import Lock
 from typing import Any
 
-from backend import api_cache, canonical_tools, catalog_read
+from backend import api_cache, cache_json, canonical_tools, catalog_read
 from backend.models import utcnow
 
 # Bump when the payload shape changes, so old cached rows are ignored rather
@@ -168,7 +168,7 @@ def _remembered() -> dict[str, Any] | None:
         return _CACHE.get("payload")
 
 
-def _shared(*, allow_stale: bool = False) -> dict[str, Any] | None:
+def _shared(*, allow_stale: bool = False) -> dict[str, object] | None:
     """Read a composed payload from the shared cache.
 
     Stale is opt-in, and only used when a rebuild fails. Serving stale freely
@@ -178,11 +178,7 @@ def _shared(*, allow_stale: bool = False) -> dict[str, Any] | None:
     cached = api_cache.get(_cache_url(), allow_stale=allow_stale)
     if cached is None:
         return None
-    try:
-        payload = json.loads(cached.body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    return payload if isinstance(payload, dict) and isinstance(payload.get("lists"), list) else None
+    return cache_json.object_payload(cached.body, lists=("lists",))
 
 
 def payload(summaries_for: Any) -> dict[str, Any]:  # noqa: ANN401 - injected to avoid a v1 import cycle

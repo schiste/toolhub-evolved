@@ -12,7 +12,7 @@ from datetime import timedelta
 from threading import Lock
 from typing import Any
 
-from backend import api_cache, canonical_tools, graph_enrichment
+from backend import api_cache, cache_json, canonical_tools, graph_enrichment
 from backend.models import utcnow
 from backend.sync import SOURCE_LOCAL, SYNC_EVOLVED_REAL
 
@@ -527,22 +527,13 @@ def _remember(cache_key: str, graph: dict[str, Any]) -> None:
         }
 
 
-def _shared_payload(limit: int, group_by: str) -> tuple[dict[str, Any], bool] | None:
+def _shared_payload(limit: int, group_by: str) -> tuple[dict[str, object], bool] | None:
     """Read a valid fresh-or-stale graph payload from the shared ToolsDB cache."""
     cached = api_cache.get(_cache_url(limit, group_by), allow_stale=True)
     if cached is None:
         return None
-    try:
-        graph = json.loads(cached.body.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError):
-        return None
-    if (
-        not isinstance(graph, dict)
-        or not isinstance(graph.get("nodes"), list)
-        or not isinstance(graph.get("edges"), list)
-    ):
-        return None
-    return graph, cached.stale
+    graph = cache_json.object_payload(cached.body, lists=("nodes", "edges"))
+    return (graph, cached.stale) if graph is not None else None
 
 
 def _build_and_store(limit: int, group_by: str, cache_key: str) -> dict[str, Any]:

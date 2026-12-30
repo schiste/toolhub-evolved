@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Scheduled shared API cache prewarming for high-traffic Toolhub reads."""
 
-import json
 import sys
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -9,7 +8,7 @@ from urllib.parse import urlencode
 
 import requests
 
-from backend import api_cache, config, db, job_config, job_runner, outbound, recent_owners
+from backend import api_cache, cache_json, config, db, job_config, job_runner, outbound, recent_owners
 
 DEFAULT_UPSTREAM = "https://toolhub.wikimedia.org"
 UA = "toolhub-evolved-cache-prewarm/1.0 (https://toolhub-evolved.toolforge.org; christophe@aeptus.com)"
@@ -231,12 +230,7 @@ def _recent_rows_from_cache() -> list[dict[str, object]]:
     cached = api_cache.get(url) or api_cache.get(url, allow_stale=True)
     if cached is None:
         return []
-    try:
-        payload = json.loads(cached.body.decode("utf-8"))
-    except (UnicodeDecodeError, ValueError):
-        return []
-    results = payload.get("results") if isinstance(payload, dict) else None
-    return [row for row in results if isinstance(row, dict)] if isinstance(results, list) else []
+    return cache_json.result_rows(cached.body)
 
 
 def _recent_tool_names(rows: list[dict[str, object]]) -> list[str]:

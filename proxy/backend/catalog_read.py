@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 
 from sqlalchemy import func, select
 
-from backend import activity_privacy, api_cache, catalog_facets, db, list_revisions, paging, skill_snapshots
+from backend import activity_privacy, api_cache, cache_json, catalog_facets, db, list_revisions, paging, skill_snapshots
 from backend.canonical_tools import search_order, search_predicate
 from backend.catalog_facets import STATUS_VALUES, selected_statuses, status_predicate
 from backend.models import CanonicalToolCache, CatalogFacetValue, ToolCatalogSyncState, utcnow
@@ -374,21 +374,12 @@ def home_payload() -> dict[str, Any]:
     }
 
 
-def _cached_rows(path: str) -> list[dict[str, Any]]:
+def _cached_rows(path: str) -> list[dict[str, object]]:
     """Merge locally persisted collection pages, newest copy winning."""
     seen: set[str] = set()
-    rows: list[dict[str, Any]] = []
+    rows: list[dict[str, object]] = []
     for response in api_cache.responses_for_path(path):
-        try:
-            payload = json.loads(response.body.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            continue
-        candidates = payload.get("results") if isinstance(payload, dict) else None
-        if not isinstance(candidates, list):
-            continue
-        for candidate in candidates:
-            if not isinstance(candidate, dict):
-                continue
+        for candidate in cache_json.result_rows(response.body):
             identity = str(candidate.get("id") or candidate.get("name") or candidate.get("content_id") or "")
             if not identity:
                 identity = json.dumps(candidate, sort_keys=True, default=str)
