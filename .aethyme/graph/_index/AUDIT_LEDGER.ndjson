@@ -7,10 +7,12 @@
 {"module":"AUDIT_LEDGER","symbol":"Audit #7 — backend gates, repairs and review","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:b7jtvhmljep2t3ix5educnd4fy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #7 — browser failure handling","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2nzx42ylmdxfp46nuuq7tqnnce","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #8 — races and concurrency","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:eujlzrlnbak7bvqpehrkz4uub4","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Audit #9 — semantic drift, discovery and design at 9772c5b","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:g5z5qrza7id4mqdpnrdra47qiq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Authenticated writes (relative to proxy/backend)","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:waegk76dre4v2c6kgl6hbrjbzu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3onadjmrvjztaz5ggdrjaslnbq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3f3ycm52xurynmxqpe6fdu4r4e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend service settings","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aqsrb2jvjg62qkkjgygrtnasaq","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Browser","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:o6atdudpo2qxof4scxd5menn2i","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser (relative to public_html)","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:huasx53yevztmwocxhsawgp3di","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser and production build","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:zrsxnqhr5m7v34q3rcftygospu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser condition discovery","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xvewfzsdv2dfgatgn4yljehcoi","file":"AUDIT_LEDGER.md"}
@@ -33,6 +35,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Job settings and log privacy","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ypitrbs2q3q3l4756cxvwdh4iu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Jobs and shared data (relative to proxy unless marked otherwise)","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:afykgl236kukgkijqxeli5a2ni","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Normalization gates and verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:lxbnu7cbd72hwbugaio5pazkj4","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Ownership and publication","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tx4uvjgyeii6ewfenaqquwecmm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and target interfaces at 6f50bc4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2i5hjmyzdobrwcfs34wej34niy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and transition design at c338a25","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:iufekrt7tncfym65nqdqiarlsu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest at 7d2305c","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:qdw45uqtyzenblx5rweq6xjtqm","file":"AUDIT_LEDGER.md"}
@@ -51,7 +54,9 @@
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Backend import cycles","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a7y2ap2us3yc75s6lkjonh3ewe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — backend admission and settlement","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tppomeyx5f3ktg5kr2trl3sbzy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — browser actions and stale responses","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:i3baqy7pefgige4vl2zremyoxe","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B–D — private fields, shared activity and evidence","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:zojeat2777gbgdeopkidceb244","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — scheduled workers and remaining shared writers","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:sp6yk4rbwwsomjtydbfmclpdaq","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Planner decision before implementation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:c4x5pmrrct66mzewtbggjuu664","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Planner decision before remediation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:yo7zikbxnkhvhl4nxc6z4k5wwi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Private Python helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q6ytkb4xk2jrzgdmavsjmcqtgm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Provider responses and replica records","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:22lwgir3xkuqbad6vdniffi52e","file":"AUDIT_LEDGER.md"}
@@ -63,6 +68,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Scope and method","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:4xop3pqbm6k5oljgilt3zgd5pq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Test-only browser helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:gfitisctejswinyqj7s3euoubq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Toolhub Evolved audit ledger","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:nyelsdvuhrpoe7n3oc5hasvnji","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Validation and business rules","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5lpuqdwqmmtp35cospsn57ejj4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 · #13 · Phase A","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wsdkycajd3njiosr353tts4s34","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 · #4 · Phase A","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:udbdnxg56autx35lrza5rqkru4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 1 — Subtract first","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6yiyjki25lax2z3anyk5weevli","file":"AUDIT_LEDGER.md"}
