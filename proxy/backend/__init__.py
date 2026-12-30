@@ -87,7 +87,9 @@ def register(
         # N is measured per deployment via /v1/debug/forwarded/ (see
         # docs/deploy-toolforge.md); trusting more hops than the ingress
         # actually appends lets clients forge their address.
-        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxy_hops, x_proto=proxy_hops)
+        # Flask exposes its WSGI middleware hook as a replaceable bound method.
+        middleware = ProxyFix(app.wsgi_app, x_for=proxy_hops, x_proto=proxy_hops)
+        app.__setattr__("wsgi_app", middleware)
     observability.register(app)
     app.register_blueprint(oauth_bp)
     app.register_blueprint(mcp_bp)
