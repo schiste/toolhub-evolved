@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql import ColumnElement
 
 from backend.models import ToolAuthorClaim, ToolAuthorKey, ToolinfoControlChallenge, User
+from backend.sync import AUTHOR_CLAIM_TOOLINFO_URL_CONTROL
 
 
 def author_claim_owned_by(user: User) -> ColumnElement[bool]:
@@ -113,3 +114,23 @@ def add_key(s: Session, user: User, key_id: str, public_key: str, algorithm: str
     s.add(row)
     s.flush()
     return row
+
+
+def lock_control_challenge(s: Session, challenge_id: int) -> ToolinfoControlChallenge | None:
+    """Read the current state after any external fetch, before accepting its result."""
+    return s.get(ToolinfoControlChallenge, challenge_id, populate_existing=True, with_for_update=True)
+
+
+def control_claims(s: Session, user: User, tool_name: str) -> list[ToolAuthorClaim]:
+    """Include revoked and superseding proofs so a replay cannot recreate them."""
+    stmt = (
+        select(ToolAuthorClaim)
+        .where(
+            author_claim_owned_by(user),
+            ToolAuthorClaim.tool_name == tool_name,
+            ToolAuthorClaim.verification_method == AUTHOR_CLAIM_TOOLINFO_URL_CONTROL,
+        )
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
+    return list(s.execute(stmt).scalars())

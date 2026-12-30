@@ -12,7 +12,7 @@ import json
 import re
 from datetime import UTC, datetime
 from math import isfinite
-from typing import TypedDict
+from typing import Literal, TypedDict
 from urllib.parse import quote, unquote, urlparse
 from uuid import uuid4
 
@@ -38,6 +38,7 @@ from backend.author_claims import (
     record_author_claim,
 )
 from backend.author_repository import author_claim_owned_by, author_key_owned_by
+from backend.lifecycle import InvalidStateTransitionError
 from backend.models import (
     Person,
     PersonProfile,
@@ -52,6 +53,7 @@ from backend.request_body import json_object
 from backend.security import current_user_id
 from backend.sync import (
     AUTHOR_CLAIM_TOOLINFO_URL_CONTROL,
+    AUTHOR_CLAIM_UNVERIFIED,
     AUTHOR_CLAIM_VERIFIED,
     SOURCE_LOCAL,
     SYNC_EVOLVED_REAL,
@@ -70,9 +72,6 @@ from backend.toolinfo_control import (
     CONTROL_CLAIM_TTL,
     fetch_matching_item,
     new_token,
-)
-from backend.toolinfo_control import (
-    expired as challenge_expired,
 )
 from backend.v1_contracts import VISIBILITY_PRIVATE, VISIBILITY_PUBLIC
 from backend.v1_serializers import (
@@ -888,34 +887,49 @@ def create_control_challenge(
     return row, None
 
 
-def verify_control_challenge_record(
-    s: Session,
-    user: User,
-    row: ToolinfoControlChallenge,
-) -> tuple[ToolAuthorClaim | None, Response | None]:
-    """Verify one URL-control challenge and update its workflow claim."""
-    if row.status != CHALLENGE_STATUS_VERIFIED and challenge_expired(row):
+_CONTROL_CONFLICT = "ownership challenge expired; create a new challenge"
+
+
+def _control_state(row: ToolinfoControlChallenge, now: datetime) -> Literal["pending", "verified"]:
+    if row.status == CHALLENGE_STATUS_VERIFIED:
+        return "verified"
+    if row.status == CHALLENGE_STATUS_PENDING:
+        if row.expires_at > now:
+            return "pending"
         row.status = CHALLENGE_STATUS_EXPIRED
-        row.last_checked_at = utcnow()
+        row.last_checked_at = now
         row.last_error = "challenge expired; create a new challenge"
-        return None, deny(HTTP_CONFLICT, "ownership challenge expired; create a new challenge")
-    if row.status != CHALLENGE_STATUS_VERIFIED:
-        try:
-            item = fetch_matching_item(row.toolinfo_url, row.tool_name)
-        except Exception as exc:  # noqa: BLE001 - keep the challenge pending with an actionable reason
-            row.last_checked_at = utcnow()
-            row.last_error = clean_error(str(exc)) or "toolinfo fetch failed"
-            return None, bad(f"Could not verify the toolinfo URL: {row.last_error}")
-        metadata = item.get("x_toolhub_evolved_verification")
-        token = metadata.get("challenge") if isinstance(metadata, dict) else None
-        if token != row.challenge_token:
-            row.last_checked_at = utcnow()
-            row.last_error = f"{CHALLENGE_FIELD} did not contain the issued challenge"
-            return None, bad(
-                f"Publish the issued token in {CHALLENGE_FIELD}, then try again.",
-                [{"field": CHALLENGE_FIELD, "message": "challenge token did not match"}],
-            )
-    now = utcnow()
+    raise InvalidStateTransitionError(_CONTROL_CONFLICT)
+
+
+def _replay_control_claim(
+    s: Session, user: User, row: ToolinfoControlChallenge, now: datetime
+) -> ToolAuthorClaim | None:
+    """Return the original proof without renewing it."""
+    anchor = row.verified_at or row.created_at
+    if anchor + CONTROL_CLAIM_TTL <= now:
+        raise InvalidStateTransitionError(_CONTROL_CONFLICT)
+    claims = author_repository.control_claims(s, user, row.tool_name)
+    if not claims:
+        # Legacy verified challenges may predate automatic claim creation.
+        return None
+    for claim in claims:
+        evidence = claim.evidence_payload
+        if not isinstance(evidence, dict) or clean_int(evidence.get("challengeId")) != row.id:
+            continue
+        if claim.revoked_at is not None or (claim.expires_at is not None and claim.expires_at <= now):
+            raise InvalidStateTransitionError(_CONTROL_CONFLICT)
+        if claim.verification_status == AUTHOR_CLAIM_VERIFIED:
+            if claim.expires_at is None:
+                claim.expires_at = anchor + CONTROL_CLAIM_TTL
+            return claim
+        if row.verified_at is None and claim.verification_status == AUTHOR_CLAIM_UNVERIFIED:
+            # Older records may have only a pending claim for the verified proof.
+            return None
+    raise InvalidStateTransitionError(_CONTROL_CONFLICT)
+
+
+def _accept_control_claim(s: Session, user: User, row: ToolinfoControlChallenge, anchor: datetime) -> ToolAuthorClaim:
     claim = record_author_claim(
         s,
         tool_name=row.tool_name,
@@ -926,14 +940,58 @@ def verify_control_challenge_record(
         verification_method=AUTHOR_CLAIM_TOOLINFO_URL_CONTROL,
         evidence_url=row.toolinfo_url,
         evidence_payload={"challengeId": row.id, "field": CHALLENGE_FIELD, "proof": "url_control"},
-        expires_at=now + CONTROL_CLAIM_TTL,
+        expires_at=anchor + CONTROL_CLAIM_TTL,
     )
+    claim.checked_at = anchor
     row.status = CHALLENGE_STATUS_VERIFIED
-    row.verified_at = row.verified_at or now
-    row.last_checked_at = now
+    row.verified_at = anchor
+    row.last_checked_at = anchor
     row.last_error = None
     maintainer_index.sync_author_claim_edges(s, tool_names=[row.tool_name], user_ids=[user.id])
-    return claim, None
+    return claim
+
+
+def verify_control_challenge_record(
+    s: Session,
+    user: User,
+    row: ToolinfoControlChallenge,
+) -> tuple[ToolAuthorClaim | None, Response | None]:
+    """Only unconsumed proofs may call the provider and create a fresh claim."""
+    failure = None
+    token = None
+    if row.status == CHALLENGE_STATUS_PENDING and row.expires_at > utcnow():
+        try:
+            item = fetch_matching_item(row.toolinfo_url, row.tool_name)
+        except Exception as exc:  # noqa: BLE001 - keep the challenge pending with an actionable reason
+            failure = clean_error(str(exc)) or "toolinfo fetch failed"
+        else:
+            metadata = item.get("x_toolhub_evolved_verification")
+            token = metadata.get("challenge") if isinstance(metadata, dict) else None
+
+    current = author_repository.lock_control_challenge(s, row.id)
+    if current is None or current.user_id != user.id:
+        return None, deny(HTTP_CONFLICT, _CONTROL_CONFLICT)
+    now = utcnow()
+    try:
+        if _control_state(current, now) == "verified":
+            existing = _replay_control_claim(s, user, current, now)
+            if existing is None:
+                existing = _accept_control_claim(s, user, current, current.verified_at or current.created_at)
+            return existing, None
+    except InvalidStateTransitionError as exc:
+        return None, deny(HTTP_CONFLICT, str(exc))
+
+    current.last_checked_at = now
+    if failure is not None:
+        current.last_error = failure
+        return None, bad(f"Could not verify the toolinfo URL: {failure}")
+    if token != current.challenge_token:
+        current.last_error = f"{CHALLENGE_FIELD} did not contain the issued challenge"
+        return None, bad(
+            f"Publish the issued token in {CHALLENGE_FIELD}, then try again.",
+            [{"field": CHALLENGE_FIELD, "message": "challenge token did not match"}],
+        )
+    return _accept_control_claim(s, user, current, now), None
 
 
 ME_TOOLS_SUMMARY_LIMIT = 50

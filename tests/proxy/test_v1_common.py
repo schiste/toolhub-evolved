@@ -1544,3 +1544,130 @@ def test_health_weights_must_be_finite_and_nonnegative(weight):
         v1c.health_summary_from_dimensions(
             "tool", [{"score": 80, "includedInScore": True, "weight": weight}], source_health=None
         )
+
+
+@pytest.mark.parametrize("status", ["expired", "unknown"])
+def test_terminal_control_challenge_rejects_even_before_timestamp(app, monkeypatch, status):
+    uid = add_user()
+    monkeypatch.setattr(v1c, "fetch_matching_item", lambda *_args: pytest.fail("terminal proof must not fetch"))
+    with app.app_context(), db.session_scope() as s:
+        row = _make_challenge(uid, status=status)
+        s.add(row)
+        s.flush()
+        claim, response = v1c.verify_control_challenge_record(s, s.get(User, uid), row)
+        assert claim is None and response.status_code == 409
+        assert s.query(ToolAuthorClaim).count() == 0
+
+
+@pytest.mark.parametrize("token", ["tok123", "wrong", None])
+def test_control_challenge_expiring_during_fetch_rejects_the_result(app, monkeypatch, token):
+    uid = add_user()
+    with app.app_context(), db.session_scope() as s:
+        row = _make_challenge(uid)
+        s.add(row)
+        s.flush()
+
+        def fetch(*_args):
+            row.expires_at = utcnow()
+            if token is None:
+                raise ValueError("provider unavailable")
+            return {"x_toolhub_evolved_verification": {"challenge": token}}
+
+        monkeypatch.setattr(v1c, "fetch_matching_item", fetch)
+        claim, response = v1c.verify_control_challenge_record(s, s.get(User, uid), row)
+        assert claim is None and response.status_code == 409
+        assert row.status == "expired"
+        assert s.query(ToolAuthorClaim).count() == 0
+
+
+@pytest.mark.parametrize("mutation", ["revoked", "expired", "superseded", "failed", "missing-evidence"])
+def test_control_replay_preserves_the_original_proof_and_rejects_invalid_claims(app, monkeypatch, mutation):
+    uid = add_user()
+    with app.app_context(), db.session_scope() as s:
+        row = _make_challenge(uid)
+        s.add(row)
+        s.flush()
+        user = s.get(User, uid)
+        monkeypatch.setattr(v1c, "fetch_matching_item", lambda *_args: {"x_toolhub_evolved_verification": {"challenge": "tok123"}})
+        claim, error = v1c.verify_control_challenge_record(s, user, row)
+        assert error is None
+        checked, deadline = claim.checked_at, claim.expires_at
+        replay, error = v1c.verify_control_challenge_record(s, user, row)
+        assert error is None and replay is claim
+        assert (claim.checked_at, claim.expires_at) == (checked, deadline)
+        if mutation == "revoked":
+            claim.revoked_at = utcnow()
+        elif mutation == "expired":
+            claim.expires_at = utcnow()
+        elif mutation == "superseded":
+            claim.evidence_payload = {"challengeId": row.id + 1}
+        elif mutation == "failed":
+            claim.verification_status = "failed"
+        else:
+            claim.evidence_payload = None
+        before = (claim.revoked_at, claim.expires_at, claim.evidence_payload, claim.verification_status)
+        replay, response = v1c.verify_control_challenge_record(s, user, row)
+        assert replay is None and response.status_code == 409
+        assert before == (claim.revoked_at, claim.expires_at, claim.evidence_payload, claim.verification_status)
+
+
+@pytest.mark.parametrize("use_verified_time", [True, False])
+def test_control_legacy_proof_recovery_uses_the_original_time(app, use_verified_time):
+    uid = add_user()
+    with app.app_context(), db.session_scope() as s:
+        row = _make_challenge(uid, status="verified")
+        row.created_at = utcnow() - timedelta(days=5)
+        if use_verified_time:
+            row.verified_at = row.created_at + timedelta(hours=2)
+        anchor = row.verified_at or row.created_at
+        s.add(row)
+        s.flush()
+        claim, error = v1c.verify_control_challenge_record(s, s.get(User, uid), row)
+        assert error is None and claim.expires_at == anchor + v1c.CONTROL_CLAIM_TTL
+        assert row.verified_at == anchor
+        assert claim.checked_at == anchor
+
+
+def test_control_legacy_proof_past_claim_lifetime_cannot_create_a_new_claim(app):
+    uid = add_user()
+    with app.app_context(), db.session_scope() as s:
+        row = _make_challenge(uid, status="verified")
+        row.created_at = utcnow() - v1c.CONTROL_CLAIM_TTL
+        s.add(row)
+        s.flush()
+        claim, response = v1c.verify_control_challenge_record(s, s.get(User, uid), row)
+        assert claim is None and response.status_code == 409
+        assert s.query(ToolAuthorClaim).count() == 0
+
+
+def test_control_completion_rejects_a_reassigned_challenge(app, monkeypatch):
+    uid = add_user()
+    other = add_user("Grace")
+    with app.app_context(), db.session_scope() as s:
+        row = _make_challenge(uid)
+        s.add(row)
+        s.flush()
+
+        def fetch(*_args):
+            row.user_id = other
+            return {"x_toolhub_evolved_verification": {"challenge": "tok123"}}
+
+        monkeypatch.setattr(v1c, "fetch_matching_item", fetch)
+        claim, response = v1c.verify_control_challenge_record(s, s.get(User, uid), row)
+        assert claim is None and response.status_code == 409
+        assert s.query(ToolAuthorClaim).count() == 0
+
+
+def test_control_replay_bounds_a_legacy_claim_without_an_expiry(app):
+    uid = add_user()
+    with app.app_context(), db.session_scope() as s:
+        row = _make_challenge(uid, status="verified")
+        s.add(row)
+        s.flush()
+        user = s.get(User, uid)
+        claim, error = v1c.verify_control_challenge_record(s, user, row)
+        assert error is None
+        claim.expires_at = None
+        replay, error = v1c.verify_control_challenge_record(s, user, row)
+        assert error is None and replay is claim
+        assert claim.expires_at == row.created_at + v1c.CONTROL_CLAIM_TTL
