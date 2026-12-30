@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 
 from sqlalchemy import func, select
 
-from backend import activity_privacy, api_cache, cache_json, catalog_facets, db, list_revisions, paging, skill_snapshots
+from backend import activity_policy, api_cache, cache_json, catalog_facets, db, list_revisions, paging, skill_snapshots
 from backend.canonical_tools import search_order, search_predicate
 from backend.catalog_facets import STATUS_VALUES, selected_statuses, status_predicate
 from backend.models import CanonicalToolCache, CatalogFacetValue, ToolCatalogSyncState, utcnow
@@ -413,7 +413,7 @@ def collection_payload(
         # upstream reports revisions for unpublished lists and for every user's
         # favorites list.
         published = published_list_ids()
-        rows = activity_privacy.public_activity_rows(rows, published)
+        rows = activity_policy.public_activity_rows(rows, published)
         # An empty allowlist means the replica has not synchronized any list
         # yet, so *every* upstream list revision failed closed. Readers are told
         # that much and no more: naming the withheld rows would itself disclose

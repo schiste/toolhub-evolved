@@ -361,3 +361,27 @@ def test_a_caller_supplied_allowlist_is_used_instead_of_the_replica(monkeypatch)
 
     assert not activity_privacy.is_private_list_activity(row, published=frozenset({"861"}))
     assert activity_privacy.is_private_list_activity(row, published=frozenset({"900"}))
+
+
+def test_failed_batch_does_not_retry_per_row_or_poison_later_reads(monkeypatch) -> None:
+    reads = 0
+
+    def recover() -> frozenset[str]:
+        nonlocal reads
+        reads += 1
+        if reads == 1:
+            raise RuntimeError("replica recovering")
+        return frozenset({"861"})
+
+    monkeypatch.setattr(catalog_read, "published_list_ids", recover)
+    tool = {"content_type": "tool"}
+    visible = _upstream_list_row(861, "Published")
+    rows = [tool, visible, _upstream_list_row(900, "Private")]
+
+    assert activity_privacy.public_activity_rows([tool]) == [tool]
+    assert activity_privacy.public_activity_rows(rows, frozenset()) == [tool]
+    assert reads == 0
+    assert activity_privacy.public_activity_rows(rows) == [tool]
+    assert reads == 1
+    assert activity_privacy.public_activity_rows(rows) == [tool, visible]
+    assert reads == 2
