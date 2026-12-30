@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Protocol
 import requests
 from flask import Response, jsonify
 
-from backend import db, toolhub
+from backend import db, toolhub, write_policy
 from backend import v1_common as common
 from backend.models import User, utcnow
 from backend.sync import SYNC_LOCAL_FALLBACK, SYNC_OFFICIAL
@@ -70,11 +70,14 @@ def execute_official_first(
     attempt, denied = writer(request.user, request.method, request.path, request.payload)
     if denied is not None:
         return denied
-    if attempt["ok"]:
+    decision = write_policy.persistence(
+        succeeded=bool(attempt["ok"]), can_fallback=lambda: handlers.can_fallback(request.user)
+    )
+    if decision == "official":
         with database.session_scope() as session:
             local = handlers.on_success(session, request.user, attempt)
         return official_success_response(attempt, local)
-    if not handlers.can_fallback(request.user):
+    if decision == "reject":
         return official_failure_response(attempt)
     with database.session_scope() as session:
         local = handlers.on_fallback(session, request.user, attempt)
@@ -87,7 +90,7 @@ def message_from_payload(payload: object, default: str) -> str:
         for key in ("message", "detail", "error"):
             value = payload.get(key)
             if isinstance(value, str) and value.strip():
-                return value.strip()[: common.MAX_DESCRIPTION]
+                return value.strip()[: write_policy.MAX_DESCRIPTION]
     return default
 
 
