@@ -11,7 +11,6 @@
 {"module":"public_html.lib.organisms.whats-new","symbol":"BODY_ID","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:o2obe56wfz5t7dpq5zlbrx522e","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"Boolean","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3gyvmfdcbm5j3jfptrsztmbaba","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"Date","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3cge773u6dug5tg6n3y6fweaoy","file":"public_html/lib/organisms/whats-new.js"}
-{"module":"public_html.lib.organisms.whats-new","symbol":"Intl.DateTimeFormat","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dsrntdnere3e5knkczfe4ma5oy","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"Number.isNaN","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ami4jta2go3qrke3itkbixn4xi","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"ROOT_ID","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:e7buzedr6obbb6h6zrycfggj2u","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bqabbtvdmaoverjtl7wfofq6j4","file":"public_html/lib/organisms/whats-new.js"}
@@ -46,6 +45,8 @@
 {"module":"public_html.lib.organisms.whats-new","symbol":"esc","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6tr4qy3srmdjbffnacynblbzuy","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"esc","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jrsjlfxanj52dn6mre343wajjq","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"esc","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tf5wgvf4hr3frebpywcuozt4le","file":"public_html/lib/organisms/whats-new.js"}
+{"module":"public_html.lib.organisms.whats-new","symbol":"formats","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vz6hcv3zhzyek2kpvbuhfx7hcy","file":"public_html/lib/organisms/whats-new.js"}
+{"module":"public_html.lib.organisms.whats-new","symbol":"formats.dateTime.format","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dozk63ot7quvyql77fxa22gq3q","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"hideWhatsNew","kind":"function","node_id":"function:schiste/toolhub-evolved:rncg6cycbdoulf2yh7afhcghuq","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"initWhatsNew","kind":"function","node_id":"function:schiste/toolhub-evolved:cqayshs7opzh7qvknfsoe33mhu","file":"public_html/lib/organisms/whats-new.js"}
 {"module":"public_html.lib.organisms.whats-new","symbol":"initialized","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:njeatom5dkshqqzszbvn7wj6qq","file":"public_html/lib/organisms/whats-new.js"}
