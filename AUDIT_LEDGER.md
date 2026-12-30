@@ -968,3 +968,72 @@ Excluded independent OAuth capabilities, native disabled attributes, distinct sy
 - The architecture gate detected a type-only cycle through session, server payloads and store. Moved the identity contract to session and checked the decoder against it. Named the session update helper distinctly after the production bundler caught a shared-scope collision.
 - Both browser gates reported zero violations. The lifecycle gate took 0.32 seconds on the verification run. Lint, types, spelling, dead code, formatting, translation and production checks passed. Zero duplicate blocks. The JS budget reported 1,260 KB against 1,750 KB.
 - All 1,579 browser unit tests passed with 92.88% statement, 84.21% branch, 96.08% function and 95.10% line coverage. All 45 build and bundler tests passed. 41 of 42 source Chromium tests passed together. The home accessibility case timed out and then passed separately in 19.6 seconds with the same 30-second limit. Linked all 35 production modules and passed all 16 selected production smoke cases.
+
+## Audit #7 — Silent failures and error propagation
+
+### Phase A — Manifest at 7d2305c
+
+The audit #1 local full proxy rerun finished with 4,414 passes, 25 skips, two dependency warnings and 100% measured coverage. Audit #7 discovery found no Python replacement raises without chaining. Distinguish failed authoritative operations from optional caches and enrichment. Report fixed operation names with safe correlation, never exception text, URLs, credentials or customer payloads.
+
+Backend paths are relative to proxy/backend unless specified.
+
+| Source                                                                                                                                                           | Defect, risk and proposed fix                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| canonical_tools.py:525,672,747 and proxy/catalog_sync.py:425,554,626                                                                                             | Zero or partial counts mask persistence errors and allow cursor advancement. Require persistence for sync, retain explicit best-effort client caching with safe diagnostics.          |
+| api_cache.py:233, catalog_read.py:400,415, v1_catalog.py:98,100, v1.py:202,204,219,286,304,319,337,363                                                           | Replica failure can return a successful empty feed or expose exception text. Separate authoritative reads, map failure to existing unavailable envelopes and sanitize the RSS detail. |
+| tool_summaries.py:145,296,336 and v1_tools.py:326                                                                                                                | Public metadata exposes stored worker exceptions, including old rows. Use fixed diagnostics on read and write and report the failed item only.                                        |
+| v1_common.py:659, v1_write.py:268,391,410                                                                                                                        | Optional proof may partially persist or poison a completed write. Isolate in a savepoint, log failure and preserve the primary write.                                                 |
+| api_cache.py:187,215,269,289,300,322,335,444,483,541,546,558,585, list_revisions.py:142, recent_owners.py:93,114,124,146,163                                     | Cache and invalidation failures look like ordinary misses or successes. Report each operation while retaining existing client behavior.                                               |
+| activity_privacy.py:30, home_payload.py:210, graph_payload.py:584, graph_enrichment.py:175, catalog_projection.py:1248                                           | Fail-closed and stale fallbacks hide background failures. Retain safe fallback and record the reason by operation.                                                                    |
+| gadget_creation_dates.py:170, userscript_creation_dates.py:145, wiki_edit_dates.py:202,227, userscript_docs.py:286, wiki_replica.py:717, gadget_inventory.py:129 | One failed wiki silently disappears. Record failed batches and keep other wikis running.                                                                                              |
+| db.py:722, job_catalog.py:166, wiki_replica.py:169, proxy/cache_invalidation.py:33                                                                               | Optional lock, file, credential and polling fallbacks can mask operational failures. Preserve expected absence and diagnose other errors.                                             |
+
+Browser paths are relative to public_html. Typed discovery found 19 floating tasks and 42 misused promise callbacks. Reject empty handlers and unchecked settled results. Keep optional enrichment non-blocking with safe diagnostics. The app uses imperative DOM views, so protect route and action boundaries directly.
+
+| Source                                                                                                                             | Defect, risk and proposed fix                                                                                                                                                                         |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| lib/core/api.js:783,799–804, server-payloads.js:100–107, serversync.js:149–154,191–211                                             | Malformed success can masquerade as an empty reply. Failed overlay writes and reads are invisible. Preserve no-content responses, failure causes and queue continuation. Warn about local-only state. |
+| lib/core/store.js:314–321,420–428,516,521,538,647–664,738–743, main.js:188–204                                                     | Quota failure can reverse favorite intent, report phantom saves or discard edits. Distinguish unsaved from confirmed writes and stop before sending an inverse mutation.                              |
+| views/toolforms.js:848,860,1410, digests.js:226–232, developer-settings.js:218,239, lib/organisms/claim-drawer.js:233–239,261–267  | Rejected discard removes a local draft, failed unsubscribe gives no feedback, reload failures masquerade as failed writes. Keep drafts on rejection and separate committed writes from reloads.       |
+| views/account-settings.js:323, lib/organisms/toolinfo-generator.js:385, source-analysis.js:661,755, api-explorer.js:231,240        | Clipboard or request failures strand controls. Show manual copy and retry states.                                                                                                                     |
+| views/router.js:466,496,529–539, main.js:64–84,180,504,509,529,552, lib/core/refresh-scheduler.js:37                               | Raw route errors and unhandled lazy load or render failures. Contain mount failures by generation, offer fallback navigation and settle tasks.                                                        |
+| lib/core/history.js:6, list-catalog.js:7, recent-data.js:10–21, views/recent.js:225,600                                            | Rejections become empty lists or cached absent owners. Distinguish unavailable from empty and retry unresolved owners.                                                                                |
+| lib/core/api.js:597–625, signals.js:152–158,456,469–498, views/home.js:709,714,770,779, search.js:295, tool.js:1298,1307,1311,1340 | Partial requests can erase stale memberships and cache outages as missing. Inspect rejections and retain valid stale results.                                                                         |
+| main.js:213, views/styleguide.js:1015,1027, lib/core/diagnostics.js:45–110, release-notices.js:38–56                               | Optional browser capabilities fail silently. Record bounded local diagnostics without recursion.                                                                                                      |
+
+Excluded expected decoding and validation skips, explicit health failures, documented no-content responses, counted retry outcomes, cancellation and normal not-found behavior. Preserve wire schemas and the existing user-facing distinction between rejected upstream operations and local fallbacks.
+
+#### Browser task and handler locations
+
+Each row lists the baseline source lines for the callback, task and handler checks. Apply the action or fallback policy above.
+
+- `lib/core/api.js` — silent or unchecked 64,65,241,452
+- `lib/core/diagnostics.js` — silent or unchecked 45,51,68,74,85,110
+- `lib/core/refresh-scheduler.js` — no-floating-promises 37
+- `lib/core/release-notices.js` — silent or unchecked 38,44,50,56
+- `lib/core/signals.js` — no-floating-promises 531,650, silent or unchecked 88,154,205,273,456
+- `lib/core/store.js` — silent or unchecked 73,141,183
+- `lib/organisms/api-explorer.js` — silent or unchecked 231,240
+- `lib/organisms/claim-drawer.js` — no-misused-promises 76,77
+- `lib/organisms/issue-drawer.js` — no-floating-promises 289
+- `lib/organisms/source-analysis.js` — no-misused-promises 755,756,757, no-floating-promises 758
+- `lib/organisms/toolinfo-generator.js` — no-misused-promises 385
+- `main.js` — no-floating-promises 180,504,509,529, silent or unchecked 73,78,84,109,213,229,452
+- `views/account-settings.js` — no-misused-promises 308,323,332,393,422,437, no-floating-promises 372
+- `views/developer-settings.js` — no-misused-promises 209,231,248
+- `views/digests.js` — no-misused-promises 201,221,244
+- `views/graph.js` — no-misused-promises 217
+- `views/home.js` — no-floating-promises 709,714,770,779
+- `views/lists.js` — no-misused-promises 78,113,461,485, no-floating-promises 465
+- `views/recent.js` — no-floating-promises 600
+- `views/search.js` — no-floating-promises 295
+- `views/styleguide.js` — silent or unchecked 1015,1027
+- `views/tool.js` — no-misused-promises 907,928,1309,1338,1343, no-floating-promises 1298,1311, silent or unchecked 1307,1340
+- `views/toolforms.js` — no-misused-promises 443,476,573,630,812,846,858,870,1068,1098,1187,1213,1372,1408, silent or unchecked 848,860,1185,1410
+
+### Audit #7 — backend gates, repairs and review
+
+- The first scan produced 54 diagnostics. After merging duplicate findings and distinguishing explicit error counts, upstream status and failed-write payloads, 47 remained. The gate now reports zero. Fixtures cover silent returns, exception disclosure, missing causes and legitimate failure responses.
+- Worker catalog writes must commit before cursor advancement. Migration progress counts committed batches only and defers known lock contention. Failed collection reads use the existing unavailable response without caching it. Optional reads retain stale or privacy-safe results with operation-level diagnostics. Summary failures apply only to the affected item.
+- Diagnostics retain an operation label, exception class and available request identifier. Feed, proof, identity and stored failure messages exclude exception text. Review covered rollback boundaries, retry behavior, stale reads and response shapes. No column, route or response key changes.
+- Ruff, all five Python type checks, 216 tooling tests, 261 focused proxy tests and the prior architectural checks passed. Additional targeted worker, proof and feed regressions passed. The browser portion is still open. Full coverage and integration checks remain required before merge.

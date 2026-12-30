@@ -138,6 +138,8 @@ jobs:
                       proxy/requirements.txt
                       tools/python-quality-requirements.txt
             - run: pip install -r tools/python-quality-requirements.txt
+            - name: Check infrastructure error handling
+              run: time python tools/check_failures.py
             - name: Check worker lifecycle transitions
               run: time python tools/check_lifecycles.py
             - name: Check controller query boundaries
