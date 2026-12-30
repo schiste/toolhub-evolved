@@ -1,3 +1,4 @@
 {"module":"public_html.lib.core.refresh-scheduler","symbol":"MAX_REFRESH_RENDERS_PER_ROUTE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:x4a77t2n2eyhlibxlef6ukzk5q","file":"public_html/lib/core/refresh-scheduler.js"}
 {"module":"public_html.lib.core.refresh-scheduler","symbol":"createRefreshScheduler","kind":"function","node_id":"function:schiste/toolhub-evolved:otfx63brqvvabygomcu6pmnsle","file":"public_html/lib/core/refresh-scheduler.js"}
+{"module":"public_html.lib.core.refresh-scheduler","symbol":"hasPendingActions","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6p7dfir7vgpv5wvbv5uigow4tu","file":"public_html/lib/core/refresh-scheduler.js"}
 {"module":"public_html.lib.core.refresh-scheduler","symbol":"runTask","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hjqjhncrmovgehukcegabagmpi","file":"public_html/lib/core/refresh-scheduler.js"}
