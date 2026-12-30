@@ -209,7 +209,7 @@ function reviewStatus(status) {
 
 /** @param {Record<string,unknown>} item */
 function renderRevision(item) {
-	const data = record(item?.data);
+	const data = record(item.data);
 	const status = reviewStatus(data.reviewStatus);
 	const patch = record(data.patch);
 	const proposedValues = Object.entries(patch)
@@ -220,7 +220,7 @@ function renderRevision(item) {
 		: [];
 	const date = String(data.modifiedAt || data.createdAt || "");
 	return `<li class="wiki-user-scripts__revision">
-		<div class="wiki-user-scripts__revision-head"><span class="sync-badge ${status.className}">${esc(status.label)}</span><span class="recent-table__muted">${esc(date)}</span><span class="recent-table__muted">${esc(t("wikiUserScripts.revision", "Revision $1", String(data.id || item?.id || "")))}</span></div>
+		<div class="wiki-user-scripts__revision-head"><span class="sync-badge ${status.className}">${esc(status.label)}</span><span class="recent-table__muted">${esc(date)}</span><span class="recent-table__muted">${esc(t("wikiUserScripts.revision", "Revision $1", String(data.id || item.id || "")))}</span></div>
 		${proposedValues ? `<ul class="wiki-user-scripts__revision-values">${proposedValues}</ul>` : ""}
 		${data.rationale ? `<p>${esc(String(data.rationale))}</p>` : ""}
 		${conflicts.length > 0 ? `<p class="wiki-user-scripts__conflict">${esc(t("wikiUserScripts.conflict", "Source conflict on: $1", conflicts.join(", ")))}</p>` : ""}
@@ -231,7 +231,7 @@ function renderRevision(item) {
 function renderHistory(items, toolName) {
 	const headingId = `wiki-user-script-history-title-${domId(toolName)}`;
 	const rows = items.filter(
-		(item) => item?.kind === "catalog-curations" && record(item.data).editKind === "wiki_userscript_owner"
+		(item) => item.kind === "catalog-curations" && record(item.data).editKind === "wiki_userscript_owner"
 	);
 	return `<section class="wiki-user-scripts__history" aria-labelledby="${esc(headingId)}">
 		<h4 id="${esc(headingId)}">${t("wikiUserScripts.historyTitle", "Proposal history (Evolved-local, not official Toolhub data)")}</h4>
@@ -456,7 +456,7 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 						);
 						const savedItem = response?.item;
 						const items = savedItem
-							? [savedItem, ...serverItems.filter((item) => item?.id !== savedItem.id)]
+							? [savedItem, ...serverItems.filter((item) => item.id !== savedItem.id)]
 							: serverItems;
 						const nextContext = { ...prior, ...refreshedContext, items };
 						activeContext = nextContext;

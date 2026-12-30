@@ -28,7 +28,7 @@ function positiveInteger(value, fallback) {
 }
 
 /** @param {URLSearchParams} [params] */
-export function userScriptState(params = new URLSearchParams(globalThis.location?.search || "")) {
+export function userScriptState(params = new URLSearchParams(globalThis.location.search)) {
 	const tier = trimmed(params.get("tier"), 16) || "active";
 	return {
 		wiki: trimmed(params.get("wiki"), 128),
@@ -87,23 +87,23 @@ async function readJson(path) {
  */
 function aggregateCoverage(wikis) {
 	/** @param {keyof Coverage} key */
-	const sum = (key) => wikis.reduce((total, entry) => total + Number(entry?.[key] || 0), 0);
+	const sum = (key) => wikis.reduce((total, entry) => total + Number(entry[key] || 0), 0);
 	// ISO-8601 in UTC sorts lexicographically, so the first is the oldest. Wikis
 	// that have no such date yet are never-swept ones, disclosed by their own count.
 	const oldest = (/** @type {keyof Coverage} */ key) =>
 		wikis
-			.map((entry) => String(entry?.[key] || ""))
+			.map((entry) => String(entry[key] || ""))
 			.filter(Boolean)
 			.sort()[0] || "";
 	return {
 		wiki: "",
-		wikis: wikis.filter((entry) => Number(entry?.active || 0) + Number(entry?.archive || 0) > 0).length,
+		wikis: wikis.filter((entry) => Number(entry.active || 0) + Number(entry.archive || 0) > 0).length,
 		roster: wikis.length,
 		pages: sum("pages"),
 		active: sum("active"),
 		archive: sum("archive"),
-		neverSwept: wikis.filter((entry) => !Number(entry?.sweepsCompleted || 0)).length,
-		notEnumerated: wikis.filter((entry) => entry?.enumerated === false).length,
+		neverSwept: wikis.filter((entry) => !Number(entry.sweepsCompleted || 0)).length,
+		notEnumerated: wikis.filter((entry) => entry.enumerated === false).length,
 		currentTo: oldest("currentTo"),
 		computedAt: oldest("computedAt")
 	};
@@ -166,7 +166,6 @@ function coverageStrip(coverage) {
  * @param {ReturnType<typeof aggregateCoverage>} summary
  */
 function rosterStrip(summary) {
-	if (!summary) return "";
 	const notices = [];
 	if (summary.neverSwept > 0) {
 		notices.push(
@@ -267,7 +266,7 @@ function directoryTable(listing, state) {
 				: t("userscripts.noneInTier", "No scripts are filed in this tier yet.")
 		)}</p>`;
 	}
-	const total = Number(listing?.total || results.length);
+	const total = Number(listing.total || results.length);
 	const pages = Math.ceil(total / USER_SCRIPT_PAGE_SIZE);
 	// `position` ranks a script inside its own wiki, so every wiki has a row at 1.
 	// Across wikis the rank has to be counted off the page instead.
@@ -448,7 +447,7 @@ export async function viewUserScripts() {
 				control.addEventListener("change", submit)
 			);
 			$("[data-userscript-pager]")?.addEventListener("click", (event) => {
-				const button = /** @type {HTMLElement | null} */ (event.target?.closest?.("[data-page]"));
+				const button = event.target instanceof Element ? event.target.closest("[data-page]") : null;
 				if (!button) return;
 				navigateTo(
 					userScriptHref(state, { page: positiveInteger(button.getAttribute("data-page"), state.page) }),

@@ -206,7 +206,7 @@ function findingsGroup(data, key) {
 	</section>`;
 }
 
-/** @param {AnalysisRecord} data */
+/** @param {AnalysisRecord} data @returns {AnalysisRecord} */
 function fullSuggestionPatch(data) {
 	const suggestions = reportFields(data.suggestions);
 	const toolinfoPatch = reportFields(suggestions.toolinfoPatch);
@@ -374,9 +374,9 @@ function contextRows(rows) {
 	return arrayRows(rows)
 		.slice(0, 6)
 		.map((item) => {
-			const kind = item?.kind ? `${item.kind}: ` : "";
-			const sourceClass = item?.sourceClass ? ` · ${item.sourceClass}` : "";
-			return `<li><span>${esc(kind)}${esc(item?.path || "")}${esc(sourceClass)}</span></li>`;
+			const kind = item.kind ? `${item.kind}: ` : "";
+			const sourceClass = item.sourceClass ? ` · ${item.sourceClass}` : "";
+			return `<li><span>${esc(kind)}${esc(item.path || "")}${esc(sourceClass)}</span></li>`;
 		})
 		.join("");
 }
@@ -385,7 +385,7 @@ function contextRows(rows) {
 function sourceClassRows(rows) {
 	return arrayRows(rows)
 		.slice(0, 6)
-		.map((item) => `<li><span>${esc(item?.class || "")}: ${esc(String(item?.count || 0))}</span></li>`)
+		.map((item) => `<li><span>${esc(item.class || "")}: ${esc(String(item.count || 0))}</span></li>`)
 		.join("");
 }
 
@@ -552,7 +552,7 @@ function reportCard(report) {
 function rememberReports(reports) {
 	reportCache = new Map(
 		reports
-			.filter((report) => Number(report?.id))
+			.filter((report) => Number(report.id))
 			.slice(0, SOURCE_ANALYSIS_REPORT_CACHE_MAX)
 			.map((report) => [Number(report.id), report])
 	);
@@ -663,7 +663,7 @@ async function handleSourceAnalysisAction(event) {
 	);
 	const report = reportCache.get(id);
 	if (target.hasAttribute("data-source-analysis-copy")) {
-		if (!report || !navigator.clipboard) {
+		if (!report || typeof navigator.clipboard === "undefined") {
 			setSourceAnalysisStatus(t("sourceAnalysis.copyUnavailable", "Patch copy is unavailable."), "err");
 			return;
 		}

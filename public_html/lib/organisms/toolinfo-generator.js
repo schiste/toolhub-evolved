@@ -224,7 +224,7 @@ function formHtml(entry, identity) {
 			<div class="toolinfo-generator__authors" data-toolinfo-authors>${authors.map((author) => authorRow(author)).join("")}</div>
 			${button(t("toolinfoGenerator.addAuthor", "Add author"), { variant: "outline", type: "button", attrs: "data-toolinfo-author-add" })}
 			<div class="toolinfo-generator__grid">
-				${input(t("toolinfoGenerator.sponsor", "Sponsors (comma-separated)"), "sponsor", toCsv(value.sponsor || []))}
+				${input(t("toolinfoGenerator.sponsor", "Sponsors (comma-separated)"), "sponsor", toCsv(value.sponsor))}
 				${input(t("toolinfoGenerator.botUsername", "Bot Wikimedia username"), "bot_username", value.bot_username || "")}
 			</div>
 		</fieldset>
@@ -250,9 +250,9 @@ function formHtml(entry, identity) {
 			<div class="toolinfo-generator__grid">
 				${select(t("toolinfoGenerator.toolType", "Tool type"), "tool_type", value.tool_type || "")}
 				${input(t("toolinfoGenerator.license", "License (SPDX identifier)"), "license", value.license || "", { placeholder: "GPL-3.0-or-later" })}
-				${input(t("toolinfoGenerator.wikis", "Works on wikis (comma-separated)"), "for_wikis", toCsv(value.for_wikis || []), { hint: t("toolinfoGenerator.wikisHint", "Use hostnames, wildcards such as *.wikisource.org, or * for every wiki.") })}
-				${input(t("toolinfoGenerator.uiLanguages", "Interface languages (comma-separated)"), "available_ui_languages", toCsv(value.available_ui_languages || []), { placeholder: "en, fr" })}
-				${input(t("toolinfoGenerator.technologies", "Technologies (comma-separated)"), "technology_used", toCsv(value.technology_used || []))}
+				${input(t("toolinfoGenerator.wikis", "Works on wikis (comma-separated)"), "for_wikis", toCsv(value.for_wikis), { hint: t("toolinfoGenerator.wikisHint", "Use hostnames, wildcards such as *.wikisource.org, or * for every wiki.") })}
+				${input(t("toolinfoGenerator.uiLanguages", "Interface languages (comma-separated)"), "available_ui_languages", toCsv(value.available_ui_languages), { placeholder: "en, fr" })}
+				${input(t("toolinfoGenerator.technologies", "Technologies (comma-separated)"), "technology_used", toCsv(value.technology_used))}
 				${input(t("toolinfoGenerator.keywords", "Legacy keywords (comma-separated)"), "keywords", value.keywords || "", { hint: t("toolinfoGenerator.keywordsHint", "Schema 1.2.2 accepts this legacy string, but Toolhub marks it deprecated.") })}
 			</div>
 		</fieldset>
