@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from "node:assert/strict";
-import { beforeEach, test, vi } from "vitest";
+import { afterEach, beforeEach, test, vi } from "vitest";
 import { userScriptHref, userScriptState, viewUserScripts } from "../../public_html/views/userscripts.js";
 
-const h = vi.hoisted(() => ({ fetchRead: vi.fn() }));
-
-vi.mock("../../public_html/lib/core/api.js", async (importOriginal) => {
-	const actual = await importOriginal();
-	return { ...actual, fetchRead: h.fetchRead };
-});
+const h = { fetchRead: vi.fn() };
+afterEach(() => vi.unstubAllGlobals());
 
 /** @param {any} data @param {boolean} [ok] */
 const json = (data, ok = true) => Promise.resolve({ ok, json: () => Promise.resolve(data) });
@@ -69,6 +65,7 @@ function respond({ script = null, directory = listing, wikiList = wikis } = {}) 
 }
 
 beforeEach(() => {
+	vi.stubGlobal("fetch", h.fetchRead);
 	window.history.replaceState({}, "", "/userscripts?wiki=fr.wikipedia.org");
 	document.body.innerHTML = "";
 	h.fetchRead.mockReset();

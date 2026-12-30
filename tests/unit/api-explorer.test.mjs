@@ -6,6 +6,7 @@ import {
 	buildExplorerRequest,
 	endpointById,
 	formatJsonText,
+	previewExplorerRequest,
 	runExplorerRequest
 } from "../../public_html/lib/core/explorer.js";
 import { mountApiExplorer, renderApiExplorer } from "../../public_html/lib/organisms/api-explorer.js";
@@ -198,4 +199,30 @@ test("the explorer revokes older responses across submissions, invalid input and
 	await tick();
 	assert.equal(output(), original);
 	assert.equal(fetcher.mock.calls[3][1].signal.aborted, true);
+});
+
+test("preview cancellation after headers closes the partial body and removes the caller listener", async () => {
+	const caller = new AbortController();
+	const added = vi.spyOn(caller.signal, "addEventListener");
+	const removed = vi.spyOn(caller.signal, "removeEventListener");
+	const cancel = vi.fn();
+	const stream = new ReadableStream({
+		start(controller) {
+			controller.enqueue(new TextEncoder().encode('{"version":'));
+		},
+		cancel
+	});
+	const fetcher = vi.fn(async () => new Response(stream));
+	vi.stubGlobal("fetch", fetcher);
+	const pending = previewExplorerRequest(mustEndpoint("schema"), {}, caller.signal);
+	await Promise.resolve();
+	assert.ok(stream.locked);
+	caller.abort(new DOMException("Preview cancelled", "AbortError"));
+	const result = await pending;
+	assert.equal(result.status, null);
+	assert.equal(result.error, "Preview cancelled");
+	assert.ok(fetcher.mock.calls[0][1].signal.aborted);
+	assert.equal(cancel.mock.calls.length, 1);
+	assert.equal(stream.locked, false);
+	assert.ok(removed.mock.calls.some(([name, listener]) => name === "abort" && listener === added.mock.calls[0][1]));
 });

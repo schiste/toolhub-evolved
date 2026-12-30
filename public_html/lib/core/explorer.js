@@ -261,14 +261,15 @@ export function formatJsonText(text) {
  * @param {Record<string, string>} values
  * @param {(url: string) => Promise<Response>} [requester]
  * @param {() => number} [now]
+ * @param {AbortSignal} [signal]
  * @returns {Promise<ApiExplorerResult>}
  */
-export async function runExplorerRequest(endpoint, values, requester = apiGetResponse, now = () => performance.now()) {
+export async function runExplorerRequest(endpoint, values, requester, now = () => performance.now(), signal) {
 	const request = buildExplorerRequest(endpoint, values);
 	const start = now();
 	try {
-		const response = await requester(request.proxyUrl);
-		const bodyText = formatJsonText(await response.text());
+		const { response, body } = await apiGetResponse(request.proxyUrl, { signal }, "text", requester);
+		const bodyText = formatJsonText(body);
 		return {
 			ok: response.ok,
 			status: response.status,
@@ -298,5 +299,5 @@ export async function runExplorerRequest(endpoint, values, requester = apiGetRes
  * @param {AbortSignal} signal
  */
 export function previewExplorerRequest(endpoint, values, signal) {
-	return runExplorerRequest(endpoint, values, (url) => apiGetResponse(url, { signal }));
+	return runExplorerRequest(endpoint, values, undefined, undefined, signal);
 }
