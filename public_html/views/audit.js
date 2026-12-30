@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { publicActivityRows } from "../lib/core/activity-privacy.js";
 import { t, timeTag } from "../lib/core/i18n.js";
@@ -24,12 +25,26 @@ export async function viewAudit() {
 	const merged = publicActivityRows(demoFeed(DEMO_KEYS.auditlogs, publicActivityRows(data.results || [])));
 	const rows = merged
 		.map((a) => {
-			const who = esc((a.user && a.user.username) || t("parity.systemCap", "System"));
-			const tgt = a.target ? t("parity.auditTarget", "$1 “$2”", esc(a.target.type), esc(a.target.label)) : "";
+			const who = esc(
+				(isJsonRecord(a.user) && typeof a.user.username === "string" && a.user.username) ||
+					t("parity.systemCap", "System")
+			);
+			const target = isJsonRecord(a.target) ? a.target : null;
+			const tgt = target ? t("parity.auditTarget", "$1 “$2”", esc(target.type), esc(target.label)) : "";
 			const inner = `${icon("edit", "feed__ic")}
 			<span class="feed__main"><span dir="auto">${who}</span> <em>${esc(a.action || t("parity.changed", "changed"))}</em> <span dir="auto">${tgt}</span></span>
-			${timeTag(a.timestamp, "feed__when")}`;
-			const href = targetHref(a.target);
+			${timeTag(typeof a.timestamp === "string" ? a.timestamp : null, "feed__when")}`;
+			const href = targetHref(
+				target
+					? {
+							type: typeof target.type === "string" ? target.type : undefined,
+							id:
+								typeof target.id === "string" || typeof target.id === "number"
+									? String(target.id)
+									: undefined
+						}
+					: null
+			);
 			return href
 				? `<li><a href="${href}">${inner}</a></li>`
 				: `<li><div class="feed__static">${inner}</div></li>`;

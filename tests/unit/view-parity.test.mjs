@@ -859,3 +859,18 @@ test("viewAudit: a response with no results array also shows the placeholder", a
 	const view = await viewAudit();
 	assert.match(view.html, /No audit entries\./);
 });
+
+test("viewRecent ignores malformed activities without losing valid neighbors", async () => {
+	setSearch("");
+	api.apiGet.mockResolvedValueOnce({
+		results: [
+			null,
+			{ content_type: "tool", content_id: "valid", content_title: "Visible" },
+			{ content_type: "tool", content_id: {}, content_title: "Invalid identifier" },
+			{ content_type: "tool", content_id: "broken", user: { username: {} }, content_title: "Broken actor" }
+		]
+	});
+	const view = await viewRecent();
+	assert.match(view.html, /Visible/);
+	assert.doesNotMatch(view.html, /Invalid identifier|Broken actor|\[object Object\]/);
+});

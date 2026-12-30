@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "./json.js";
 // cspell:words favourite favourites favourited unfavorited unfavourited
 // Upstream Toolhub spells the list content type "toollist"; Evolved rows spell
 // it "list". Both reach these feeds, so both have to be recognized.
@@ -33,10 +34,11 @@ function activityKey(value) {
 		.replaceAll(/^_+|_+$/g, "");
 }
 
-/** @param {any} row */
+/** @param {Record<string,unknown>} row */
 function isPrivatePreferenceActivity(row) {
-	if (!row || typeof row !== "object") return false;
-	const objectKeys = [row.content_type, row.object_type, row.target?.type].map((value) => activityKey(value));
+	const objectKeys = [row.content_type, row.object_type, isJsonRecord(row.target) ? row.target.type : undefined].map(
+		(value) => activityKey(value)
+	);
 	if (
 		objectKeys.some((key) => PRIVATE_OBJECT_KEYS.has(key) || key.includes("favorite") || key.includes("favourite"))
 	) {
@@ -63,23 +65,24 @@ function isPrivatePreferenceActivity(row) {
  * published-list replica by the backend (`activity_privacy.py`), which is the
  * only side that can answer that question, so they pass through here.
  *
- * @param {any} row
+ * @param {Record<string,unknown>} row
  */
 function isPrivateListActivity(row) {
-	if (!row || typeof row !== "object") return false;
-	const objectKeys = [row.content_type, row.object_type, row.target?.type].map((value) => activityKey(value));
+	const objectKeys = [row.content_type, row.object_type, isJsonRecord(row.target) ? row.target.type : undefined].map(
+		(value) => activityKey(value)
+	);
 	if (!objectKeys.some((key) => LIST_OBJECT_KEYS.has(key))) return false;
 	const officialStatus = row.officialStatus;
 	if (row._evolved === true || (officialStatus ?? null) !== null) return officialStatus !== SYNC_OFFICIAL;
 	return false;
 }
 
-/** @param {any} row */
+/** @param {Record<string,unknown>} row */
 function isPrivateActivity(row) {
 	return isPrivatePreferenceActivity(row) || isPrivateListActivity(row);
 }
 
-/** @param {any[]} rows */
+/** @param {unknown} rows */
 export function publicActivityRows(rows) {
-	return Array.isArray(rows) ? rows.filter((row) => !isPrivateActivity(row)) : [];
+	return isJsonArray(rows) ? rows.filter((row) => isJsonRecord(row)).filter((row) => !isPrivateActivity(row)) : [];
 }

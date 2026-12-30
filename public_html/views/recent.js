@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc } from "../lib/core/dom.js";
 import { publicActivityRows } from "../lib/core/activity-privacy.js";
 import { t, tWithElements, timeTag } from "../lib/core/i18n.js";
@@ -41,6 +42,68 @@ const RECENT_OWNER_FETCH_BATCH = 30;
 // Upstream Toolhub reports list revisions as "toollist"; Evolved's own rows
 // use "list". Both mean the same thing to a reader.
 const RECENT_LIST_TYPES = new Set(["list", "toollist"]);
+/** @param {unknown} value */
+function activityNames(value) {
+	return isJsonArray(value) ? value.filter((name) => typeof name === "string") : [];
+}
+
+/** Numeric upstream list IDs and string tool slugs share this field.
+ * @param {unknown} value
+ */
+function activityId(value) {
+	return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+
+/** @param {unknown} value */
+function actorName(value) {
+	return isJsonRecord(value) && typeof value.username === "string" ? value.username : "";
+}
+
+/** Project both live and locally stored rows after the privacy filter.
+ * @param {Record<string,unknown>} row
+ */
+function recentActivity(row) {
+	const contentId = activityId(row.content_id);
+	if (
+		row.content_id !== null &&
+		row.content_id !== undefined &&
+		typeof row.content_id !== "string" &&
+		typeof row.content_id !== "number"
+	) {
+		return null;
+	}
+	if (
+		isJsonRecord(row.user) &&
+		row.user.username !== undefined &&
+		row.user.username !== null &&
+		typeof row.user.username !== "string"
+	) {
+		return null;
+	}
+	return {
+		id: row.id ? activityId(row.id) : "",
+		parent_id: row.parent_id ? activityId(row.parent_id) : "",
+		content_id: contentId,
+		content_title: typeof row.content_title === "string" ? row.content_title : "",
+		content_type: typeof row.content_type === "string" ? row.content_type : "",
+		timestamp: typeof row.timestamp === "string" ? row.timestamp : "",
+		comment: typeof row.comment === "string" ? row.comment : "",
+		user: { username: actorName(row.user) },
+		owner: typeof row.owner === "string" ? row.owner : actorName(row.owner),
+		created_by: { username: actorName(row.created_by) },
+		maintainer: typeof row.maintainer === "string" ? row.maintainer : "",
+		_recentOwner: typeof row._recentOwner === "string" ? row._recentOwner : "",
+		_evolved: row._evolved === true,
+		source: typeof row.source === "string" ? row.source : "",
+		syncStatus: typeof row.syncStatus === "string" ? row.syncStatus : "",
+		patrolled: typeof row.patrolled === "boolean" ? row.patrolled : undefined,
+		suppressed: row.suppressed === true,
+		toolsAdded: activityNames(row.toolsAdded),
+		toolsRemoved: activityNames(row.toolsRemoved)
+	};
+}
+
+/** @typedef {NonNullable<ReturnType<typeof recentActivity>>} Activity */
 /** @param {{ content_type?: string }} r */
 function isRecentListRow(r) {
 	return RECENT_LIST_TYPES.has(String(r.content_type || ""));
@@ -92,13 +155,13 @@ function recentActionLabel(r) {
  * Only upstream tool revisions have a patch to show. A creation has no parent
  * to compare against, and a local Evolved edit was never sent upstream, so
  * both stay plain text rather than linking somewhere that cannot answer.
- * @param {any} r
+ * @param {Activity} r
  */
 function recentDiffHref(r) {
 	if (r._evolved || r.content_type !== "tool" || !r.content_id || !r.parent_id || !r.id) return "";
 	return `${toolHref(r.content_id)}/history/${encodeURIComponent(String(r.parent_id))}/${encodeURIComponent(String(r.id))}`;
 }
-/** @param {any} r */
+/** @param {Activity} r */
 function recentActionCell(r) {
 	const href = recentDiffHref(r);
 	const label = esc(recentActionLabel(r));
@@ -117,20 +180,19 @@ function recentIsCrawlerActor(value) {
 function recentTitle(r) {
 	return String(r.content_title || r.content_id || "—");
 }
-/** @param {any} r */
+/** @param {Activity} r */
 function ownerFromRecentRow(r) {
 	if (r._recentOwner) return String(r._recentOwner);
 	if (r.maintainer) return String(r.maintainer);
-	if (r.owner && typeof r.owner === "object" && r.owner.username) return String(r.owner.username);
 	if (r.owner) return String(r.owner);
 	if (r.created_by && r.created_by.username) return String(r.created_by.username);
 	return "";
 }
-/** @param {any} r */
+/** @param {Activity} r */
 function recentToolName(r) {
 	return r.content_type === "tool" && r.content_id ? String(r.content_id) : "";
 }
-/** @param {any[]} rows */
+/** @param {Activity[]} rows */
 function applyCachedRecentOwners(rows) {
 	return rows.map((r) => ({
 		...r,
@@ -138,7 +200,7 @@ function applyCachedRecentOwners(rows) {
 			ownerFromRecentRow(r) || (recentToolName(r) ? recentOwnerCacheGet(recentToolName(r)) : undefined) || ""
 	}));
 }
-/** @param {any[]} rows */
+/** @param {Activity[]} rows */
 function missingOwnerNames(rows) {
 	return [
 		...new Set(
@@ -163,31 +225,31 @@ async function enrichRecentOwnersProgressively(names, onOwner) {
 		const params = new URLSearchParams();
 		for (const name of batch) params.append("tool", name);
 		const data = await backendGetJson(`/v1/recent/owners/?${params.toString()}`).catch(() => null);
-		const owners =
-			data && typeof data === "object" && data.owners && typeof data.owners === "object" ? data.owners : {};
-		const meta = data && typeof data === "object" && data.meta && typeof data.meta === "object" ? data.meta : {};
+		const owners = isJsonRecord(data?.owners) ? data.owners : {};
+		const meta = isJsonRecord(data?.meta) ? data.meta : {};
 		for (const name of batch) {
 			const owner = Object.hasOwn(owners, name) ? String(owners[name] || "") : "";
 			// A deferred name hit the server's per-request fetch budget: it is unknown,
 			// not known-ownerless. Caching "" here would make missingOwnerNames() skip
 			// it for the life of the client cache, so leave it out and ask again later.
-			if (meta[name]?.source !== "deferred") recentOwnerCacheSet(name, owner);
+			const source = meta[name];
+			if (!isJsonRecord(source) || source.source !== "deferred") recentOwnerCacheSet(name, owner);
 			onOwner(name, owner);
 		}
 	}
 }
 /**
- * @param {Array<any>} rows
+ * @param {Activity[]} rows
  * @param {string} sort
  * @param {string} dir
- * @returns {Array<any>}
+ * @returns {Activity[]}
  */
 function sortRecentRows(rows, sort, dir) {
 	const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
-	const text = (/** @type {any} */ r, /** @type {string} */ key) => String(r[key] || "").trim();
-	const ts = (/** @type {any} */ r) => new Date(r.timestamp || 0).getTime() || 0;
+	const text = (/** @type {Activity} */ r, /** @type {keyof Activity} */ key) => String(r[key] || "").trim();
+	const ts = (/** @type {Activity} */ r) => new Date(r.timestamp || 0).getTime() || 0;
 	const direction = dir === "asc" ? 1 : -1;
-	/** @param {any} r */
+	/** @param {Activity} r */
 	const value = (r) => {
 		if (sort === "updated") return ts(r);
 		if (sort === "type") return recentTypeLabel(String(r.content_type || ""));
@@ -266,7 +328,7 @@ function recentSelectOptions(options, active) {
 function recentIncludes(value, needle) {
 	return value.toLocaleLowerCase().includes(needle.toLocaleLowerCase());
 }
-/** @param {any} r @param {{ q: string, owner: string, user: string }} state */
+/** @param {Activity} r @param {{ q: string, owner: string, user: string }} state */
 function recentTextFiltersMatch(r, state) {
 	const owner = ownerFromRecentRow(r);
 	const updatedBy = recentUpdatedBy(r);
@@ -286,8 +348,8 @@ function recentTextFiltersMatch(r, state) {
 			// The tools a list row named. They are the only place those names are
 			// written, so without them a search for a tool finds the tool's own
 			// rows but not the list that just added it.
-			...(Array.isArray(r.toolsAdded) ? r.toolsAdded : []),
-			...(Array.isArray(r.toolsRemoved) ? r.toolsRemoved : [])
+			...r.toolsAdded,
+			...r.toolsRemoved
 		].join(" "),
 		state.q
 	);
@@ -336,11 +398,11 @@ function recentToolLinks(names) {
  * edits, and a reader who cannot tell them apart is worse off than one who saw
  * only the generic upstream comment. Returns "" when the backend named nothing,
  * which is every tool row and any list row whose day netted out to no change.
- * @param {{ toolsAdded?: string[], toolsRemoved?: string[] }} r
+ * @param {Activity} r
  */
 function recentToolChangeHTML(r) {
-	const added = Array.isArray(r.toolsAdded) ? r.toolsAdded : [];
-	const removed = Array.isArray(r.toolsRemoved) ? r.toolsRemoved : [];
+	const added = r.toolsAdded;
+	const removed = r.toolsRemoved;
 	if (added.length > 0 && removed.length > 0) {
 		return tWithElements(
 			"parity.recentToolsAddedRemoved",
@@ -359,13 +421,13 @@ function recentToolChangeHTML(r) {
  * The comment cell: named tool changes when the backend resolved any, and the
  * bare upstream comment otherwise. The named form is a span rather than the
  * expandable button, because links may not sit inside a button.
- * @param {any} r
+ * @param {Activity} r
  */
 function recentCommentCell(r) {
 	const changed = recentToolChangeHTML(r);
 	return changed ? `<span class="recent-comment__change">${changed}</span>` : recentComment(r.comment);
 }
-/** @param {any[]} rows @param {{ show: string, status: string, sort: string, dir: string, q: string, owner: string, user: string }} state */
+/** @param {Activity[]} rows @param {{ show: string, status: string, sort: string, dir: string, q: string, owner: string, user: string }} state */
 function visibleRecentRows(rows, state) {
 	const byType = state.show === "all" ? rows : rows.filter((r) => recentFilterKey(r) === state.show);
 	const byStatus = state.status === "all" ? byType : byType.filter((r) => recentReviewState(r) === state.status);
@@ -375,7 +437,7 @@ function visibleRecentRows(rows, state) {
 		state.dir
 	);
 }
-/** @param {any} r */
+/** @param {Activity} r */
 function recentRowHTML(r) {
 	const title = esc(recentTitle(r));
 	const who = recentUpdatedBy(r);
@@ -407,7 +469,7 @@ function recentRowHTML(r) {
 		<td data-label="${t("parity.comment", "Comment")}" class="recent-table__comment">${recentCommentCell(r)}</td>
 	</tr>`;
 }
-/** @param {any[]} rows @param {{ show: string, status: string, sort: string, dir: string, q: string, owner: string, user: string }} state */
+/** @param {Activity[]} rows @param {{ show: string, status: string, sort: string, dir: string, q: string, owner: string, user: string }} state */
 function recentRowsHTML(rows, state) {
 	return (
 		visibleRecentRows(rows, state)
@@ -434,7 +496,7 @@ function ownerSensitiveRecentState(state) {
  * fails closed and the Lists filter comes up empty. Say that it is policy rather
  * than a fault. How many rows were withheld is deliberately not shown: a count
  * would itself disclose that an unpublished list changed.
- * @param {{ listActivityAvailable?: boolean }} data
+ * @param {Record<string,unknown>} data
  */
 function recentListNoticeHTML(data) {
 	if (data.listActivityAvailable !== false) return "";
@@ -449,6 +511,8 @@ export async function viewRecent() {
 	// Local Evolved edits appear at the top of the live feed.
 	const merged = applyCachedRecentOwners(
 		publicActivityRows(demoFeed(DEMO_KEYS.revisions, publicActivityRows(data.results || [])))
+			.map((row) => recentActivity(row))
+			.filter((row) => row !== null)
 	);
 	const showOptions = recentSelectOptions(RECENT_FILTERS, state.show);
 	const statusOptions = recentSelectOptions(RECENT_STATUS_FILTERS, state.status);
