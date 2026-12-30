@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { parseJson } from "../core/json.js";
 import { $, $$, esc } from "../core/dom.js";
 import { apiGetResponse } from "../core/api.js";
 import { t } from "../core/i18n.js";
@@ -240,7 +241,7 @@ function safeHeaders(headers) {
 /** @param {string} text */
 export function formatJsonText(text) {
 	try {
-		return JSON.stringify(JSON.parse(text), null, 2);
+		return JSON.stringify(parseJson(text), null, 2);
 	} catch {
 		return text;
 	}

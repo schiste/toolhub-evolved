@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord, parseJson } from "./json.js";
 import { signedIn, USER } from "./session.js";
 
 export const DEMO_KEYS = {
@@ -31,23 +32,22 @@ export const SOURCE = {
 export const DEMO_NS = "thdemo:";
 /**
  * @param {number} maxAgeMs
- * @returns {[string, { data: any, ts: number }][]}
+ * @returns {[string, { data: unknown, ts: number }][]}
  */
 export function publicApiCacheLoad(maxAgeMs) {
 	try {
 		const raw = localStorage.getItem(PUBLIC_API_CACHE_KEY);
-		const parsed = raw ? JSON.parse(raw) : null;
-		const entries = /** @type {unknown[]} */ (Array.isArray(parsed && parsed.entries) ? parsed.entries : []);
+		const parsed = raw ? parseJson(raw) : null;
+		if (!isJsonRecord(parsed) || !isJsonArray(parsed.entries)) return [];
 		const now = Date.now();
-		/** @type {[string, { data: any, ts: number }][]} */
+		/** @type {[string, { data: unknown, ts: number }][]} */
 		const out = [];
-		for (const item of entries) {
-			if (!Array.isArray(item)) continue;
+		for (const item of parsed.entries) {
+			if (!isJsonArray(item)) continue;
 			const [url, entry] = item;
-			if (typeof url !== "string" || !entry || typeof entry !== "object") continue;
-			const cached = /** @type {{ data?: any, ts?: unknown }} */ (entry);
-			if (typeof cached.ts !== "number") continue;
-			if (now - cached.ts <= maxAgeMs) out.push([url, { data: cached.data, ts: cached.ts }]);
+			if (typeof url !== "string" || !isJsonRecord(entry) || !Object.hasOwn(entry, "data")) continue;
+			if (!validTimestamp(entry.ts, now, maxAgeMs)) continue;
+			out.push([url, { data: entry.data, ts: entry.ts }]);
 		}
 		return out;
 	} catch {
@@ -92,23 +92,30 @@ const TOOL_SUMMARY_CACHE_MAX = 250;
 /* Roughly 48 tools — a full landing page plus recently opened tools — while
    leaving room for the much larger API response cache in the same origin. */
 const TOOL_SUMMARY_CACHE_MAX_CHARS = 400000;
-/** @typedef {{ summary: any, ts: number, view?: string }} StoredToolSummary */
+/** @param {unknown} ts @param {number} now @param {number} lifetime @returns {ts is number} */
+function validTimestamp(ts, now, lifetime) {
+	return typeof ts === "number" && Number.isFinite(ts) && ts <= now && now - ts <= lifetime;
+}
+
+/** @typedef {{ summary: Record<string, unknown>, ts: number, view?: string }} StoredToolSummary */
 /** @returns {Record<string, StoredToolSummary>} */
 export function toolSummaryCacheRead() {
 	try {
 		const now = Date.now();
-		const raw = JSON.parse(localStorage.getItem(TOOL_SUMMARY_CACHE_KEY) || "{}");
-		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+		const raw = parseJson(localStorage.getItem(TOOL_SUMMARY_CACHE_KEY) || "{}");
+		if (!isJsonRecord(raw)) return {};
 		const valid = Object.entries(raw)
-			.filter(([, entry]) => {
-				return (
-					entry &&
-					typeof entry === "object" &&
-					entry.summary &&
-					typeof entry.ts === "number" &&
-					now - entry.ts <= TOOL_SUMMARY_CACHE_TTL_MS
-				);
-			})
+			.filter(
+				/** @returns {pair is [string, StoredToolSummary]} */ (pair) => {
+					const entry = pair[1];
+					return (
+						isJsonRecord(entry) &&
+						isJsonRecord(entry.summary) &&
+						(entry.view === undefined || typeof entry.view === "string") &&
+						validTimestamp(entry.ts, now, TOOL_SUMMARY_CACHE_TTL_MS)
+					);
+				}
+			)
 			.sort(([, a], [, b]) => b.ts - a.ts)
 			.slice(0, TOOL_SUMMARY_CACHE_MAX);
 		return Object.fromEntries(valid);
@@ -149,18 +156,19 @@ const PERSONAL_TOOLS_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 function recentOwnerCacheRead() {
 	try {
 		const now = Date.now();
-		const raw = JSON.parse(localStorage.getItem(RECENT_OWNER_CACHE_KEY) || "{}");
-		if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+		const raw = parseJson(localStorage.getItem(RECENT_OWNER_CACHE_KEY) || "{}");
+		if (!isJsonRecord(raw)) return {};
 		const valid = Object.entries(raw)
-			.filter(([, entry]) => {
-				return (
-					entry &&
-					typeof entry === "object" &&
-					typeof entry.owner === "string" &&
-					typeof entry.ts === "number" &&
-					now - entry.ts <= RECENT_OWNER_CACHE_TTL_MS
-				);
-			})
+			.filter(
+				/** @returns {pair is [string, { owner:string, ts:number }]} */ (pair) => {
+					const entry = pair[1];
+					return (
+						isJsonRecord(entry) &&
+						typeof entry.owner === "string" &&
+						validTimestamp(entry.ts, now, RECENT_OWNER_CACHE_TTL_MS)
+					);
+				}
+			)
 			.sort(([, a], [, b]) => b.ts - a.ts)
 			.slice(0, RECENT_OWNER_CACHE_MAX);
 		return Object.fromEntries(valid);
@@ -198,32 +206,44 @@ export function recentOwnerCacheDelete(name) {
 	recentOwnerCacheWrite(cache);
 }
 
-/**
- * Read a username-scoped browser copy of the account's resolved tools.
- * @param {string} username
- * @returns {{ tools: any[], updatedAt: number } | null}
- */
-export function personalToolsCacheGet(username) {
+/** @typedef {{tools: Record<string, unknown>[], updatedAt: number}} PersonalToolsEntry */
+/** @returns {Record<string,PersonalToolsEntry>} */
+function readPersonalTools() {
 	try {
-		const all = JSON.parse(localStorage.getItem(PERSONAL_TOOLS_CACHE_KEY) || "{}");
-		const entry = all && typeof all === "object" ? all[username] : null;
-		if (!entry || !Array.isArray(entry.tools) || typeof entry.updatedAt !== "number") return null;
-		if (Date.now() - entry.updatedAt > PERSONAL_TOOLS_CACHE_MAX_AGE_MS) return null;
-		return { tools: entry.tools, updatedAt: entry.updatedAt };
+		const raw = parseJson(localStorage.getItem(PERSONAL_TOOLS_CACHE_KEY) || "{}");
+		if (!isJsonRecord(raw)) return {};
+		const now = Date.now();
+		return Object.fromEntries(
+			Object.entries(raw).filter(
+				/** @returns {pair is [string,PersonalToolsEntry]} */ (pair) => {
+					const entry = pair[1];
+					return (
+						isJsonRecord(entry) &&
+						validTimestamp(entry.updatedAt, now, PERSONAL_TOOLS_CACHE_MAX_AGE_MS) &&
+						isJsonArray(entry.tools) &&
+						entry.tools.every(isJsonRecord)
+					);
+				}
+			)
+		);
 	} catch {
-		return null;
+		return {};
 	}
 }
 
-/** @param {string} username @param {any[]} tools */
+/** Read one account's resolved tools. @param {string} username */
+export function personalToolsCacheGet(username) {
+	const all = readPersonalTools();
+	return Object.hasOwn(all, username) ? (all[username] ?? null) : null;
+}
+
+/** @param {string} username @param {Tool[]} tools */
 export function personalToolsCacheSet(username, tools) {
 	try {
-		const raw = JSON.parse(localStorage.getItem(PERSONAL_TOOLS_CACHE_KEY) || "{}");
-		const all = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-		all[username] = { tools: tools.slice(0, 200), updatedAt: Date.now() };
+		const all = { ...readPersonalTools(), [username]: { tools: tools.slice(0, 200), updatedAt: Date.now() } };
 		const bounded = Object.fromEntries(
 			Object.entries(all)
-				.sort(([, a], [, b]) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0))
+				.sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
 				.slice(0, 3)
 		);
 		localStorage.setItem(PERSONAL_TOOLS_CACHE_KEY, JSON.stringify(bounded));
@@ -271,7 +291,22 @@ export const demoStore = {
 	get(k, def) {
 		try {
 			const v = localStorage.getItem(DEMO_NS + k);
-			return v === null ? def : JSON.parse(v);
+			if (v === null) return def;
+			const value = parseJson(v);
+			switch (k) {
+				case DEMO_KEYS.toolNew:
+				case DEMO_KEYS.toolAnnos:
+				case DEMO_KEYS.toolEdits:
+					return isJsonRecord(value) ? value : def;
+				case DEMO_KEYS.favorites:
+				case DEMO_KEYS.lists:
+				case DEMO_KEYS.crawlerUrls:
+				case DEMO_KEYS.revisions:
+				case DEMO_KEYS.auditlogs:
+					return isJsonArray(value) ? value : def;
+				default:
+					return value;
+			}
 		} catch {
 			return def;
 		}
@@ -571,22 +606,53 @@ export function crawlerUrlDelete(url) {
 export function ingestToolinfo(text) {
 	let data;
 	try {
-		data = JSON.parse(text);
+		data = parseJson(text);
 	} catch (e) {
 		return { error: `Invalid JSON: ${/** @type {Error} */ (e).message}` };
 	}
-	const items = Array.isArray(data) ? data : [data];
-	const m = toolNewMap();
+	const items = isJsonArray(data) ? data : [data];
+	/** @type {Record<string, unknown>} */
+	const m = { __proto__: null, ...toolNewMap() };
 	let added = 0,
 		updated = 0;
 	/** @type {string[]} */
 	const errors = [];
 	items.forEach((it, i) => {
-		if (!it || !it.name || !it.title || !it.description || !it.url) {
+		if (
+			!isJsonRecord(it) ||
+			typeof it.name !== "string" ||
+			!it.name ||
+			typeof it.title !== "string" ||
+			!it.title ||
+			typeof it.description !== "string" ||
+			!it.description ||
+			typeof it.url !== "string" ||
+			!it.url
+		) {
 			errors.push(`Item ${i + 1}: missing required name/title/description/url`);
 			return;
 		}
-		const existed = Boolean(m[it.name]);
+		const fields = [it.keywords, it.for_wikis, it.available_ui_languages];
+		if (
+			fields.some(
+				(value) =>
+					value !== undefined &&
+					value !== null &&
+					(!isJsonArray(value) || !value.every((item) => typeof item === "string"))
+			)
+		) {
+			errors.push(`Item ${i + 1}: expected arrays of strings for keywords, wikis and languages`);
+			return;
+		}
+		if (
+			[it.deprecated, it.experimental].some(
+				(flag) => flag !== null && flag !== undefined && typeof flag !== "boolean" && flag !== 1 && flag !== 0
+			)
+		) {
+			errors.push(`Item ${i + 1}: expected boolean flags or zero and one`);
+			return;
+		}
+		const existed = Object.hasOwn(m, it.name);
 		m[it.name] = stampSyncMeta(
 			{
 				title: it.title,

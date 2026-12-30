@@ -646,3 +646,56 @@ test("fromCsv splits, trims, and drops empties", () => {
 	assert.deepEqual(util.fromCsv(null), []);
 	assert.deepEqual(util.fromCsv(undefined), []);
 });
+
+test("cache readers discard wrong-shaped entries and preserve valid neighbors", () => {
+	const ts = Date.now();
+	localStorage.setItem(
+		"toolhub-api-cache:v1",
+		JSON.stringify({
+			entries: [
+				["/ok", { data: false, ts }],
+				["/missing", { ts }],
+				["bad", null]
+			]
+		})
+	);
+	assert.deepEqual(store.publicApiCacheLoad(10000), [["/ok", { data: false, ts }]]);
+	localStorage.setItem(
+		"toolhub-tool-summaries:v1",
+		JSON.stringify({ bad: { summary: "bad", ts }, good: { summary: {}, ts } })
+	);
+	assert.deepEqual(store.toolSummaryCacheRead(), { good: { summary: {}, ts } });
+	localStorage.setItem(
+		"toolhub-personal-tools:v2",
+		JSON.stringify({ broken: null, invalid: { tools: [null], updatedAt: ts } })
+	);
+	assert.equal(store.personalToolsCacheGet("invalid"), null);
+	store.personalToolsCacheSet("Ada", [{ name: "alpha" }]);
+	assert.deepEqual(store.personalToolsCacheGet("Ada").tools, [{ name: "alpha" }]);
+});
+test("known overlay keys reject incorrect containers while custom keys retain JSON values", () => {
+	store.demoStore.set("favorites", { name: "oops" });
+	store.demoStore.set("toolEdits", ["oops"]);
+	store.demoStore.set("custom", false);
+	assert.deepEqual(store.demoStore.get("favorites", []), []);
+	assert.deepEqual(store.demoStore.get("toolEdits", {}), {});
+	assert.equal(store.demoStore.get("custom"), false);
+});
+test("toolinfo imports report invalid field types without dropping adjacent records", () => {
+	const record = { name: "sample", title: "Sample", description: "Description", url: "https://example.org" };
+	const result = store.ingestToolinfo(
+		JSON.stringify([{ ...record, name: 3 }, { ...record, keywords: "text" }, { ...record, title: true }, record])
+	);
+	assert.equal(result.added, 1);
+	assert.equal(result.updated, 0);
+	assert.equal(result.errors.length, 3);
+	assert.deepEqual(Object.keys(store.toolNewMap()), ["sample"]);
+});
+
+test("toolinfo imports distinguish own names and boolean flags", () => {
+	const row = { name: "__proto__", title: "Own name", description: "Description", url: "https://example.org" };
+	const result = store.ingestToolinfo(JSON.stringify([row, { ...row, name: "second", experimental: "false" }]));
+	assert.equal(result.errors.length, 1);
+	assert.equal(result.added, 1);
+	assert.deepEqual(Object.keys(store.toolNewMap()), ["__proto__"]);
+});
