@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { officialListSource } from "../lib/core/tool-normalizer.js";
-import { isJsonRecord } from "../lib/core/json.js";
+import {
+	retryListPublication,
+	publishList,
+	deleteOfficialList,
+	discardListFallback
+} from "../lib/core/list-publishing.js";
+import { publicLists, publicList, editableList, searchListCandidates } from "../lib/core/list-catalog.js";
 import { $, $input, dirAttrs, esc, textAttrs } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
-import {
-	ApiError,
-	apiGet,
-	backendErrorExplanation,
-	clearApiCache,
-	getToolsByName,
-	normalizeList,
-	normalizeTool
-} from "../lib/core/api.js";
+import { ApiError, backendErrorExplanation, getToolsByName } from "../lib/core/api.js";
 import {
 	attachEndorsements,
 	attachEvolvedSummaries,
@@ -19,13 +16,12 @@ import {
 	rankFitsFirst
 } from "../lib/core/signals.js";
 import { signedIn } from "../lib/core/session.js";
-import { lifecycleMeta, officialWrite, officialWriteAvailable } from "../lib/core/serversync.js";
+import { officialWriteAvailable } from "../lib/core/serversync.js";
 import { listHref, navigateTo } from "../lib/core/routing.js";
 import {
 	demoListDelete,
 	demoListGet,
 	demoListNew,
-	demoListSave,
 	demoLists,
 	favNames,
 	isDemoListId,
@@ -41,18 +37,6 @@ import { grid } from "../lib/organisms/grid.js";
 import { listCard, listCardData } from "../lib/organisms/list-card.js";
 import { toolCard } from "../lib/organisms/tool-card.js";
 import { viewNotFound } from "./static-routes.js";
-
-/** @param {{ id: string, title: string, description: string, tools: string[] }} list */
-function officialListPayload(list) {
-	return {
-		clientId: list.id,
-		title: list.title,
-		description: list.description || null,
-		published: true,
-		tools: list.tools,
-		comment: "Published from Toolhub Evolved"
-	};
-}
 
 /**
  * @param {{ title?: string, description?: string, tools?: string[] }} source
@@ -96,18 +80,8 @@ function setupListRetry(work) {
 		out.className = "at__result";
 		out.textContent = t("lists.publishingToToolhub", "Publishing to official Toolhub…");
 		try {
-			const res = await officialWrite("POST", `/v1/write/lists/${encodeURIComponent(work.id)}/retry/`);
+			const res = await retryListPublication(work);
 			if (res?.result === SYNC_STATUS.localFallback) {
-				const local = res.local && typeof res.local === "object" ? res.local : null;
-				demoListSave(
-					{
-						id: String(local?.id || work.id),
-						title: local?.title || work.title,
-						description: local?.description || work.description,
-						tools: Array.isArray(local?.tools) ? local.tools : work.tools
-					},
-					lifecycleMeta(res)
-				);
 				out.className = "at__result at__result--err";
 				out.textContent = t(
 					"lists.officialWriteFailed",
@@ -116,8 +90,6 @@ function setupListRetry(work) {
 				);
 				return;
 			}
-			demoListDelete(work.id);
-			clearApiCache();
 			const officialId = res?.toolhub?.id;
 			navigateTo(officialId ? listHref(String(officialId)) : "/lists");
 		} catch (error) {
@@ -144,8 +116,7 @@ function setupListDelete(work, officialEditing) {
 			out.className = "at__result";
 			out.textContent = t("lists.publishingToToolhub", "Publishing to official Toolhub…");
 			try {
-				await officialWrite("DELETE", `/v1/write/lists/${encodeURIComponent(work.id)}/`);
-				clearApiCache();
+				await deleteOfficialList(work.id);
 				navigateTo("/lists");
 				return;
 			} catch (error) {
@@ -160,7 +131,7 @@ function setupListDelete(work, officialEditing) {
 		}
 		if (officialWriteAvailable()) {
 			try {
-				await officialWrite("DELETE", `/v1/write/lists/${encodeURIComponent(work.id)}/fallback/`);
+				await discardListFallback(work.id);
 			} catch (error) {
 				out.className = "at__result at__result--err";
 				out.textContent = t(
@@ -192,8 +163,7 @@ function withFieldProvenance(html, label, meta) {
 /* ---- Lists overview + list detail -------------------------------------- */
 export async function viewLists() {
 	// Stryker disable next-line ObjectLiteral: `{}` is equivalent to `{ results: [] }` because the value is read as `.results || []`.
-	const data = await apiGet("/lists/", { page_size: "30" }).catch(() => ({ results: [] }));
-	const live = (data.results || []).filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
+	const live = await publicLists();
 	// Signed-in local Evolved lists appear first, clearly tagged.
 	const mine = signedIn() ? demoLists().map((list) => listCardData(list)) : [];
 	const all = [...mine, ...live];
@@ -229,7 +199,7 @@ export async function viewList(id) {
 		demoTag = ` ${syncBadge(d)}`;
 	} else {
 		try {
-			l = normalizeList(await apiGet(`/lists/${encodeURIComponent(id)}/`));
+			l = await publicList(id);
 			tools = l.tools;
 		} catch (error) {
 			// 404 → the list is genuinely absent; anything else is an outage and
@@ -342,9 +312,8 @@ export function viewListEdit(id = null) {
 	const src = localList || (editing ? null : demoListNew());
 	if (src) return renderListEdit(src, { editing, officialEditing: false });
 	if (editing) {
-		return Promise.resolve(apiGet(`/lists/${encodeURIComponent(id)}/`))
-			.then((raw) => {
-				const official = officialListSource(id, raw);
+		return editableList(id)
+			.then((official) => {
 				return official ? renderListEdit(official, { editing: true, officialEditing: true }) : viewNotFound();
 			})
 			.catch((error) => {
@@ -474,8 +443,7 @@ function renderListEdit(src, { editing, officialEditing }) {
 			if (!q) return;
 			resultsEl.innerHTML = `<p class="le__searching">${t("lists.searching", "Searching…")}</p>`;
 			try {
-				const data = await apiGet("/search/tools/", { q, page_size: "8" });
-				const rows = (data.results || []).map((tool) => normalizeTool(tool));
+				const rows = await searchListCandidates(q);
 				resultsEl.innerHTML =
 					rows.length > 0
 						? rows
@@ -536,25 +504,7 @@ function renderListEdit(src, { editing, officialEditing }) {
 				out.className = "at__result";
 				out.textContent = t("lists.publishingToToolhub", "Publishing to official Toolhub…");
 				try {
-					const res = await officialWrite(
-						officialEditing ? "PUT" : "POST",
-						officialEditing ? `/v1/write/lists/${encodeURIComponent(work.id)}/` : "/v1/write/lists/",
-						officialListPayload(work)
-					);
-					const local = res?.local && typeof res.local === "object" ? res.local : null;
-					if (local) {
-						demoListSave(
-							{
-								id: String(local.id || work.id),
-								title: local.title || work.title,
-								description: local.description || work.description,
-								tools: Array.isArray(local.tools) ? local.tools : work.tools
-							},
-							lifecycleMeta(res)
-						);
-					} else if (!officialEditing) {
-						demoListDelete(work.id);
-					}
+					const res = await publishList(work, officialEditing);
 					if (res?.result === SYNC_STATUS.localFallback) {
 						out.className = "at__result at__result--err";
 						out.textContent = t(
@@ -564,7 +514,6 @@ function renderListEdit(src, { editing, officialEditing }) {
 						);
 						return;
 					}
-					clearApiCache();
 					const officialId = res?.toolhub?.id;
 					navigateTo(officialId ? listHref(String(officialId)) : listHref(work.id));
 					return;

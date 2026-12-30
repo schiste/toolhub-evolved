@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { apiGet, normalizeList, normalizeTool } from "./api.js";
+import { isJsonRecord } from "./json.js";
+import { officialListSource } from "./tool-normalizer.js";
+
+export async function publicLists() {
+	const data = await apiGet("/lists/", { page_size: "30" }).catch(() => ({ results: [] }));
+	return (data.results || []).filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
+}
+
+/** @param {string} id */
+function listRecord(id) {
+	return apiGet(`/lists/${encodeURIComponent(id)}/`);
+}
+
+/** @param {string} id */
+export async function publicList(id) {
+	return normalizeList(await listRecord(id));
+}
+
+/** @param {string} id */
+export async function editableList(id) {
+	return officialListSource(id, await listRecord(id));
+}
+
+/** @param {string} q */
+export async function searchListCandidates(q) {
+	const data = await apiGet("/search/tools/", { q, page_size: "8" });
+	return (data.results || []).map((tool) => normalizeTool(tool));
+}
