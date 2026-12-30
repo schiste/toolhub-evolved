@@ -85,3 +85,43 @@ test("mountChangeReview reset invalidates a previously confirmed signature", () 
 	assert.equal(review.shouldProceed(changes), false);
 	assert.equal(document.querySelector("[data-change-review]").hidden, false);
 });
+
+test("confirmation expires when validation prevents this submit from reaching the review", () => {
+	document.body.innerHTML = '<form><div class="le__actions"></div></form>';
+	const form = document.querySelector("form");
+	const review = mountChangeReview(form);
+	const changes = fieldChanges([{ key: "title", label: "Title", before: "Old", after: "New" }]);
+	let submits = 0;
+	form.addEventListener("submit", (event) => {
+		event.preventDefault();
+		submits += 1;
+	});
+	assert.equal(review.shouldProceed(changes), false);
+	const confirm = form.querySelector("[data-change-review-confirm]");
+	confirm.click();
+	assert.equal(submits, 1);
+	assert.equal(review.shouldProceed(changes), false);
+	review.hide();
+	confirm.click();
+	assert.equal(submits, 1);
+});
+
+test("a mismatched review invalidates the first confirmation without hiding the new review", () => {
+	document.body.innerHTML = '<form><div class="le__actions"></div></form>';
+	const form = document.querySelector("form");
+	const review = mountChangeReview(form);
+	const changes = (after) => fieldChanges([{ key: "title", label: "Title", before: "Old", after }]);
+	const results = [];
+	form.addEventListener("submit", (event) => {
+		event.preventDefault();
+		results.push(review.shouldProceed(changes("Different")));
+	});
+	assert.equal(review.shouldProceed(changes("First")), false);
+	form.querySelector("[data-change-review-confirm]").click();
+	assert.deepEqual(results, [false]);
+	assert.equal(form.querySelector("[data-change-review]").hidden, false);
+	assert.ok(form.textContent.includes("Different"));
+	assert.equal(review.shouldProceed(changes("First")), false);
+	form.querySelector("[data-change-review-edit]").click();
+	assert.equal(form.querySelector("[data-change-review]").hidden, true);
+});

@@ -133,3 +133,61 @@ test("report text and consent survive review and editing without creating markup
 	assert.equal(document.querySelector("[name=description]").value, description);
 	assert.equal(document.querySelector("[name=includeConsole]").checked, true);
 });
+
+function reviewIssue(title) {
+	document.querySelector("[name=title]").value = title;
+	document.querySelector("[name=description]").value = "Diagnostic details";
+	document.querySelector("[data-issue-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+}
+
+test("a late publication cannot replace a reopened draft", async () => {
+	const request = Promise.withResolvers();
+	serverWrite.mockReturnValueOnce(request.promise);
+	const open = document.querySelector("[data-issue-trigger-public]");
+	open.click();
+	reviewIssue("First");
+	document.querySelector("[data-issue-publish]").click();
+	document.querySelector("[data-issue-close]").click();
+	open.click();
+	reviewIssue("Second");
+	request.resolve({ number: 9, url: "https://example.org/9" });
+	await request.promise;
+	assert.equal(document.querySelector("[data-issue-title]").textContent, "Second");
+	assert.equal(document.querySelector("[data-issue-publish]").disabled, false);
+});
+
+test("back to edit ignores a stale failure and cannot publish without fresh review", async () => {
+	const request = Promise.withResolvers();
+	serverWrite.mockReturnValueOnce(request.promise);
+	document.querySelector("[data-issue-trigger-public]").click();
+	reviewIssue("First");
+	document.querySelector("[data-issue-publish]").click();
+	document.querySelector("[data-issue-back]").click();
+	assert.equal(document.querySelector("[name=title]").value, "First");
+	reviewIssue("Updated");
+	request.reject(new Error("stale failure"));
+	await request.promise.catch(() => undefined);
+	assert.equal(document.querySelector("[data-issue-error]").textContent, "");
+	assert.equal(document.querySelector("[data-issue-title]").textContent, "Updated");
+});
+
+test("only one publish can be pending and a current failure allows retry", async () => {
+	const request = Promise.withResolvers();
+	serverWrite.mockReturnValueOnce(request.promise).mockResolvedValue({ number: 10, url: "https://example.org/10" });
+	document.querySelector("[data-issue-trigger-public]").click();
+	reviewIssue("Retry");
+	const button = document.querySelector("[data-issue-publish]");
+	button.click();
+	assert.equal(button.disabled, true);
+	button.disabled = false;
+	button.click();
+	assert.equal(serverWrite.mock.calls.length, 1);
+	request.resolve(null);
+	await request.promise;
+	assert.match(document.querySelector("[data-issue-error]").textContent, /no issue number/);
+	document.querySelector("[data-issue-publish]").click();
+	await Promise.resolve();
+	assert.equal(serverWrite.mock.calls.length, 2);
+	assert.equal(serverWrite.mock.calls[0][2].clientId, serverWrite.mock.calls[1][2].clientId);
+	assert.match(document.querySelector("#issue-drawer-body").textContent, /Issue published/);
+});

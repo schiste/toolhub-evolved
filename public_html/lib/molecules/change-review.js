@@ -238,51 +238,70 @@ export function mountChangeReview(form, options = {}) {
 	if (!region) throw new Error("mountChangeReview could not create the review region");
 	const mountedRegion = region;
 	const list = /** @type {HTMLElement} */ ($("[data-change-review-list]", mountedRegion));
-	let pendingSignature = "";
-	let confirmedSignature = "";
+	/** @typedef {{phase:"editing"} | {phase:"review",signature:string,changes:FieldChange[]} | {phase:"confirmed",signature:string}} ReviewState */
+	/** @type {ReviewState} */
+	let state = { phase: "editing" };
 
-	/** @param {FieldChange[]} changes */
-	function render(changes) {
-		pendingSignature = changeSignature(changes);
-		list.innerHTML = changes.map((change) => renderChange(change)).join("");
-		mountedRegion.hidden = false;
-		if (typeof mountedRegion.scrollIntoView === "function") mountedRegion.scrollIntoView({ block: "nearest" });
-		const confirm = $("[data-change-review-confirm]", mountedRegion);
-		if (confirm) confirm.focus();
+	/** @param {ReviewState} next */
+	function render(next) {
+		state = next;
+		switch (next.phase) {
+			case "editing":
+				mountedRegion.hidden = true;
+				list.innerHTML = "";
+				return;
+			case "confirmed":
+				mountedRegion.hidden = true;
+				return;
+			case "review": {
+				list.innerHTML = next.changes.map((change) => renderChange(change)).join("");
+				mountedRegion.hidden = false;
+				if (typeof mountedRegion.scrollIntoView === "function") {
+					mountedRegion.scrollIntoView({ block: "nearest" });
+				}
+				const confirm = $("[data-change-review-confirm]", mountedRegion);
+				if (confirm) confirm.focus();
+				return;
+			}
+		}
 	}
 
 	function hide() {
-		mountedRegion.hidden = true;
-		pendingSignature = "";
-		list.innerHTML = "";
+		render({ phase: "editing" });
 	}
 
 	mountedRegion.addEventListener("click", (event) => {
 		const target = /** @type {EventTarget} */ (event.target);
+		if (state.phase !== "review") return;
 		if (target.closest("[data-change-review-confirm]")) {
-			confirmedSignature = pendingSignature;
-			mountedRegion.hidden = true;
-			form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+			render({ phase: "confirmed", signature: state.signature });
+			// Authorization is for this synchronous submit only. Validation can
+			// return early, or a mismatch can render a fresh review during dispatch.
+			try {
+				form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
+			} finally {
+				expireConfirmation();
+			}
 			return;
 		}
 		if (target.closest("[data-change-review-edit]")) hide();
 	});
 
+	function expireConfirmation() {
+		if (state.phase === "confirmed") hide();
+	}
+
 	return {
 		hide,
-		reset() {
-			confirmedSignature = "";
-			hide();
-		},
+		reset: hide,
 		/** @param {FieldChange[]} changes */
 		shouldProceed(changes) {
 			const signature = changeSignature(changes);
-			if (confirmedSignature === signature) {
-				confirmedSignature = "";
+			if (state.phase === "confirmed" && state.signature === signature) {
 				hide();
 				return true;
 			}
-			render(changes);
+			render({ phase: "review", signature, changes });
 			return false;
 		}
 	};

@@ -19,8 +19,14 @@ import { icon } from "../atoms/icon.js";
 let contextProvider = null;
 /** @type {HTMLElement | null} */
 let lastFocus = null;
-/** @type {IssueDraft | null} */
-let draft = null;
+/**
+ * @typedef {{phase:"publishing",draft:IssueDraft}} Publication
+ * @typedef {{phase:"closed"} | {phase:"guest"} | {phase:"editing",draft:IssueDraft|null}
+ * | {phase:"review",draft:IssueDraft,message:string} | Publication
+ * | {phase:"published",issue:import("../core/server-payloads.js").PublishedIssue}} DrawerState
+ */
+/** @type {DrawerState} */
+let issueDrawerState = { phase: "closed" };
 
 /** @param {() => Record<string,unknown>} provider */
 export function setIssueContext(provider) {
@@ -146,9 +152,8 @@ function successHTML(result) {
 	</div>`;
 }
 
-function showForm() {
-	const target = body();
-	if (!target) return;
+/** @param {HTMLElement} target @param {IssueDraft | null} draft */
+function showForm(target, draft) {
 	target.innerHTML = formHTML();
 	const title = $input("[name=title]", target);
 	const description = $input("[name=description]", target);
@@ -161,25 +166,53 @@ function showForm() {
 	focusFirst();
 }
 
-function showContent() {
-	if (signedIn()) {
-		showForm();
-		return;
-	}
+/** @param {DrawerState} next */
+function renderIssueDrawer(next) {
+	issueDrawerState = next;
 	const target = body();
-	if (target) target.innerHTML = loginHTML();
-	focusFirst();
+	if (!target) return;
+	switch (next.phase) {
+		case "closed":
+			target.replaceChildren();
+			return;
+		case "guest":
+			target.innerHTML = loginHTML();
+			focusFirst();
+			return;
+		case "editing":
+			showForm(target, next.draft);
+			return;
+		case "review": {
+			const { draft } = next;
+			target.innerHTML = reviewHTML();
+			fillSummary(target, draft.context);
+			setText(target, "[data-issue-title]", draft.title);
+			setText(target, "[data-issue-description]", draft.description);
+			setText(target, ".issue-drawer__context-json", JSON.stringify(draft.context, null, 2));
+			setError(next.message);
+			focusFirst();
+			return;
+		}
+		case "publishing": {
+			const button = $("[data-issue-publish]", target);
+			if (button instanceof HTMLButtonElement) button.disabled = true;
+			setError("");
+			return;
+		}
+		case "published":
+			target.innerHTML = successHTML(next.issue);
+			return;
+	}
 }
 
 function open() {
 	const root = drawer();
 	if (!root) return;
 	lastFocus = /** @type {HTMLElement | null} */ (document.activeElement);
-	draft = null;
 	root.classList.remove("hidden");
 	root.setAttribute("aria-hidden", "false");
 	document.body.classList.add("issue-drawer-open");
-	showContent();
+	renderIssueDrawer(signedIn() ? { phase: "editing", draft: null } : { phase: "guest" });
 }
 
 function close() {
@@ -188,7 +221,7 @@ function close() {
 	root.classList.add("hidden");
 	root.setAttribute("aria-hidden", "true");
 	document.body.classList.remove("issue-drawer-open");
-	draft = null;
+	renderIssueDrawer({ phase: "closed" });
 	lastFocus?.focus();
 	lastFocus = null;
 }
@@ -201,24 +234,21 @@ function setError(message) {
 	node.hidden = !message;
 }
 
-async function publish() {
-	if (!draft) {
-		return;
-	}
-	const button = /** @type {HTMLButtonElement | null} */ ($("[data-issue-publish]", body() ?? undefined));
-	if (button?.disabled) return;
-	if (button) button.disabled = true;
-	setError("");
+/** Each attempt owns its completion until Back, Close, or another open replaces it.
+ * @param {Publication} attempt
+ */
+async function publish(attempt) {
+	renderIssueDrawer(attempt);
 	try {
-		const result = await publishApprovedIssue(draft);
+		const result = await publishApprovedIssue(attempt.draft);
+		if (issueDrawerState !== attempt) return;
 		if (!result?.number || !result.url) {
 			throw new Error(t("issueReport.invalidResponse", "GitHub returned no issue number."));
 		}
-		const target = body();
-		if (target) target.innerHTML = successHTML(result);
+		renderIssueDrawer({ phase: "published", issue: result });
 	} catch (error) {
-		setError(backendErrorExplanation(error));
-		if (button) button.disabled = false;
+		if (issueDrawerState !== attempt) return;
+		renderIssueDrawer({ phase: "review", draft: attempt.draft, message: backendErrorExplanation(error) });
 	}
 }
 
@@ -250,32 +280,27 @@ export function initIssueDrawer() {
 			return;
 		}
 		if (target?.closest("[data-issue-back]")) {
-			showForm();
+			if (issueDrawerState.phase === "review" || issueDrawerState.phase === "publishing") {
+				renderIssueDrawer({ phase: "editing", draft: issueDrawerState.draft });
+			}
 			return;
 		}
-		if (target?.closest("[data-issue-publish]")) {
-			publish();
+		if (target?.closest("[data-issue-publish]") && issueDrawerState.phase === "review") {
+			publish({ phase: "publishing", draft: issueDrawerState.draft });
 		}
 	});
 	root.addEventListener("submit", (event) => {
 		if (!(event.target instanceof Element) || !event.target.matches("[data-issue-form]")) return;
 		event.preventDefault();
+		if (issueDrawerState.phase !== "editing") return;
 		const values = readForm();
 		if (!values.title || !values.description) return;
-		draft = {
+		const draft = {
 			...values,
 			context: contextSnapshot(values.includeConsole),
-			clientId: draft?.clientId || newClientId()
+			clientId: issueDrawerState.draft?.clientId || newClientId()
 		};
-		const target = body();
-		if (target) {
-			target.innerHTML = reviewHTML();
-			fillSummary(target, draft.context);
-			setText(target, "[data-issue-title]", draft.title);
-			setText(target, "[data-issue-description]", draft.description);
-			setText(target, ".issue-drawer__context-json", JSON.stringify(draft.context, null, 2));
-		}
-		focusFirst();
+		renderIssueDrawer({ phase: "review", draft, message: "" });
 	});
 	document.addEventListener("keydown", (event) => {
 		if (event.key === "Escape" && !root.classList.contains("hidden")) close();
