@@ -75,15 +75,15 @@ def test_hot_endpoint_urls_cover_spa_entrypoints_and_search_terms(monkeypatch):
 def test_the_audit_page_asks_for_a_page_size_the_prewarmer_keeps_hot(monkeypatch):
     """/v1/catalog/auditlogs/ is answered only from the replica, keyed on the
     exact url including its query string. A page_size nothing prewarms is a 503,
-    and views/audit.js turns a failed read into an empty feed -- so a mismatch
+    and lib/core/history.js turns a failed read into an empty feed -- so a mismatch
     here does not look like a bug, it looks like a catalog where nothing has
     ever changed. Assert against the number the view actually asks for rather
     than a copy of it, since a copy drifts in exactly the same silence.
     """
     monkeypatch.setenv("TOOLHUB_API_BASE", "https://toolhub.example")
-    source = (ROOT / "public_html" / "views" / "audit.js").read_text(encoding="utf-8")
+    source = (ROOT / "public_html" / "lib" / "core" / "history.js").read_text(encoding="utf-8")
     asked = re.search(r'apiGet\(\s*"/auditlogs/"\s*,\s*\{\s*page_size:\s*"(\d+)"', source)
-    assert asked is not None, "views/audit.js no longer reads /auditlogs/ with a literal page_size"
+    assert asked is not None, "lib/core/history.js no longer reads /auditlogs/ with a literal page_size"
 
     urls = [cache_prewarm.url_for_endpoint(endpoint) for endpoint in cache_prewarm.hot_endpoints()]
 
@@ -93,9 +93,9 @@ def test_the_audit_page_asks_for_a_page_size_the_prewarmer_keeps_hot(monkeypatch
 def test_the_history_page_asks_for_a_page_size_the_prewarmer_uses(monkeypatch):
     """Same coupling as the audit feed, and the same silent failure if it drifts."""
     monkeypatch.setenv("TOOLHUB_API_BASE", "https://toolhub.example")
-    source = (ROOT / "public_html" / "views" / "tool.js").read_text(encoding="utf-8")
+    source = (ROOT / "public_html" / "lib" / "core" / "tool-detail.js").read_text(encoding="utf-8")
     asked = re.search(r"/revisions/`,\s*\{\s*page_size:\s*\"(\d+)\"", source)
-    assert asked is not None, "views/tool.js no longer reads /revisions/ with a literal page_size"
+    assert asked is not None, "lib/core/tool-detail.js no longer reads /revisions/ with a literal page_size"
 
     assert cache_prewarm.REVISIONS_PAGE_SIZE == asked.group(1)
 

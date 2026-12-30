@@ -21,7 +21,7 @@ CACHEABLE_MAX_STATUS = 300
 REFRESH_AHEAD_SECONDS = 70
 TRANSIENT_UPSTREAM_STATUSES = {502, 503, 504}
 DEFAULT_SEARCH_QUERIES = ("wikidata", "commons", "toolforge", "template", "bot")
-# views/tool.js asks for twenty, and the replica is keyed on the exact url, so
+# lib/core/tool-detail.js asks for twenty, and the replica is keyed on the exact url, so
 # this has to stay that number.
 REVISIONS_PAGE_SIZE = "20"
 # Revision history is per tool and so unbounded; it cannot join the static hot
@@ -105,7 +105,7 @@ def hot_endpoints() -> tuple[HotEndpoint, ...]:
         HotEndpoint("/api/recent/", (("page_size", "30"),)),
         HotEndpoint("/api/crawler/runs/", (("page_size", "12"),)),
         # The audit feed is served straight from the replica, keyed on the exact
-        # url, so this page_size has to be the one views/audit.js asks for or the
+        # url, so this page_size has to be the one lib/core/history.js asks for or the
         # page gets a 503 it silently renders as "no audit entries".
         HotEndpoint("/api/auditlogs/", (("page_size", "25"),)),
         HotEndpoint("/api/schema/"),
