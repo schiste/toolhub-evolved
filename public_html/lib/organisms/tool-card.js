@@ -15,12 +15,12 @@ import { healthScoreChip, readToolSummary } from "../molecules/tool-health-summa
 export const CARD_TAG_LIMIT = 2;
 export const CARD_AUTHOR_TEXT_LIMIT = 42;
 
-/** @param {Tool} tool */
+/** @param {Partial<Pick<Tool,"maintainer"|"authors">>} tool */
 function authorNames(tool) {
-	const values = Array.isArray(tool.authors) && tool.authors.length > 0 ? tool.authors : [tool.maintainer];
+	const values = tool.authors?.length ? tool.authors : [tool.maintainer ?? ""];
 	const seen = new Set();
 	return values
-		.map((name) => String(name || "").trim())
+		.map((name) => name.trim())
 		.filter((name) => {
 			const key = name.toLowerCase();
 			if (!name || seen.has(key)) return false;
@@ -31,34 +31,29 @@ function authorNames(tool) {
 
 /** @param {Tool} tool @param {ToolSummary} evolvedSummary */
 function relationshipPeople(tool, evolvedSummary) {
-	const summaryPeople = Array.isArray(evolvedSummary?.maintainer?.people) ? evolvedSummary.maintainer.people : [];
+	const summaryPeople = evolvedSummary.maintainer?.people ?? [];
 	const accountPerson = tool.accountPerson?.id
 		? [{ ...tool.accountPerson, relationships: tool.accountRelationships || [] }]
 		: [];
 	/** @type {Map<string,RelationshipPerson>} */
 	const byId = new Map();
 	for (const person of [...summaryPeople, ...(tool.relationshipPeople || []), ...accountPerson]) {
-		if (!person?.id) continue;
+		if (!person.id) continue;
 		const previous = byId.get(person.id);
 		byId.set(person.id, {
 			...previous,
 			...person,
-			relationships: [...(previous?.relationships || []), ...(person.relationships || [])]
+			relationships: [...(previous?.relationships || []), ...person.relationships]
 		});
 	}
 	return [...byId.values()];
 }
 
-/** @param {Tool} tool @param {string} name @param {RelationshipPerson[]} people */
+/** @param {Partial<Pick<Tool,"authorObjs">>} tool @param {string} name @param {RelationshipPerson[]} people */
 function authorLink(tool, name, people) {
 	const person = personForRelationshipLabel(people, name, "author");
 	if (person?.id) return personHref(person);
-	const record = (tool.authorObjs || []).find(
-		(author) =>
-			String(author?.name || "")
-				.trim()
-				.toLowerCase() === name.toLowerCase()
-	);
+	const record = (tool.authorObjs || []).find((author) => author.name.trim().toLowerCase() === name.toLowerCase());
 	const handle = String(record?.wikiUsername || record?.developerUsername || "").trim();
 	return handle ? authorHref(handle) : null;
 }
@@ -95,8 +90,8 @@ function compactAuthorNames(names) {
 /** @param {ToolSummary} summary */
 function hasConfirmedMaintainer(summary) {
 	return (
-		String(summary?.maintainerDimension?.status || "") === "verified-maintainer" ||
-		Number(summary?.maintainer?.healthCounts?.verifiedPeople || 0) > 0
+		String(summary.maintainerDimension?.status || "") === "verified-maintainer" ||
+		Number(summary.maintainer?.healthCounts?.verifiedPeople || 0) > 0
 	);
 }
 
@@ -159,7 +154,7 @@ function maintainerByline(tool, evolvedSummary) {
 			const name = String(person.displayName || t("toolCard.unknownMaintainer", "Unknown"));
 			const confirmed = relationshipsForRole(person, "maintainer").some(
 				(/** @type {AccountToolRelationship} */ relationship) =>
-					relationship?.status === "verified" || relationship?.isVerified
+					relationship.status === "verified" || relationship.isVerified
 			);
 			return `<a class="tcard__maint-name${confirmed ? " tcard__maint-name--confirmed" : ""}" href="${esc(personHref(person))}"><span class="tcard__maint-text"${dirAttrs(name)}>${esc(name)}</span></a>`;
 		})
@@ -170,8 +165,8 @@ function maintainerByline(tool, evolvedSummary) {
 
 /** @param {ToolSummary} summary */
 function cardHealthScore(summary) {
-	const score = Number(summary?.health?.score);
-	const unknown = !summary?.health || String(summary.health.grade || "") === "unknown" || !Number.isFinite(score);
+	const score = Number(summary.health?.score);
+	const unknown = !summary.health || String(summary.health.grade || "") === "unknown" || !Number.isFinite(score);
 	if (unknown) {
 		const label = t("toolCard.healthUnknown", "Health score unknown");
 		return `<span class="tcard__health-dash" title="${esc(label)}" aria-label="${esc(label)}">—</span>`;
@@ -181,12 +176,28 @@ function cardHealthScore(summary) {
 
 /** @param {ToolSummary} summary */
 function healthCornerClass(summary) {
-	const grade = String(summary?.health?.grade || "unknown");
+	const grade = String(summary.health?.grade || "unknown");
 	if (grade === "strong") return " tcard--health-legendary";
 	if (grade === "good") return " tcard--health-great";
 	if (grade === "needs-attention") return " tcard--health-needs-attention";
-	if (grade === "unknown" || !Number.isFinite(Number(summary?.health?.score))) return " tcard--health-unknown";
+	if (grade === "unknown" || !Number.isFinite(Number(summary.health?.score))) return " tcard--health-unknown";
 	return " tcard--health-risk";
+}
+
+/** @param {string[]} [allk] */
+function cardTags(allk = []) {
+	// (3) Tags: 2 + "+N" overflow chip so every card is the same height.
+
+	return (
+		allk
+			.slice(0, CARD_TAG_LIMIT)
+			.map(
+				(k) =>
+					`<a class="tag" href="/search?keywords__term=${encodeURIComponent(k)}"${dirAttrs(k)}>${esc(k)}</a>`
+			)
+			.join("") +
+		(allk.length > CARD_TAG_LIMIT ? `<span class="tag tag--more">+${allk.length - CARD_TAG_LIMIT}</span>` : "")
+	);
 }
 
 /**
@@ -195,17 +206,7 @@ function healthCornerClass(summary) {
  * @returns {string}
  */
 export function toolCard(tool, opts = {}) {
-	// (3) Tags: 2 + "+N" overflow chip so every card is the same height.
-	const allk = tool.keywords || [];
-	const tags =
-		allk
-			.slice(0, CARD_TAG_LIMIT)
-			.map(
-				(k) =>
-					`<a class="tag" href="/search?keywords__term=${encodeURIComponent(k)}"${dirAttrs(k)}>${esc(k)}</a>`
-			)
-			.join("") +
-		(allk.length > CARD_TAG_LIMIT ? `<span class="tag tag--more">+${allk.length - CARD_TAG_LIMIT}</span>` : "");
+	const tags = cardTags(tool.keywords);
 	const rank = opts.rank ? `<span class="rankbadge" aria-hidden="true">${opts.rank}</span>` : "";
 	// (1) Top-right shows ONLY the real deprecated/experimental flags (genuine
 	// warnings). The old assumed "Healthy" pill is gone (it had no real data).

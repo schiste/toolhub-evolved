@@ -62,7 +62,7 @@ export const wikiShort = (a) =>
 				? a[0]
 				: t("labels.wikiCount", "$1 {{PLURAL:$2|wiki|wikis}}", fmt(a.length), a.length);
 /**
- * @param {Tool} t
+ * @param {Partial<Pick<Tool,"keywords">>} t
  * @param {{ limit?: number | null; empty?: string; projection?: Tool["catalogProjection"] }} [opts]
  *   `projection` carries the per-value provenance that marks an inferred
  *   keyword. Omitting it renders no marks at all, which is the honest answer
@@ -70,9 +70,8 @@ export const wikiShort = (a) =>
  * @returns {string}
  */
 export function keywordTags(t, opts = {}) {
-	const keys =
-		// Stryker disable next-line ConditionalExpression: mutating `opts.limit === undefined` to false only changes the undefined case, where the else-branch runs `.slice(0, undefined)` — a full shallow copy identical to `t.keywords || []` — so it is equivalent. (ArrayDeclaration mutants on this line stay killed.)
-		opts.limit === null || opts.limit === undefined ? t.keywords || [] : (t.keywords || []).slice(0, opts.limit);
+	const keywords = t.keywords ?? [];
+	const keys = opts.limit === null || opts.limit === undefined ? keywords : keywords.slice(0, opts.limit);
 	// `opts.projection` is optional and its absence means "no marks", not "all
 	// maintainer-supplied": a caller that never had the projection cannot tell
 	// the difference, and inventing an unmarked list would be the same false
@@ -88,15 +87,15 @@ export function keywordTags(t, opts = {}) {
 		""
 	);
 }
-/** @param {Tool} tool */
+/** @param {Partial<Pick<Tool,"uiLanguages"|"license"|"forWikis"|"toolType">>} tool */
 export function glanceChips(tool) {
+	const languages = tool.uiLanguages ?? [];
 	return [
 		tool.toolType && `<span class="glance"${dirAttrs(tool.toolType)}>${esc(tool.toolType)}</span>`,
 		tool.license && `<span class="glance"${dirAttrs(tool.license)}>${esc(tool.license)}</span>`,
 		`<span class="glance"${dirAttrs(wikiLabel(tool.forWikis))}>${esc(wikiLabel(tool.forWikis))}</span>`,
-		tool.uiLanguages &&
-			tool.uiLanguages.length > 0 &&
-			`<span class="glance">${esc(t("labels.languageCount", "$1 {{PLURAL:$2|language|languages}}", fmt(tool.uiLanguages.length), tool.uiLanguages.length))}</span>`
+		languages.length > 0 &&
+			`<span class="glance">${esc(t("labels.languageCount", "$1 {{PLURAL:$2|language|languages}}", fmt(languages.length), languages.length))}</span>`
 	]
 		.filter(Boolean)
 		.join("");

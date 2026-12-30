@@ -71,7 +71,7 @@ function isDirectImageUrl(url) {
 }
 /** @param {Tool} t @param {string | undefined} variant */
 function iconCacheKey(t, variant) {
-	return `${variant === "lg" ? "lg" : ""}\u0000${String(t.name || "")}\u0000${String(t.title || "")}\u0000${String(t.icon ?? "").trim()}\u0000${String(t.cachedIconUrl || "")}`;
+	return `${variant === "lg" ? "lg" : ""}\u0000${t.name}\u0000${t.title}\u0000${String(t.icon ?? "").trim()}\u0000${String(t.cachedIconUrl || "")}`;
 }
 /**
  * @param {Tool} t
@@ -84,7 +84,7 @@ export function iconMeta(t, variant) {
 	if (cached) return cached;
 	const px = variant === "lg" ? 72 : 48;
 	const raw = String(t.icon ?? "").trim();
-	const title = String(t.title || t.name || "");
+	const title = t.title || t.name;
 	let state = /** @type {"cached" | "direct" | "commons" | "generated" | "invalid"} */ (
 		raw ? "invalid" : "generated"
 	);

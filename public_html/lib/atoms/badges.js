@@ -24,10 +24,9 @@ function statusMarkup(state) {
 	return `<span class="status ${classes.status}"><span class="dot ${classes.dot}"></span>${esc(state.label)}</span>`;
 }
 
-/** @param {Tool} t */
+/** @param {Omit<Tool, "status"> & {status?: Tool["status"] | null}} t */
 export function statusBadge(t) {
-	// status is a typed ToolStatus set by normalizeTool()/statusOf(); the fallback
-	// only guards a (type-impossible) missing status on a hand-built fixture.
+	// Standalone badges can receive a partial tool without a status.
 	const st = t.status || {
 		// Stryker disable next-line StringLiteral: statusClasses() maps any unrecognized level (including "") to the green classes, so the default level string is not observable in the output — equivalent.
 		level: "green",
@@ -55,9 +54,9 @@ export function endorsementChip(count, opts = {}) {
  * @param {{ details?: boolean, numeric?: boolean }} [opts]
  */
 export function completenessMeter(c, opts = {}) {
-	const score = c && Object.hasOwn(c, "total") ? c : completeness(c || {});
-	const total = Math.max(0, Number(score && score.total) || 0);
-	const filled = Math.max(0, Math.min(total, Number(score && score.filled) || 0));
+	const score = Object.hasOwn(c, "total") ? c : completeness(c);
+	const total = Math.max(0, Number(score.total) || 0);
+	const filled = Math.max(0, Math.min(total, Number(score.filled) || 0));
 	const pct = total ? Math.round((filled / total) * 100) : 0;
 	const title = completenessTitle(score, filled, total, opts);
 	if (total && filled === total && !opts.numeric) {
