@@ -11,7 +11,7 @@ from urllib.parse import quote, urlparse
 
 import requests
 
-from backend import digests, outbound
+from backend import digests, json_boundary, outbound
 from digest_regenerate import edition_argument
 
 DEFAULT_PUBLIC_BASE = "https://toolhub-evolved.toolforge.org"
@@ -59,7 +59,7 @@ def fetch_edition_facts(
     with outbound.managed_session(session) as client:
         url = f"{clean_public_base(public_base)}/v1/digests/{period.cadence}/{quote(period.key, safe='-')}/"
         body = outbound.fetch_bounded(client, url, policy=SOURCE_POLICY, caller=SOURCE_CALLER)
-        payload = json.loads(body)
+        payload = json_boundary.decode(body)
         tools = payload.get("tools") if isinstance(payload, dict) else None
         if not isinstance(tools, list) or not tools:
             message = f"public digest {period.cadence}:{period.key} contained no tools"

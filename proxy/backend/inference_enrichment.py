@@ -70,7 +70,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 import requests
 from sqlalchemy import case, func, or_, select
 
-from backend import config, db, digests, gadget_toolinfo, outbound, run_budget, userscripts
+from backend import config, db, digests, gadget_toolinfo, json_boundary, outbound, run_budget, userscripts
 from backend.models import (
     LANE_GADGET,
     LANE_USER_SCRIPT,
@@ -408,7 +408,7 @@ def model_text(response: object) -> str:
     return content if isinstance(content, str) else ""
 
 
-def parse_json(text: str) -> dict[str, Any] | None:
+def parse_json(text: str) -> dict[str, object] | None:
     """Return the JSON object in a model reply, tolerating a markdown fence.
 
     A fence is the one deviation worth absorbing: the instruction not to emit
@@ -423,11 +423,7 @@ def parse_json(text: str) -> dict[str, Any] | None:
         # a separator, so the body after it is `parts[1]` even when it is empty.
         stripped = stripped.split("```")[1]
         stripped = stripped.removeprefix("json")
-    try:
-        parsed = json.loads(stripped.strip())
-    except (ValueError, TypeError):
-        return None
-    return parsed if isinstance(parsed, dict) else None
+    return json_boundary.optional_object(stripped.strip())
 
 
 class Checked(NamedTuple):

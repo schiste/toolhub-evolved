@@ -15,7 +15,7 @@ from urllib.parse import quote, urlparse
 import requests
 from sqlalchemy import delete, func, or_, select
 
-from backend import config, db, outbound, people_index, toolinfo_authors
+from backend import config, db, json_boundary, outbound, people_index, toolinfo_authors
 from backend.http_headers import clean_header_value
 from backend.models import (
     CanonicalToolCache,
@@ -680,7 +680,7 @@ def _extract_model_json(payload: object) -> dict[str, Any]:
     text = _THINK_RE.sub("", str(content or "").strip(), count=1)
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.IGNORECASE)
-    parsed = json.loads(text)
+    parsed = json_boundary.decode(text)
     if not isinstance(parsed, dict):
         message = "Lift Wing editorial output was not a JSON object"
         raise TypeError(message)
