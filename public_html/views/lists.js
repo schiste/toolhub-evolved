@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { actionHandler, runTask } from "../lib/core/failures.js";
+import { actionHandler, exclusiveAction, runTask } from "../lib/core/failures.js";
 import {
 	retryListPublication,
 	publishList,
@@ -72,38 +72,48 @@ function toolhubSignInRequiredMessage() {
 	return t("lists.signInRequired", "Toolhub sign-in is required before saving lists.");
 }
 
+/** @param {HTMLElement} out @param {Awaited<ReturnType<typeof publishList>>} res @param {string} destination */
+function finishPublication(out, res, destination) {
+	if (!out.isConnected) return;
+	if (res?.result === SYNC_STATUS.localFallback) {
+		out.className = "at__result at__result--err";
+		out.textContent = t(
+			"lists.officialWriteFailed",
+			"Official Toolhub did not accept the write. Saved locally in Evolved instead: $1",
+			backendErrorExplanation(res)
+		);
+		return;
+	}
+	const officialId = res?.toolhub?.id;
+	navigateTo(officialId ? listHref(String(officialId)) : destination);
+}
+
 /** @param {{ id: string, title: string, description: string, tools: string[] }} work */
 function setupListRetry(work) {
 	const retry = $("[data-le-retry]");
 	if (!retry) return;
 	retry.addEventListener(
 		"click",
-		actionHandler("list-retry", async () => {
-			const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
-			out.className = "at__result";
-			out.textContent = t("lists.publishingToToolhub", "Publishing to official Toolhub…");
-			try {
-				const res = await retryListPublication(work);
-				if (res?.result === SYNC_STATUS.localFallback) {
+		exclusiveAction(
+			"list-retry",
+			async () => {
+				const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
+				out.className = "at__result";
+				out.textContent = t("lists.publishingToToolhub", "Publishing to official Toolhub…");
+				try {
+					const res = await retryListPublication(work);
+					finishPublication(out, res, "/lists");
+				} catch (error) {
 					out.className = "at__result at__result--err";
 					out.textContent = t(
-						"lists.officialWriteFailed",
-						"Official Toolhub did not accept the write. Saved locally in Evolved instead: $1",
-						backendErrorExplanation(res)
+						"lists.officialWriteFailedNoDraft",
+						"Official Toolhub did not accept the write: $1",
+						backendErrorExplanation(error)
 					);
-					return;
 				}
-				const officialId = res?.toolhub?.id;
-				navigateTo(officialId ? listHref(String(officialId)) : "/lists");
-			} catch (error) {
-				out.className = "at__result at__result--err";
-				out.textContent = t(
-					"lists.officialWriteFailedNoDraft",
-					"Official Toolhub did not accept the write: $1",
-					backendErrorExplanation(error)
-				);
-			}
-		})
+			},
+			`list:${work.id}`
+		)
 	);
 }
 
@@ -116,44 +126,50 @@ function setupListDelete(work, officialEditing) {
 	if (!del) return;
 	del.addEventListener(
 		"click",
-		actionHandler("list-delete", async () => {
-			const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
-			if (officialEditing && officialWriteAvailable()) {
-				out.className = "at__result";
-				out.textContent = t("lists.publishingToToolhub", "Publishing to official Toolhub…");
-				try {
-					await deleteOfficialList(work.id);
-					navigateTo("/lists");
-					return;
-				} catch (error) {
-					out.className = "at__result at__result--err";
-					out.textContent = t(
-						"lists.officialWriteFailedNoDraft",
-						"Official Toolhub did not accept the write: $1",
-						backendErrorExplanation(error)
-					);
+		exclusiveAction(
+			"list-delete",
+			async () => {
+				const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
+				if (officialEditing && officialWriteAvailable()) {
+					out.className = "at__result";
+					out.textContent = t("lists.publishingToToolhub", "Publishing to official Toolhub…");
+					try {
+						await deleteOfficialList(work.id);
+						if (!out.isConnected) return;
+						navigateTo("/lists");
+						return;
+					} catch (error) {
+						out.className = "at__result at__result--err";
+						out.textContent = t(
+							"lists.officialWriteFailedNoDraft",
+							"Official Toolhub did not accept the write: $1",
+							backendErrorExplanation(error)
+						);
+						return;
+					}
+				}
+				if (officialWriteAvailable()) {
+					try {
+						await discardListFallback(work.id);
+						if (!out.isConnected) return;
+					} catch (error) {
+						out.className = "at__result at__result--err";
+						out.textContent = t(
+							"lists.officialWriteFailedNoDraft",
+							"Official Toolhub did not accept the write: $1",
+							backendErrorExplanation(error)
+						);
+						return;
+					}
+					if (!demoListDelete(work.id)) return;
+					navigateTo("/my-lists");
 					return;
 				}
-			}
-			if (officialWriteAvailable()) {
-				try {
-					await discardListFallback(work.id);
-				} catch (error) {
-					out.className = "at__result at__result--err";
-					out.textContent = t(
-						"lists.officialWriteFailedNoDraft",
-						"Official Toolhub did not accept the write: $1",
-						backendErrorExplanation(error)
-					);
-					return;
-				}
-				if (!demoListDelete(work.id)) return;
-				navigateTo("/my-lists");
-				return;
-			}
-			out.className = "at__result at__result--err";
-			out.textContent = toolhubSignInRequiredMessage();
-		})
+				out.className = "at__result at__result--err";
+				out.textContent = toolhubSignInRequiredMessage();
+			},
+			`list:${work.id}`
+		)
 	);
 }
 
@@ -445,36 +461,7 @@ function renderListEdit(src, { editing, officialEditing }) {
 			renderTools();
 			resetChangeReview();
 		});
-		async function runSearch() {
-			const q = /** @type {HTMLInputElement} */ ($input("#le-q")).value.trim();
-			if (!q) return;
-			resultsEl.innerHTML = `<p class="le__searching">${t("lists.searching", "Searching…")}</p>`;
-			try {
-				const rows = await searchListCandidates(q);
-				resultsEl.innerHTML =
-					rows.length > 0
-						? rows
-								.map((/** @type {Tool} */ t) => {
-									const inList = work.tools.includes(t.name);
-									return `<button class="le__result${inList ? " is-in" : ""}" type="button" data-add="${esc(t.name)}" ${inList ? "disabled" : ""}>
-						${inList ? icon("check") : icon("add")} <span${textAttrs(t.title, t.titleLanguage)}>${esc(t.title)}</span></button>`;
-								})
-								.join("")
-						: `<p class="le__empty">${t("lists.noMatches", "No matches.")}</p>`;
-			} catch {
-				resultsEl.innerHTML = `<p class="le__empty">${t("lists.searchFailed", "Search failed.")}</p>`;
-			}
-		}
-		/** @type {HTMLElement} */ ($("[data-le-search]")).addEventListener(
-			"click",
-			actionHandler("list-search", runSearch)
-		);
-		/** @type {HTMLInputElement} */ ($input("#le-q")).addEventListener("keydown", (e) => {
-			if (e.key === "Enter") {
-				e.preventDefault();
-				runTask("list-search", runSearch());
-			}
-		});
+		bindListCandidateSearch(work, resultsEl);
 		resultsEl.addEventListener("click", (e) => {
 			const b = /** @type {HTMLButtonElement | null} */ (
 				/** @type {EventTarget} */ (e.target).closest("[data-add]")
@@ -494,55 +481,49 @@ function renderListEdit(src, { editing, officialEditing }) {
 		});
 		form.addEventListener(
 			"submit",
-			actionHandler("list-save", async (e) => {
-				e.preventDefault();
-				const title = fieldValue("le-title");
-				if (!title) {
-					/** @type {HTMLElement} */ ($("#le-title")).focus();
-					return;
-				}
-				work.title = title;
-				work.description = fieldValue("le-desc");
-				const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
-				const canOfficialWrite = officialWriteAvailable();
-				if (
-					editing &&
-					canOfficialWrite &&
-					!shouldProceedWithFieldChanges(changeReview, listChangeDescriptors(src, work), out)
-				) {
-					return;
-				}
-				if (canOfficialWrite) {
-					out.className = "at__result";
-					out.textContent = t("lists.publishingToToolhub", "Publishing to official Toolhub…");
-					try {
-						const res = await publishList(work, officialEditing);
-						if (res?.result === SYNC_STATUS.localFallback) {
+			exclusiveAction(
+				"list-save",
+				async (e) => {
+					e.preventDefault();
+					const title = fieldValue("le-title");
+					if (!title) {
+						/** @type {HTMLElement} */ ($("#le-title")).focus();
+						return;
+					}
+					work.title = title;
+					work.description = fieldValue("le-desc");
+					const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
+					const canOfficialWrite = officialWriteAvailable();
+					if (
+						editing &&
+						canOfficialWrite &&
+						!shouldProceedWithFieldChanges(changeReview, listChangeDescriptors(src, work), out)
+					) {
+						return;
+					}
+					if (canOfficialWrite) {
+						out.className = "at__result";
+						out.textContent = t("lists.publishingToToolhub", "Publishing to official Toolhub…");
+						try {
+							const res = await publishList(work, officialEditing);
+							finishPublication(out, res, listHref(work.id));
+							return;
+						} catch (error) {
+							const msg = backendErrorExplanation(error);
 							out.className = "at__result at__result--err";
 							out.textContent = t(
-								"lists.officialWriteFailed",
-								"Official Toolhub did not accept the write. Saved locally in Evolved instead: $1",
-								backendErrorExplanation(res)
+								"lists.officialWriteFailedNoDraft",
+								"Official Toolhub did not accept the write: $1",
+								msg
 							);
 							return;
 						}
-						const officialId = res?.toolhub?.id;
-						navigateTo(officialId ? listHref(String(officialId)) : listHref(work.id));
-						return;
-					} catch (error) {
-						const msg = backendErrorExplanation(error);
-						out.className = "at__result at__result--err";
-						out.textContent = t(
-							"lists.officialWriteFailedNoDraft",
-							"Official Toolhub did not accept the write: $1",
-							msg
-						);
-						return;
 					}
-				}
-				out.className = "at__result at__result--err";
-				out.textContent = toolhubSignInRequiredMessage();
-			})
+					out.className = "at__result at__result--err";
+					out.textContent = toolhubSignInRequiredMessage();
+				},
+				`list:${work.id}`
+			)
 		);
 		setupListRetry(work);
 		setupListDelete(work, officialEditing);
@@ -556,4 +537,51 @@ function renderListEdit(src, { editing, officialEditing }) {
 		html,
 		mount
 	};
+}
+
+/** @param {{tools:string[]}} work @param {HTMLElement} resultsEl */
+function bindListCandidateSearch(work, resultsEl) {
+	const input = /** @type {HTMLInputElement} */ ($input("#le-q"));
+	let searchVersion = 0;
+	input.addEventListener("input", () => {
+		searchVersion++;
+		resultsEl.replaceChildren();
+	});
+	async function runSearch() {
+		const attempt = ++searchVersion;
+		const q = input.value.trim();
+		if (!q) {
+			resultsEl.replaceChildren();
+			return;
+		}
+		const current = () => attempt === searchVersion && resultsEl.isConnected && input.value.trim() === q;
+		resultsEl.innerHTML = `<p class="le__searching">${t("lists.searching", "Searching…")}</p>`;
+		try {
+			const rows = await searchListCandidates(q);
+			if (!current()) return;
+			resultsEl.innerHTML =
+				rows.length > 0
+					? rows
+							.map((/** @type {Tool} */ t) => {
+								const inList = work.tools.includes(t.name);
+								return `<button class="le__result${inList ? " is-in" : ""}" type="button" data-add="${esc(t.name)}" ${inList ? "disabled" : ""}>
+						${inList ? icon("check") : icon("add")} <span${textAttrs(t.title, t.titleLanguage)}>${esc(t.title)}</span></button>`;
+							})
+							.join("")
+					: `<p class="le__empty">${t("lists.noMatches", "No matches.")}</p>`;
+		} catch {
+			if (!current()) return;
+			resultsEl.innerHTML = `<p class="le__empty">${t("lists.searchFailed", "Search failed.")}</p>`;
+		}
+	}
+	/** @type {HTMLElement} */ ($("[data-le-search]")).addEventListener(
+		"click",
+		actionHandler("list-search", runSearch)
+	);
+	input.addEventListener("keydown", (e) => {
+		if (e.key === "Enter") {
+			e.preventDefault();
+			runTask("list-search", runSearch());
+		}
+	});
 }

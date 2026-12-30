@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { clearApiCache } from "./api.js";
 import { lifecycleMeta, officialWrite } from "./serversync.js";
-import { demoListDelete, demoListSave, SYNC_STATUS } from "./store.js";
+import { demoListGet, demoListDelete, demoListSave, SYNC_STATUS } from "./store.js";
 
 /** @typedef {{id:string,title:string,description:string,tools:string[]}} ListDraft */
 
@@ -26,11 +26,14 @@ function storeListResult(work, res) {
 
 /** @param {ListDraft} work */
 export async function retryListPublication(work) {
+	const submitted = structuredClone(work);
+	const version = JSON.stringify(demoListGet(submitted.id));
 	const res = await officialWrite("POST", `${listPath(work.id)}retry/`);
+	if (version !== JSON.stringify(demoListGet(submitted.id))) return res;
 	if (res?.result === SYNC_STATUS.localFallback) {
-		storeListResult(work, res);
+		storeListResult(submitted, res);
 	} else {
-		demoListDelete(work.id);
+		demoListDelete(submitted.id);
 		clearApiCache();
 	}
 	return res;
@@ -38,6 +41,8 @@ export async function retryListPublication(work) {
 
 /** @param {ListDraft} work @param {boolean} editing */
 export async function publishList(work, editing) {
+	const submitted = structuredClone(work);
+	const version = JSON.stringify(demoListGet(submitted.id));
 	const res = await officialWrite(editing ? "PUT" : "POST", editing ? listPath(work.id) : "/v1/write/lists/", {
 		clientId: work.id,
 		title: work.title,
@@ -46,8 +51,9 @@ export async function publishList(work, editing) {
 		tools: work.tools,
 		comment: "Published from Toolhub Evolved"
 	});
-	if (res?.local && typeof res.local === "object") storeListResult(work, res);
-	else if (!editing) demoListDelete(work.id);
+	if (version !== JSON.stringify(demoListGet(submitted.id))) return res;
+	if (res?.local && typeof res.local === "object") storeListResult(submitted, res);
+	else if (!editing) demoListDelete(submitted.id);
 	if (res?.result !== SYNC_STATUS.localFallback) clearApiCache();
 	return res;
 }

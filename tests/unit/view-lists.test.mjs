@@ -893,7 +893,9 @@ function mountEdit(id, src) {
 
 const tick = () => new Promise((res) => setTimeout(res, 0));
 
-function confirmChangeReview() {
+async function confirmChangeReview() {
+	// Let the review-only submit finish before simulating the next user click.
+	await Promise.resolve();
 	const confirm = document.querySelector("[data-change-review-confirm]");
 	assert.ok(confirm, "change review confirmation is visible");
 	confirm.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -1200,7 +1202,7 @@ test("mount official edit: rejected Toolhub write shows an error without creatin
 	document.querySelector("[data-le-form]").dispatchEvent(new Event("submit", { cancelable: true }));
 	assert.equal(h.officialWrite.mock.calls.length, 0);
 	assert.ok(document.querySelector("[data-change-review]").textContent.includes("Official edited"));
-	confirmChangeReview();
+	await confirmChangeReview();
 	await tick();
 	assert.deepEqual(h.officialWrite.mock.calls[0], [
 		"PUT",
@@ -1230,7 +1232,7 @@ test("mount official edit: successful write without returned id stays on the cur
 	document.querySelector("[data-le-form]").dispatchEvent(new Event("submit", { cancelable: true }));
 	assert.equal(h.officialWrite.mock.calls.length, 0);
 	assert.ok(document.querySelector("[data-change-review]").textContent.includes("Official edited"));
-	confirmChangeReview();
+	await confirmChangeReview();
 	await tick();
 	assert.equal(h.demoListSave.mock.calls.length, 0);
 	assert.equal(h.clearApiCache.mock.calls.length, 1);
@@ -1245,7 +1247,7 @@ test("mount local edit: signed-in submit reviews changes before publishing a loc
 	document.querySelector("[data-le-form]").dispatchEvent(new Event("submit", { cancelable: true }));
 	assert.equal(h.officialWrite.mock.calls.length, 0);
 	assert.ok(document.querySelector("[data-change-review]").textContent.includes("Local edited"));
-	confirmChangeReview();
+	await confirmChangeReview();
 	await tick();
 	assert.deepEqual(h.officialWrite.mock.calls[0].slice(0, 2), ["POST", "/v1/write/lists/"]);
 	assert.deepEqual(h.navigateTo.mock.calls.at(-1), ["/lists/42"]);
@@ -1441,5 +1443,52 @@ test("failed browser cleanup keeps the edited list on screen", async () => {
 	document.querySelector("[data-le-delete]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	await tick();
 	assert.deepEqual(h.demoListDelete.mock.calls[0], ["demo-1"]);
+	assert.equal(h.navigateTo.mock.calls.length, 0);
+});
+
+test("list race: only the newest search or clear can change the results", async () => {
+	mountEdit("demo-1", { id: "demo-1", title: "T", description: "", tools: [] });
+	const old = Promise.withResolvers();
+	const cleared = Promise.withResolvers();
+	h.apiGet
+		.mockReturnValueOnce(old.promise)
+		.mockResolvedValueOnce({ results: [rawTool("new", { title: "Latest" })] })
+		.mockReturnValueOnce(cleared.promise);
+	const input = document.querySelector("#le-q");
+	const results = document.querySelector("[data-le-results]");
+	input.value = "first";
+	document.querySelector("[data-le-search]").click();
+	input.value = "latest";
+	input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+	await tick();
+	old.resolve({ results: [rawTool("old", { title: "Old" })] });
+	await tick();
+	assert.match(results.textContent, /Latest/);
+	input.value = "invalidated";
+	document.querySelector("[data-le-search]").click();
+	input.value = "";
+	input.dispatchEvent(new Event("input"));
+	cleared.reject(new Error("superseded"));
+	await tick();
+	assert.equal(results.innerHTML, "");
+});
+
+test("list race: retry owns the list until completion and cannot redirect a new editor", async () => {
+	h.officialWriteAvailable.mockReturnValue(true);
+	const pending = Promise.withResolvers();
+	h.officialWrite.mockReturnValue(pending.promise);
+	mountEdit("demo-1", {
+		id: "demo-1",
+		title: "Fallback",
+		description: "",
+		tools: ["alpha"],
+		syncStatus: "local_fallback"
+	});
+	for (let i = 0; i < 10; i++) document.querySelector("[data-le-retry]").click();
+	document.querySelector("[data-le-delete]").click();
+	mountEdit(null, { id: "new-1", title: "", description: "", tools: [] });
+	pending.resolve({ result: "official", toolhub: { id: 42 } });
+	await tick();
+	assert.equal(h.officialWrite.mock.calls.length, 1);
 	assert.equal(h.navigateTo.mock.calls.length, 0);
 });
