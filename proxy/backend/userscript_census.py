@@ -32,7 +32,7 @@ so a batch that comes back too large is split rather than dropped.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -191,7 +191,7 @@ def read_pages(payload: object) -> tuple[PageContent, ...]:
     return tuple(content for page in pages if (content := _page_content(page)) is not None)
 
 
-def content_params(titles: Iterable[str]) -> dict[str, Any]:
+def content_params(titles: Iterable[str]) -> dict[str, str | int]:
     """Parameters asking for the current source of up to CONTENT_BATCH pages."""
     return {
         "action": "query",
@@ -209,13 +209,13 @@ def batched(titles: Sequence[str], size: int = CONTENT_BATCH) -> Iterator[tuple[
         yield tuple(titles[start : start + size])
 
 
-def search_params(query: str, offset: int) -> dict[str, Any]:
+def search_params(query: str, offset: int) -> dict[str, str | int]:
     """Parameters for one page of a content-model search over user space.
 
     Sorted oldest-first, because the caller records the order it receives as
     `discovery_rank` and the directory reads that as creation order.
     """
-    params: dict[str, Any] = {
+    params: dict[str, str | int] = {
         "action": "query",
         "list": "search",
         "srsearch": query,
@@ -243,7 +243,7 @@ def read_search(payload: object) -> tuple[int, tuple[str, ...]]:
     return (total, tuple(str(item.get("title") or "") for item in results if isinstance(item, dict)))
 
 
-def siteinfo_params() -> dict[str, Any]:
+def siteinfo_params() -> dict[str, str | int]:
     """Parameters asking a wiki what it calls each of its namespaces."""
     return {"action": "query", "meta": "siteinfo", "siprop": "namespaces"}
 
@@ -274,14 +274,14 @@ def full_title(prefix: str, page_title: str) -> str:
     return f"{prefix}:{page_title}".replace("_", " ")
 
 
-def changes_params(since: str, limit: int) -> dict[str, Any]:
+def changes_params(since: str, limit: int) -> dict[str, str | int]:
     """Parameters listing user-space pages changed since a timestamp.
 
     Both new pages and edits are asked for. A script that already existed and
     was rewritten this morning is as much a change to the directory as one
     created this morning, and `rctype=new` alone would miss every one of them.
     """
-    params: dict[str, Any] = {
+    params: dict[str, str | int] = {
         "action": "query",
         "list": "recentchanges",
         "rcnamespace": USER_NAMESPACE,

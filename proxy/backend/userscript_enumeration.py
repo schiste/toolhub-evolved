@@ -45,7 +45,7 @@ replica has not supplied a real timestamp.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from backend import userscript_census as census
 from backend import userscripts, wiki_replica
@@ -81,7 +81,7 @@ class Enumeration:
 
 
 def _by_search(
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     *,
     source: str = SOURCE_SEARCH,
@@ -109,7 +109,7 @@ def _by_search(
     return Enumeration(titles=tuple(titles), totals=totals, complete=complete, source=source)
 
 
-def _prefix(request: Callable[[str, str, dict[str, Any]], Any], wiki: str) -> str:
+def _prefix(request: Callable[[str, str, dict[str, str | int]], object], wiki: str) -> str:
     """Ask a wiki what it calls namespace 2, which is what its titles are stored as.
 
     One request, and the whole replica road depends on it. The replica stores
@@ -123,7 +123,7 @@ def _prefix(request: Callable[[str, str, dict[str, Any]], Any], wiki: str) -> st
 
 
 def _by_replica(
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     *,
     user: wiki_replica.Credentials,
@@ -164,7 +164,7 @@ def _by_replica(
 
 
 def enumerate_wiki(
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     *,
     credentials: Callable[[], wiki_replica.Credentials | None] = wiki_replica.credentials,

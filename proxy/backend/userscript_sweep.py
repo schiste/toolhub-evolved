@@ -26,7 +26,7 @@ enough to be worth scheduling at all.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from typing import TYPE_CHECKING, Final, NamedTuple, TypeVar
 
 from sqlalchemy import and_, func, or_, tuple_
 from sqlalchemy.exc import IntegrityError
@@ -162,7 +162,7 @@ EMPTY_COUNTS: dict[str, int] = {
 
 
 def discover(
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
 ) -> enumeration.Enumeration:
     """Every script-model title on a wiki, in creation order, with per-model totals.
@@ -176,7 +176,7 @@ def discover(
 
 
 def _read_batch(
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     batch: Sequence[str],
 ) -> tuple[tuple[census.PageContent, ...], str]:
@@ -208,7 +208,7 @@ def _read_batch(
 
 
 def read_titles(
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     titles: Sequence[str],
     known_oversized: set[str] | None = None,
@@ -281,7 +281,7 @@ def read_titles(
 
 
 def _read_halves(
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     batch: Sequence[str],
     known: set[str],
@@ -402,7 +402,7 @@ def _replace_imports(session: Session, wiki: str, analysis: userscripts.ScriptPa
     return sum(1 for row in rows if not _insert_all(session, [row]))
 
 
-def _insert_all(session: Session, rows: Sequence[dict[str, Any]]) -> bool:
+def _insert_all(session: Session, rows: Sequence[dict[str, object]]) -> bool:
     """Add `rows` in one savepoint, reporting whether the database accepted them.
 
     A rejected savepoint rolls back only these rows; the surrounding session --
@@ -512,7 +512,7 @@ def restate_analysis(
 
 
 def ingest(  # noqa: PLR0913 - the two ranking arguments and the revision map are all one caller's context
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     titles: Sequence[str],
     *,
@@ -644,7 +644,10 @@ def page_ids(session: Session, targets: Iterable[tuple[str, str]]) -> dict[tuple
     return found
 
 
-def _chunked(items: Sequence[Any], size: int = RESOLVE_CHUNK) -> Iterable[Sequence[Any]]:
+_Item = TypeVar("_Item")
+
+
+def _chunked(items: Sequence[_Item], size: int = RESOLVE_CHUNK) -> Iterable[Sequence[_Item]]:
     """Cut a list into pieces small enough to name in one IN clause."""
     for start in range(0, len(items), size):
         yield items[start : start + size]
@@ -786,7 +789,9 @@ def _resume_from(cursor: int, found: enumeration.Enumeration) -> int:
     return cursor if found.complete and 0 < cursor < len(found.titles) else 0
 
 
-def sweep(request: Callable[[str, str, dict[str, Any]], Any], wiki: str, *, limit: int = 0) -> dict[str, Any]:
+def sweep(
+    request: Callable[[str, str, dict[str, str | int]], object], wiki: str, *, limit: int = 0
+) -> dict[str, object]:
     """Walk a wiki's script corpus into the directory, over as many runs as it takes.
 
     `limit` bounds one run, not the census. enwiki holds ~155,000 script pages,
@@ -891,12 +896,12 @@ def _accumulate(totals: dict[str, int], window: dict[str, int]) -> dict[str, int
 
 
 def watch(
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     *,
     limit: int = WATCH_LIMIT,
     windows: int = WATCH_WINDOWS,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Bring a wiki up to date from the changes since the last run.
 
     The cursor advances only over changes this run actually read. A window that
@@ -957,14 +962,14 @@ def watch(
 
 
 def run(  # noqa: PLR0913 - the two bounds and the two budgets are one job's options, named once here
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     *,
     full: bool = False,
     limit: int = 0,
     watch_limit: int = WATCH_LIMIT,
     watch_windows: int = WATCH_WINDOWS,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Sweep or watch one wiki, whichever the wiki's own state calls for.
 
     A watch is only meaningful once a sweep has established what "unchanged"

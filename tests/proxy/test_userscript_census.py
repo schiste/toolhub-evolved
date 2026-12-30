@@ -379,3 +379,11 @@ def test_a_generated_timestamp_is_spelled_the_way_the_api_spells_one():
     # one this codebase stamps has to be indistinguishable from one a feed
     # reported.
     assert census.api_timestamp(datetime(2026, 8, 24, 15, 23, 45)) == "2026-08-24T15:23:45Z"
+
+
+def test_change_query_preserves_integer_limit_and_exact_timestamp():
+    stamp = "2024-12-01T04:05:06Z"
+    params = census.changes_params(stamp, 27)
+    assert params["rcstart"] == stamp
+    assert params["rclimit"] == 27
+    assert "rcstart" not in census.changes_params("", 27)

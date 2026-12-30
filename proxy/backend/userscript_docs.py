@@ -35,7 +35,7 @@ alone is several hundred requests an hour, forever.
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from sqlalchemy import or_, select
 
@@ -100,7 +100,7 @@ def base_title(title: str) -> str:
     return base if slash and subpage.strip() else ""
 
 
-def params(titles: Sequence[str]) -> dict[str, Any]:
+def params(titles: Sequence[str]) -> dict[str, str | int]:
     """Parameters asking only whether each of up to TITLE_BATCH pages exists.
 
     No `prop` is requested. The bare query already answers the only question --
@@ -115,7 +115,7 @@ def params(titles: Sequence[str]) -> dict[str, Any]:
     }
 
 
-def _links(query: dict[str, Any]) -> dict[str, str]:
+def _links(query: dict[str, object]) -> dict[str, str]:
     """Return every from/to hop the wiki reported, normalizations and redirects alike."""
     hops: dict[str, str] = {}
     for key in ("normalized", "redirects"):
@@ -128,7 +128,7 @@ def _links(query: dict[str, Any]) -> dict[str, str]:
     return hops
 
 
-def _existing(query: dict[str, Any]) -> set[str]:
+def _existing(query: dict[str, object]) -> set[str]:
     pages = query.get("pages")
     if not isinstance(pages, list):
         return set()
@@ -238,7 +238,7 @@ def apply_docs(session: Session, found: dict[int, str], checked: Sequence[int], 
 
 
 def resolve(
-    request: Callable[[str, str, dict[str, Any]], Any],
+    request: Callable[[str, str, dict[str, str | int]], object],
     wiki: str,
     *,
     limit: int = MAX_REQUESTS,
