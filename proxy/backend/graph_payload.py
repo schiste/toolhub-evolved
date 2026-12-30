@@ -13,6 +13,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, TypedDict
 
 from backend import api_cache, cache_json, canonical_tools, graph_enrichment
+from backend.failure_reporting import report_failure
 from backend.models import utcnow
 from backend.sync import SOURCE_LOCAL, SYNC_EVOLVED_REAL
 
@@ -581,8 +582,8 @@ def _refresh_worker(limit: int, group_by: str, cache_key: str) -> None:
     """Refresh a stale shared payload without putting a user back on the loader."""
     try:
         _build_and_store(limit, group_by, cache_key)
-    except Exception:  # noqa: BLE001, S110 - stale graph remains usable when a background refresh fails.
-        pass
+    except Exception:  # noqa: BLE001 - stale graph remains usable when a background refresh fails.
+        report_failure("graph_payload.refresh_worker")
     finally:
         with _REFRESH_LOCK:
             _REFRESHING.discard(cache_key)

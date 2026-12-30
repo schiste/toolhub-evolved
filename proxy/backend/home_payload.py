@@ -24,6 +24,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, TypedDict
 
 from backend import api_cache, cache_json, canonical_tools, catalog_read
+from backend.failure_reporting import report_failure
 from backend.models import utcnow
 
 if TYPE_CHECKING:
@@ -208,6 +209,7 @@ def payload(summaries_for: Callable[[list[str]], SummaryRead]) -> dict[str, obje
     try:
         composed = build(summaries_for)
     except Exception:
+        report_failure("home_payload.payload")
         # Upstream is unreachable or a read failed. A day-old landing page beats
         # an error page, and the shared row is kept for exactly this.
         stale = _shared(allow_stale=True)

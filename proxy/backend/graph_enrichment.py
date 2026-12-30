@@ -11,6 +11,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend import api_cache, db
+from backend.failure_reporting import report_failure
 from backend.models import (
     CanonicalToolCache,
     GraphToolEnrichment,
@@ -173,7 +174,7 @@ def _mark_failures(names: list[str], error: BaseException) -> None:
                 row.next_attempt_at = utcnow() + timedelta(hours=min(24, 2 ** min(row.attempts, 4)))
                 row.last_error = _clean_value(error)[:1000]
     except SQLAlchemyError:
-        pass
+        report_failure("graph_enrichment.mark_failures")
 
 
 def _refresh_batch(names: list[str]) -> dict[str, int]:

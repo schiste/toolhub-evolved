@@ -25,6 +25,7 @@ from backend import (
     wiki_sources,
     wikimedia_urls,
 )
+from backend.failure_reporting import report_failure
 from backend.inference_contracts import STATUS_READY as INFERENCE_READY
 from backend.inference_contracts import STATUS_REJECTED as INFERENCE_REJECTED
 from backend.models import (
@@ -1246,7 +1247,7 @@ def _mark_failures(names: list[str], error: BaseException) -> None:
                 row.next_attempt_at = utcnow() + timedelta(hours=min(24, 2 ** min(row.attempts, 4)))
                 row.last_error = _clean_text(error)[:1000]
     except SQLAlchemyError:
-        pass
+        report_failure("catalog_projection.mark_failures")
 
 
 def _refresh_batch(names: list[str]) -> dict[str, int]:
