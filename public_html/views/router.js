@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { reportFailure } from "../lib/core/failures.js";
 import { $, $$, esc } from "../lib/core/dom.js";
 import { t, tWithElements } from "../lib/core/i18n.js";
@@ -69,6 +70,11 @@ function loadModuleAttempt(loader) {
 	});
 }
 
+// A recovered import must keep the same namespace on every revisit. Evict
+// failed attempts so that transient errors can still recover on a later visit.
+/** @type {Map<string, Promise<unknown>>} */
+const routeModules = new Map();
+
 /**
  * Retry a failed dynamic import with a unique query string. Browsers may cache a
  * failed module load for the original specifier; the retry specifier forces a
@@ -89,9 +95,16 @@ export function loadRouteModule(specifier, loader, retryLoader = undefined) {
 	// the await in loadViewStyles is what decides whether we paint.
 	const sheet = ROUTE_STYLES[specifier];
 	if (sheet) void loadRouteStyle(sheet);
-	return loadModuleAttempt(loader).catch(() =>
-		loadModuleAttempt(retryLoader || (() => import(`${specifier}?retry=${Date.now().toString(36)}`)))
-	);
+	const cached = routeModules.get(specifier);
+	if (cached) return /** @type {ModuleResult<T>} */ (cached);
+	const pending = loadModuleAttempt(loader)
+		.catch(() => loadModuleAttempt(retryLoader || (() => import(`${specifier}?retry=${Date.now().toString(36)}`))))
+		.catch((error) => {
+			routeModules.delete(specifier);
+			throw error;
+		});
+	routeModules.set(specifier, pending);
+	return pending;
 }
 const loadHome = () => loadRouteModule("./home.js", () => import("./home.js"));
 const loadSearch = () => loadRouteModule("./search.js", () => import("./search.js"));
@@ -260,7 +273,7 @@ const ROUTES = {
 	lists: () => loadLists().then((m) => m.viewLists()),
 	graph: () => loadGraph().then((m) => m.viewGraph()),
 	"published-lists": () => loadLists().then((m) => m.viewLists()),
-	changelog: () => loadChangelog().then((m) => m.viewChangelog()),
+	changelog: (/** @type {AbortSignal} */ signal) => loadChangelog().then((m) => m.viewChangelog(signal)),
 	statistics: () => loadStatistics().then((m) => m.viewStatistics()),
 	"data-layer": () => loadDataLayer().then((m) => m.viewDataLayer()),
 	workers: () => loadWorkers().then((m) => m.viewWorkers()),
@@ -284,9 +297,9 @@ const ROUTES = {
 			t("router.preferencesTitle", "Preferences"),
 			t("router.preferencesLead", "Manage Evolved-specific preferences and local account data.")
 		),
-	"my-tools": () =>
+	"my-tools": (/** @type {AbortSignal} */ signal) =>
 		requireSignIn(
-			() => loadMyTools().then((m) => m.viewMyTools()),
+			() => loadMyTools().then((m) => m.viewMyTools(signal)),
 			t("router.myToolsTitle", "My tools"),
 			t("router.myToolsLead", "View Toolhub tools maintained by this account.")
 		),
@@ -302,9 +315,9 @@ const ROUTES = {
 			t("router.signInLead", "Sign in to save favourites, build lists, and edit tool information.")
 		),
 	recent: () => loadRecent().then((m) => m.viewRecent()),
-	members: () => loadMembers().then((m) => m.viewMembers()),
+	members: (/** @type {AbortSignal} */ signal) => loadMembers().then((m) => m.viewMembers(signal)),
 	"crawler-history": () => loadCrawler().then((m) => m.viewCrawler()),
-	userscripts: () => loadUserScripts().then((m) => m.viewUserScripts()),
+	userscripts: (/** @type {AbortSignal} */ signal) => loadUserScripts().then((m) => m.viewUserScripts(signal)),
 	"audit-logs": () => loadAudit().then((m) => m.viewAudit()),
 	"api-docs": () => loadStatic().then((m) => m.viewApiDocs()),
 	"mcp-server": () => loadMcpServer().then((m) => m.viewMcpServer()),
@@ -312,15 +325,15 @@ const ROUTES = {
 	experiments: () => loadExperiments().then((m) => m.viewExperiments()),
 	styleguide: () => loadStyleguide().then((m) => m.viewStyleguide())
 };
-/** Tool sub-routes (/tools/:name and its create/edit/history variants). @param {string} name @param {string} [action] @param {string} [from] @param {string} [to] */
-function dispatchToolRoute(name, action, from, to) {
+/** Tool sub-routes (/tools/:name and its create/edit/history variants). @param {AbortSignal} signal @param {string} name @param {string} [action] @param {string} [from] @param {string} [to] */
+function dispatchToolRoute(signal, name, action, from, to) {
 	if (name === "create") {
 		return redirectTo("/my-tools");
 	}
 	const nm = decodeURIComponent(name);
 	if (action === "edit") {
 		return requireSignIn(
-			() => loadToolForms().then((m) => m.viewToolForm(nm)),
+			() => loadToolForms().then((m) => m.viewToolForm(nm, signal)),
 			t("router.editToolTitle", "Edit tool"),
 			t(
 				"router.editToolLead",
@@ -330,7 +343,7 @@ function dispatchToolRoute(name, action, from, to) {
 	}
 	if (action === "edit-annotations") {
 		return requireSignIn(
-			() => loadToolForms().then((m) => m.viewAnnotationsEdit(nm)),
+			() => loadToolForms().then((m) => m.viewAnnotationsEdit(nm, signal)),
 			t("router.editAnnotationsTitle", "Edit annotations"),
 			t(
 				"router.editAnnotationsLead",
@@ -342,9 +355,9 @@ function dispatchToolRoute(name, action, from, to) {
 	// edit that produced :to, which is how /recent and the history list link in.
 	if (action === "history") {
 		if (from && to) return loadTool().then((m) => m.viewToolDiff(nm, from, to));
-		return loadTool().then((m) => m.viewToolHistory(nm));
+		return loadTool().then((m) => m.viewToolHistory(nm, signal));
 	}
-	return loadTool().then((m) => m.viewTool(nm));
+	return loadTool().then((m) => m.viewTool(nm, signal));
 }
 /** List sub-routes (/lists/:id and its create/edit/history variants). @param {string} id @param {string} [action] */
 function dispatchListRoute(id, action) {
@@ -377,7 +390,7 @@ function hasRoute(route) {
 	return Object.hasOwn(ROUTES, route);
 }
 
-export function dispatch() {
+export function dispatch(signal = routeSignal()) {
 	const { path } = parseRoute();
 	const [route, subject, subroute, from, to] = path.split("/").filter(Boolean); // e.g. ["tools","foo"]
 	if (path === "/") return loadHome().then((m) => m.viewHome());
@@ -393,26 +406,30 @@ export function dispatch() {
 			t("router.signedOutLead", "You are signed out of this Toolhub prototype.")
 		);
 	}
-	if (route === "search") return loadSearch().then((m) => m.viewSearch());
+	if (route === "search") return loadSearch().then((m) => m.viewSearch(signal));
 	if (route === "skills" && !subject) {
 		const params = new URLSearchParams(location.search);
-		return loadSkills().then((m) => m.viewSkillsCatalog(params));
+		return loadSkills().then((m) => m.viewSkillsCatalog(params, signal));
 	}
-	if (route === "by" && subject) return loadAuthors().then((m) => m.viewAuthor(decodeURIComponent(subject)));
+	if (route === "by" && subject) return loadAuthors().then((m) => m.viewAuthor(decodeURIComponent(subject), signal));
 	if (route === "people" && !subject) {
 		return new URLSearchParams(location.search).has("account")
-			? loadAccounts().then((m) => m.viewAccounts())
-			: loadAuthors().then((m) => m.viewPeople());
+			? loadAccounts().then((m) => m.viewAccounts({ signal }))
+			: loadAuthors().then((m) => m.viewPeople(signal));
 	}
-	if (route === "people" && subject) return loadAuthors().then((m) => m.viewPerson(decodeURIComponent(subject)));
+	if (route === "people" && subject) {
+		return loadAuthors().then((m) => m.viewPerson(decodeURIComponent(subject), signal));
+	}
 	if (route === "workers" && subject) return loadWorkers().then((m) => m.viewWorker(decodeURIComponent(subject)));
-	if (route === "tools" && subject) return dispatchToolRoute(subject, subroute, from, to);
+	if (route === "tools" && subject) return dispatchToolRoute(signal, subject, subroute, from, to);
 	if (route === "lists" && subject) return dispatchListRoute(subject, subroute);
 	if (route === "digests") {
 		const action = subject === "confirm" || subject === "unsubscribe" ? subject : undefined;
-		return loadDigests().then((module) => module.viewDigests(action ? undefined : subject, subroute, action));
+		return loadDigests().then((module) =>
+			module.viewDigests(action ? undefined : subject, subroute, action, signal)
+		);
 	}
-	if (route && hasRoute(route)) return ROUTES[route]();
+	if (route && hasRoute(route)) return ROUTES[route](signal);
 	if (route && isStaticSlug(route)) return loadStatic().then((m) => m.viewStatic(route));
 	return loadStatic().then((m) => m.viewNotFound());
 }
@@ -537,14 +554,15 @@ export async function render() {
 	try {
 		view = await dispatch();
 	} catch (e) {
+		if (seq !== navSeq) return;
 		reportFailure("route-load");
 		view = {
 			title: t("router.errorTitle", "Error — Toolhub"),
 			html: errorHTML(e)
 		};
+	} finally {
+		if (spinnerTimer) clearTimeout(spinnerTimer);
 	}
-	// Stryker disable next-line ConditionalExpression: when spinnerTimer is null the guard is skipped; forcing it true only runs clearTimeout(null), a documented no-op, so behaviour is identical.
-	if (spinnerTimer) clearTimeout(spinnerTimer); // resolved (or superseded) before the delay
 	if (seq !== navSeq) return; // a newer navigation superseded this one
 	await loadViewStyles(view);
 	if (seq !== navSeq) return; // a newer navigation superseded this one

@@ -212,7 +212,8 @@ test("dispatch /search and /search/foo → viewSearch", async () => {
 
 test("dispatch /by/<name> → viewAuthor with the decoded name", async () => {
 	const v = await at("/by/Ada%20Lovelace");
-	assert.deepEqual(authors.viewAuthor.mock.calls[0], ["Ada Lovelace"]);
+	assert.equal(authors.viewAuthor.mock.calls[0][0], "Ada Lovelace");
+	assert.equal(authors.viewAuthor.mock.calls[0][1].aborted, false);
 	assert.deepEqual(v, { tag: "author", n: "Ada Lovelace" });
 });
 
@@ -243,7 +244,8 @@ test("dispatch /tools/create redirects to My tools", async () => {
 
 test("dispatch /tools/<name> → viewTool with decoded name", async () => {
 	const v = await at("/tools/My%2FTool");
-	assert.deepEqual(tool.viewTool.mock.calls[0], ["My/Tool"]);
+	assert.equal(tool.viewTool.mock.calls[0][0], "My/Tool");
+	assert.equal(tool.viewTool.mock.calls[0][1].aborted, false);
 	assert.deepEqual(v, { tag: "tool", n: "My/Tool" });
 });
 
@@ -256,7 +258,8 @@ test("dispatch /tools/<name>/edit gates behind sign-in", async () => {
 
 	session.signedIn.mockReturnValue(true);
 	await at("/tools/Foo%20Bar/edit");
-	assert.deepEqual(toolforms.viewToolForm.mock.calls[0], ["Foo Bar"]);
+	assert.equal(toolforms.viewToolForm.mock.calls[0][0], "Foo Bar");
+	assert.equal(toolforms.viewToolForm.mock.calls[0][1].aborted, false);
 });
 
 test("dispatch /tools/<name>/edit-annotations gates behind sign-in", async () => {
@@ -268,12 +271,14 @@ test("dispatch /tools/<name>/edit-annotations gates behind sign-in", async () =>
 
 	session.signedIn.mockReturnValue(true);
 	await at("/tools/Bar%20Baz/edit-annotations");
-	assert.deepEqual(toolforms.viewAnnotationsEdit.mock.calls[0], ["Bar Baz"]);
+	assert.equal(toolforms.viewAnnotationsEdit.mock.calls[0][0], "Bar Baz");
+	assert.equal(toolforms.viewAnnotationsEdit.mock.calls[0][1].aborted, false);
 });
 
 test("dispatch /tools/<name>/history → history, with two revision ids → diff", async () => {
 	await at("/tools/Foo/history");
-	assert.deepEqual(tool.viewToolHistory.mock.calls[0], ["Foo"]);
+	assert.equal(tool.viewToolHistory.mock.calls[0][0], "Foo");
+	assert.equal(tool.viewToolHistory.mock.calls[0][1].aborted, false);
 	assert.equal(tool.viewToolDiff.mock.calls.length, 0);
 
 	await at("/tools/Foo/history/41/42");
@@ -284,7 +289,8 @@ test("dispatch /tools/<name>/history/<one id> → history, never a half-specifie
 	// A diff needs both sides. One id names no comparison, so the route falls
 	// back to the history it came from rather than fetching a nonsense pair.
 	await at("/tools/Foo/history/42");
-	assert.deepEqual(tool.viewToolHistory.mock.calls[0], ["Foo"]);
+	assert.equal(tool.viewToolHistory.mock.calls[0][0], "Foo");
+	assert.equal(tool.viewToolHistory.mock.calls[0][1].aborted, false);
 	assert.equal(tool.viewToolDiff.mock.calls.length, 0);
 });
 
@@ -857,4 +863,47 @@ test("failed route setup replaces broken controls and completes navigation", asy
 	assert.doesNotMatch(document.querySelector("#view").textContent, /private-marker|Broken/);
 	assert.equal(document.querySelector("#view a").getAttribute("href"), "/");
 	assert.equal(end.mock.calls.length, 1);
+});
+
+test("route module retries coalesce and keep a recovered namespace but release failed attempts", async () => {
+	const load = vi.fn().mockRejectedValue(new Error("canonical unavailable"));
+	const module = {};
+	const retry = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(module);
+	const request = () => router.loadRouteModule("./recovered.js", load, retry);
+	await assert.rejects(request(), /offline/);
+	const a = request();
+	const b = request();
+	assert.equal(await a, module);
+	assert.equal(await b, module);
+	assert.equal(await request(), module);
+	assert.equal(load.mock.calls.length, 2);
+	assert.equal(retry.mock.calls.length, 2);
+});
+
+test("supersession cancels a pending dispatch without reporting a route failure", async () => {
+	document.body.innerHTML = '<main id="view"></main>';
+	window.history.replaceState({}, "", "/tools/pending");
+	const failure = vi.fn();
+	window.addEventListener("toolhub:operation-failed", failure);
+	const started = Promise.withResolvers();
+	tool.viewTool.mockImplementationOnce(
+		(name, signal) =>
+			new Promise((resolve, reject) => {
+				started.resolve(signal);
+				signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+			})
+	);
+	try {
+		const first = router.render();
+		const signal = await started.promise;
+		window.history.replaceState({}, "", "/");
+		home.viewHome.mockReturnValueOnce({ title: "Current", html: "<h1>Current</h1>" });
+		const next = router.render();
+		assert.ok(signal.aborted);
+		await Promise.all([first, next]);
+		assert.equal(document.title, "Current");
+		assert.equal(failure.mock.calls.length, 0);
+	} finally {
+		window.removeEventListener("toolhub:operation-failed", failure);
+	}
 });
