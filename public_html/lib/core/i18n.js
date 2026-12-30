@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord } from "./json.js";
 import { cleanLangCode, esc } from "./dom.js";
 
 export const DEFAULT_LOCALE = "en";
@@ -243,7 +244,7 @@ export function translationMetrics() {
 
 /** @param {unknown} value @returns {value is { html: string }} */
 function isHtmlParam(value) {
-	return Boolean(value) && typeof value === "object" && typeof (/** @type {any} */ (value).html) === "string";
+	return isJsonRecord(value) && Object.hasOwn(value, "html") && typeof value.html === "string";
 }
 
 /** @param {unknown} value */
@@ -465,12 +466,12 @@ export function setLocale(locale) {
  * language.
  * @param {unknown} value
  * @param {unknown} [fallbackLang]
- * @returns {{ value: any, lang: string | null }}
+ * @returns {{ value: unknown, lang: string | null }}
  */
 export function localizedField(value, fallbackLang) {
 	const fallback = cleanLangCode(fallbackLang) || null;
-	if (value && typeof value === "object" && !Array.isArray(value)) {
-		const map = /** @type {Record<string, unknown>} */ (value);
+	if (isJsonRecord(value)) {
+		const map = value;
 		const keys = [LOCALE, LOCALE.replace(/-.*/s, ""), DEFAULT_LOCALE, ...Object.keys(map)];
 		for (const key of keys) {
 			if (Object.prototype.hasOwnProperty.call(map, key)) {

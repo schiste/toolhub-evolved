@@ -1321,3 +1321,11 @@ test("normalizeTool narrows mixed toolinfo, preserves valid records and guards t
 		["t"]
 	);
 });
+
+test("cache invalidation reads only valid own identifiers", async () => {
+	const { objectStringValue } = await import("../../public_html/lib/core/api-cache-policy.js");
+	assert.equal(objectStringValue({ officialId: {}, id: 42 }, "officialId", "id"), "42");
+	assert.equal(objectStringValue(Object.create({ id: 42 }), "id"), null);
+	assert.equal(objectStringValue({ id: false }, "id"), null);
+	assert.equal(objectStringValue({ name: " Ada " }, "name"), "Ada");
+});

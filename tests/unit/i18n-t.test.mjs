@@ -171,3 +171,8 @@ test("localizedField returns the chosen value and language metadata", () => {
 	assert.deepEqual(localizedField({ pt_br: "Português" }, "de"), { value: "Português", lang: "pt-BR" });
 	assert.deepEqual(localizedField({}, "fr"), { value: "", lang: null });
 });
+
+test("tWithElements only accepts own markup properties", () => {
+	const inherited = Object.create({ html: "<em>outside</em>" });
+	assert.equal(tWithElements("x.safe", "Add $1", inherited), "Add [object Object]");
+});

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord } from "./json.js";
 
 /*
  * Cache policy is deliberately independent from the API transport. Keeping
@@ -88,14 +89,17 @@ export function cleanCacheId(value) {
 }
 
 /**
- * @param {any} object
+ * @param {unknown} object
  * @param {...string} keys
  * @returns {string | null}
  */
 export function objectStringValue(object, ...keys) {
-	if (!object || typeof object !== "object") return null;
+	if (!isJsonRecord(object)) return null;
 	for (const key of keys) {
-		const value = cleanCacheId(object[key]);
+		if (!Object.hasOwn(object, key)) continue;
+		const raw = object[key];
+		if (typeof raw !== "string" && !Number.isSafeInteger(raw)) continue;
+		const value = cleanCacheId(raw);
 		if (value) return value;
 	}
 	return null;

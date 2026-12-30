@@ -3,7 +3,7 @@ import { translationMetrics } from "./i18n.js";
 
 const PREFIX = "toolhub-evolved";
 const APP_BOOT_START = `${PREFIX}:app-boot-start`;
-/** @typedef {{ name: string, mark?: string, measure?: string, at: number, detail: Record<string, any> }} FrontendTiming */
+/** @typedef {{ name: string, mark?: string, measure?: string, at: number, detail: Record<string,unknown> }} FrontendTiming */
 /** @type {FrontendTiming[]} */
 export const FRONTEND_TIMINGS = [];
 export const FRONTEND_TIMING_LIMIT = 200;
@@ -30,7 +30,7 @@ function now() {
 
 /**
  * @param {string} markName
- * @param {Record<string, any>} detail
+ * @param {Record<string,unknown>} detail
  * @param {number} [startTime]
  */
 function safeMark(markName, detail, startTime) {
@@ -55,7 +55,7 @@ function safeMark(markName, detail, startTime) {
  * @param {string} measureName
  * @param {string} start
  * @param {string} end
- * @param {Record<string, any>} detail
+ * @param {Record<string,unknown>} detail
  */
 function safeMeasure(measureName, start, end, detail) {
 	const p = perf();
@@ -94,7 +94,7 @@ function rememberTiming(entry) {
 
 /**
  * @param {string} name
- * @param {Record<string, any>} [detail]
+ * @param {Record<string,unknown>} [detail]
  * @param {number} [startTime]
  */
 export function markFrontendTiming(name, detail = {}, startTime) {
@@ -112,7 +112,7 @@ export function markFrontendTiming(name, detail = {}, startTime) {
 
 /**
  * @param {string} name
- * @param {Record<string, any>} [detail]
+ * @param {Record<string,unknown>} [detail]
  * @param {number} [startTime]
  */
 export function markFrontendTimingOnce(name, detail = {}, startTime) {
@@ -123,7 +123,7 @@ export function markFrontendTimingOnce(name, detail = {}, startTime) {
 
 /**
  * @param {string} name
- * @param {Record<string, any>} [detail]
+ * @param {Record<string,unknown>} [detail]
  * @param {string} [startMark]
  */
 export function measureFrontendTiming(name, detail = {}, startMark = APP_BOOT_START) {
@@ -227,16 +227,14 @@ function rememberPageError(entry) {
 export function initPageDiagnostics() {
 	if (consoleCaptureReady) return;
 	consoleCaptureReady = true;
-	// Diagnostics must preserve and wrap the native console methods. Going
-	// through a record view is what makes that type-check: `Console` has no
-	// string index signature, so the interface cannot be indexed by `level`.
-	// It also keeps `no-console` quiet without a disable directive, since the
-	// wrapping never touches a console member expression directly.
-	const methods = /** @type {Record<string, (...args: any[]) => void>} */ (/** @type {unknown} */ (console));
-	for (const level of ["debug", "info", "warn", "error"]) {
+	// Keep the native receiver and argument list when forwarding each call.
+	const methods = console;
+	/** @type {Array<"debug"|"info"|"warn"|"error">} */
+	const levels = ["debug", "info", "warn", "error"];
+	for (const level of levels) {
 		const original = methods[level];
 		if (typeof original !== "function") continue;
-		methods[level] = (/** @type {any[]} */ ...args) => {
+		methods[level] = (/** @type {unknown[]} */ ...args) => {
 			recordConsole(level, args);
 			original.apply(console, args);
 		};
@@ -261,8 +259,12 @@ export function markPageDiagnostics(path = typeof location === "object" ? locati
 	pagePath = path.replace(/[?#].*/s, "");
 }
 
+/** @template {{at:number}} T @param {T[]} items */
+function recent(items) {
+	return items.filter((item) => item.at >= pageStartedAt);
+}
+
 export function pageDiagnostics() {
-	const recent = (/** @type {any[]} */ items) => items.filter((/** @type {any} */ item) => item.at >= pageStartedAt);
 	const navigation = /** @type {PerformanceNavigationTiming | undefined} */ (
 		perf()?.getEntriesByType?.("navigation")?.[0]
 	);
