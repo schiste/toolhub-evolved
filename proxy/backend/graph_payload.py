@@ -10,11 +10,34 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from threading import Lock
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict
 
 from backend import api_cache, cache_json, canonical_tools, graph_enrichment
 from backend.models import utcnow
 from backend.sync import SOURCE_LOCAL, SYNC_EVOLVED_REAL
+
+if TYPE_CHECKING:
+    from datetime import datetime
+
+
+class _Edge(TypedDict):
+    source: str
+    target: str
+    weight: float
+
+
+class _Candidate(TypedDict):
+    name: str
+    title: str
+    record: dict[str, object]
+    entries: list[tuple[str, str, float]]
+    richness: int
+
+
+class _CacheEntry(TypedDict):
+    expires_at: datetime
+    payload: dict[str, object]
+
 
 GRAPH_NODE_LIMITS = (250, 500, 1000, 2000, 4000)
 DEFAULT_NODE_LIMIT = GRAPH_NODE_LIMITS[0]
@@ -79,17 +102,17 @@ TERM_WEIGHTS = {
 _SPLIT_RE = re.compile(r"[\s_:/.-]+")
 _FACET_LIST_RE = re.compile(r"\s*[,;]\s*")
 _CACHE_LOCK = Lock()
-_CACHE: dict[str, Any] = {}
+_CACHE: dict[str, _CacheEntry] = {}
 _REFRESH_LOCK = Lock()
 _REFRESHING: set[str] = set()
 _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="graph-payload-cache")
 
 
-def _clean_text(value: Any) -> str:  # noqa: ANN401 - official API JSON
+def _clean_text(value: object) -> str:
     return str(value or "").strip()
 
 
-def _localized_text(value: Any) -> str:  # noqa: ANN401 - official API JSON
+def _localized_text(value: object) -> str:
     if isinstance(value, str):
         return value.strip()
     if isinstance(value, dict):
@@ -104,7 +127,7 @@ def _localized_text(value: Any) -> str:  # noqa: ANN401 - official API JSON
     return ""
 
 
-def _string_list(value: Any) -> list[str]:  # noqa: ANN401 - official API JSON
+def _string_list(value: object) -> list[str]:
     if isinstance(value, list):
         return [_clean_text(item) for item in value if _clean_text(item)]
     text = _clean_text(value)
@@ -119,7 +142,7 @@ def _human_label(value: str) -> str:
     return " ".join(part for part in _SPLIT_RE.split(value) if part).strip() or value
 
 
-def _terms(record: dict[str, Any]) -> list[tuple[str, str, float]]:
+def _terms(record: dict[str, object]) -> list[tuple[str, str, float]]:
     out: list[tuple[str, str, float]] = []
     for key, kind in (("tasks", "task"), ("keywords", "keyword"), ("audiences", "audience")):
         for raw in _string_list(record.get(key)):
@@ -138,7 +161,7 @@ def _terms(record: dict[str, Any]) -> list[tuple[str, str, float]]:
     return out
 
 
-def _richness(record: dict[str, Any]) -> int:
+def _richness(record: dict[str, object]) -> int:
     return sum(
         len(_string_list(record.get(key))) for key in ("keywords", "tasks", "audiences", "for_wikis", "technology_used")
     )
@@ -174,7 +197,7 @@ def _sorted_pair(a: str, b: str) -> tuple[str, str]:
     return (a, b) if a < b else (b, a)
 
 
-def _knn_edges(names: list[str], vectors: dict[str, dict[str, float]]) -> list[dict[str, Any]]:
+def _knn_edges(names: list[str], vectors: dict[str, dict[str, float]]) -> list[_Edge]:
     edge_map: dict[tuple[str, str], float] = {}
     for source in names:
         scored: list[tuple[str, float]] = []
@@ -194,7 +217,7 @@ def _knn_edges(names: list[str], vectors: dict[str, dict[str, float]]) -> list[d
     ]
 
 
-def _sparse_knn_edges(names: list[str], vectors: dict[str, dict[str, float]]) -> list[dict[str, Any]]:
+def _sparse_knn_edges(names: list[str], vectors: dict[str, dict[str, float]]) -> list[_Edge]:
     """Build deterministic nearest-neighbor edges without an all-pairs scan."""
     inverted: dict[str, set[str]] = defaultdict(set)
     for name in names:
@@ -224,7 +247,7 @@ def _sparse_knn_edges(names: list[str], vectors: dict[str, dict[str, float]]) ->
     ]
 
 
-def _detect_communities(names: list[str], edges: list[dict[str, Any]]) -> dict[str, str]:
+def _detect_communities(names: list[str], edges: list[_Edge]) -> dict[str, str]:
     labels = {name: name for name in sorted(names)}
     adjacency: dict[str, list[tuple[str, float]]] = {name: [] for name in labels}
     for edge in edges:
@@ -255,7 +278,7 @@ def _detect_communities(names: list[str], edges: list[dict[str, Any]]) -> dict[s
     return labels
 
 
-def _ranked_terms(items: list[dict[str, Any]]) -> list[str]:
+def _ranked_terms(items: list[_Candidate]) -> list[str]:
     counts: Counter[str] = Counter()
     for item in items:
         record = item["record"]
@@ -268,17 +291,19 @@ def _ranked_terms(items: list[dict[str, Any]]) -> list[str]:
 
 
 def _communities(
-    selected: list[dict[str, Any]], labels: dict[str, str]
-) -> tuple[dict[str, int | str], list[dict[str, Any]]]:
-    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    selected: list[_Candidate], labels: dict[str, str]
+) -> tuple[dict[str, int | str], list[dict[str, object]]]:
+    grouped: dict[str, list[_Candidate]] = defaultdict(list)
     for item in selected:
         grouped[labels.get(item["name"], item["name"])].append(item)
     ordered = sorted(grouped.items(), key=lambda item: (-len(item[1]), item[0]))
     kept = ordered[:COMMUNITY_LIMIT]
     remap = {label: index for index, (label, _items) in enumerate(kept)}
-    node_communities = {item["name"]: remap.get(labels.get(item["name"], item["name"]), "other") for item in selected}
+    node_communities: dict[str, int | str] = {
+        item["name"]: remap.get(labels.get(item["name"], item["name"]), "other") for item in selected
+    }
     used_terms: set[str] = set()
-    meta = []
+    meta: list[dict[str, object]] = []
     for index, (_label, items) in enumerate(kept):
         label = next((term for term in _ranked_terms(items) if term.casefold() not in used_terms), None)
         if label:
@@ -289,7 +314,9 @@ def _communities(
     return node_communities, meta
 
 
-def _normalize_limit(value: Any) -> int:  # noqa: ANN401 - query parameter or internal caller
+def _normalize_limit(value: str | float | None) -> int:
+    if value is None:
+        return DEFAULT_NODE_LIMIT
     try:
         requested = int(value)
     except (TypeError, ValueError):
@@ -297,7 +324,7 @@ def _normalize_limit(value: Any) -> int:  # noqa: ANN401 - query parameter or in
     return min(GRAPH_NODE_LIMITS, key=lambda limit: (abs(limit - requested), limit))
 
 
-def _normalize_group_by(value: Any) -> str:  # noqa: ANN401 - query parameter or internal caller
+def _normalize_group_by(value: object) -> str:
     group_by = _clean_text(value)
     return group_by if group_by in GROUP_BY_VALUES else "similarity"
 
@@ -313,7 +340,7 @@ def _facet_value(value: str) -> tuple[str, str] | None:
     return clean.casefold(), _group_label(clean)
 
 
-def _technology_parts(record: dict[str, Any]) -> list[str]:
+def _technology_parts(record: dict[str, object]) -> list[str]:
     """Normalize free-form Toolhub technology entries without changing canonical records."""
     parts: list[str] = []
     for raw in _string_list(record.get("technology_used")):
@@ -331,7 +358,7 @@ def _project_value(value: str) -> str:
     return clean
 
 
-def _facet_strings(record: dict[str, Any], group_by: str) -> list[str]:
+def _facet_strings(record: dict[str, object], group_by: str) -> list[str]:
     if group_by == "project":
         return [_project_value(value) for value in _string_list(record.get(GROUP_BY_FIELDS[group_by]))]
     if group_by not in {"technology", "platform"}:
@@ -343,20 +370,20 @@ def _facet_strings(record: dict[str, Any], group_by: str) -> list[str]:
 
 
 def _group_data(
-    selected: list[dict[str, Any]],
+    selected: list[_Candidate],
     group_by: str,
     node_communities: dict[str, int | str],
-    community_meta: list[dict[str, Any]],
-) -> tuple[dict[str, int | str], list[dict[str, Any]], dict[str, list[int | str]]]:
+    community_meta: list[dict[str, object]],
+) -> tuple[dict[str, int | str], list[dict[str, object]], dict[str, list[int | str]]]:
     if group_by == "similarity":
-        groups = {str(item["id"]): item for item in community_meta}
-        counts = Counter(str(node_communities.get(item["name"], "other")) for item in selected)
-        if counts.get("other"):
-            groups["other"] = {"id": "other", "label": "Other", "size": counts["other"]}
-        meta = [groups[key] for key in sorted(groups, key=lambda key: (key == "other", str(key)))]
-        primary = {item["name"]: node_communities.get(item["name"], "other") for item in selected}
-        values = {item["name"]: [primary[item["name"]]] for item in selected}
-        return primary, meta, values
+        community_groups = {str(item["id"]): item for item in community_meta}
+        community_counts = Counter(str(node_communities.get(item["name"], "other")) for item in selected)
+        if community_counts.get("other"):
+            community_groups["other"] = {"id": "other", "label": "Other", "size": community_counts["other"]}
+        meta = [community_groups[key] for key in sorted(community_groups, key=lambda key: (key == "other", str(key)))]
+        community_primary = {item["name"]: node_communities.get(item["name"], "other") for item in selected}
+        community_values = {item["name"]: [community_primary[item["name"]]] for item in selected}
+        return community_primary, meta, community_values
 
     counts: Counter[str] = Counter()
     labels: dict[str, str] = {}
@@ -378,7 +405,7 @@ def _group_data(
     for item in selected:
         values = values_by_name[item["name"]]
         groups = sorted(group_ids[value] for value in values if value in group_ids)
-        memberships[item["name"]] = groups
+        memberships[item["name"]] = [*groups]
         primary[item["name"]] = groups[0] if groups else "other"
         if not groups:
             other_size += 1
@@ -391,9 +418,9 @@ def _group_data(
     return primary, meta, memberships
 
 
-def _grouping_coverage(selected: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _grouping_coverage(selected: list[_Candidate]) -> list[dict[str, object]]:
     total = len(selected)
-    metadata: list[dict[str, Any]] = [
+    metadata: list[dict[str, object]] = [
         {
             "id": "similarity",
             "covered": total,
@@ -428,12 +455,12 @@ def _grouping_coverage(selected: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return metadata
 
 
-def build(*, limit: int = DEFAULT_NODE_LIMIT, group_by: str = "similarity") -> dict[str, Any]:
+def build(*, limit: int = DEFAULT_NODE_LIMIT, group_by: str = "similarity") -> dict[str, object]:
     """Build a graph payload without making upstream Toolhub requests."""
     limit = _normalize_limit(limit)
     group_by = _normalize_group_by(group_by)
     rows = graph_enrichment.merge_cached_records(canonical_tools.records(limit=GRAPH_SOURCE_RECORD_LIMIT))
-    candidates: list[dict[str, Any]] = []
+    candidates: list[_Candidate] = []
     for row in rows:
         record = row.get("record") if isinstance(row, dict) else None
         if not isinstance(record, dict):
@@ -465,7 +492,7 @@ def build(*, limit: int = DEFAULT_NODE_LIMIT, group_by: str = "similarity") -> d
     node_communities, community_meta = _communities(selected, labels)
     node_groups, group_meta, group_values = _group_data(selected, group_by, node_communities, community_meta)
     clustered = len(selected) > SPARSE_EDGE_NODE_LIMIT
-    degree = Counter()
+    degree: Counter[str] = Counter()
     for edge in edges:
         degree[str(edge["source"])] += 1
         degree[str(edge["target"])] += 1
@@ -516,7 +543,7 @@ def _cache_url(limit: int, group_by: str) -> str:
     return f"https://toolhub-evolved.local/v1/graph/?limit={limit}&groupBy={group_by}&version={GRAPH_CACHE_VERSION}"
 
 
-def _remember(cache_key: str, graph: dict[str, Any]) -> None:
+def _remember(cache_key: str, graph: dict[str, object]) -> None:
     """Keep a short-lived per-worker L1 copy in front of the shared cache."""
     with _CACHE_LOCK:
         if cache_key not in _CACHE and len(_CACHE) >= GRAPH_CACHE_MAX_ENTRIES:
@@ -536,7 +563,7 @@ def _shared_payload(limit: int, group_by: str) -> tuple[dict[str, object], bool]
     return (graph, cached.stale) if graph is not None else None
 
 
-def _build_and_store(limit: int, group_by: str, cache_key: str) -> dict[str, Any]:
+def _build_and_store(limit: int, group_by: str, cache_key: str) -> dict[str, object]:
     """Build once, then publish the payload to both shared and worker caches."""
     graph = build(limit=limit, group_by=group_by)
     body = json.dumps(graph, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -572,7 +599,7 @@ def _queue_refresh(limit: int, group_by: str, cache_key: str) -> None:
 
 def payload(
     *, limit: int = DEFAULT_NODE_LIMIT, group_by: str = "similarity", force_refresh: bool = False
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Return an L1/shared cached graph, refreshing stale payloads asynchronously."""
     limit = _normalize_limit(limit)
     group_by = _normalize_group_by(group_by)

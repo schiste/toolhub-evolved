@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypeGuard
 from urllib.parse import unquote, urlparse
 
 from sqlalchemy import case, delete, func, or_, select
@@ -32,8 +32,10 @@ from backend.models import (
 from backend.sync import SOURCE_OFFICIAL, SOURCE_WIKI_GADGET, SOURCE_WIKI_USERSCRIPT, SYNC_OFFICIAL
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.orm import Session
-    from sqlalchemy.sql.elements import ColumnElement
+    from sqlalchemy.sql.elements import ColumnElement, UnaryExpression
 
 MAX_INGEST_TOOLS = 100
 MAX_QUERY_NAMES = 50
@@ -60,11 +62,11 @@ RUNTIME_HOST_SUFFIXES = (".toolforge.org", ".wmflabs.org", ".wmcloud.org")
 READ_PROJECTION_META_KEY = "catalog:read-projection:v3"
 
 
-def _clean_name(value: Any) -> str:  # noqa: ANN401 - untrusted official API JSON
+def _clean_name(value: object) -> str:
     return str(value or "").strip()[:255]
 
 
-def compact_record(record: dict[str, Any] | None) -> dict[str, Any]:
+def compact_record(record: dict[str, object] | None) -> dict[str, object]:
     """Return the stable card/list representation of one canonical record."""
     return catalog_card_record(record)
 
@@ -95,7 +97,7 @@ def _collapse_hyphens(value: str) -> str:
     return re.sub(r"-{2,}", "-", value)
 
 
-def _hyphen_restoring_host_projects(name_project: str, record: dict[str, Any] | None) -> list[str]:
+def _hyphen_restoring_host_projects(name_project: str, record: dict[str, object] | None) -> list[str]:
     """Return the record's own runtime project when its name confirms it.
 
     Upstream canonical names collapse hyphen runs, so an internationalised
@@ -121,7 +123,7 @@ def _hyphen_restoring_host_projects(name_project: str, record: dict[str, Any] | 
     ]
 
 
-def verified_toolforge_project_names(tool_name: str, record: dict[str, Any] | None = None) -> list[str]:
+def verified_toolforge_project_names(tool_name: str, record: dict[str, object] | None = None) -> list[str]:
     """Return project aliases backed by explicit Toolforge project identity.
 
     Only a canonical ``toolforge-$PROJECT`` name names the project within the
@@ -142,7 +144,7 @@ def verified_toolforge_project_names(tool_name: str, record: dict[str, Any] | No
     return _dedupe_project_names(candidates)
 
 
-def candidate_toolforge_project_names(tool_name: str, record: dict[str, Any] | None) -> list[str]:
+def candidate_toolforge_project_names(tool_name: str, record: dict[str, object] | None) -> list[str]:
     """Return runtime-host project hints that are insufficient for verification."""
     source = record if isinstance(record, dict) else {}
     candidates = []
@@ -161,7 +163,7 @@ def candidate_toolforge_project_names(tool_name: str, record: dict[str, Any] | N
     return [name for name in _dedupe_project_names(candidates) if name.casefold() not in verified]
 
 
-def runtime_host_project_names(record: dict[str, Any] | None) -> list[str]:
+def runtime_host_project_names(record: dict[str, object] | None) -> list[str]:
     """Return every project a record's own URLs could be served from.
 
     Deliberately generous about host form. Toolforge has served tools under
@@ -191,7 +193,7 @@ def runtime_host_project_names(record: dict[str, Any] | None) -> list[str]:
     return _dedupe_project_names(candidates)
 
 
-def toolforge_project_names(tool_name: str, record: dict[str, Any] | None) -> list[str]:
+def toolforge_project_names(tool_name: str, record: dict[str, object] | None) -> list[str]:
     """Return all project associations, with deterministic aliases first."""
     return _dedupe_project_names(
         [
@@ -204,7 +206,9 @@ def toolforge_project_names(tool_name: str, record: dict[str, Any] | None) -> li
 def names_by_toolforge_project(s: Session) -> dict[str, tuple[str, ...]]:
     """Index canonical Toolhub names by deterministically verified project."""
     index: dict[str, set[str]] = {}
-    rows = s.execute(select(CanonicalToolCache.tool_name, CanonicalToolCache.record)).all()
+    rows: Sequence[tuple[str, dict[str, object]]] = s.execute(
+        select(CanonicalToolCache.tool_name, CanonicalToolCache.record)
+    ).all()
     for tool_name, record in rows:
         for project in verified_toolforge_project_names(tool_name, record):
             index.setdefault(project.casefold(), set()).add(tool_name)
@@ -217,7 +221,9 @@ def names_by_toolforge_project(s: Session) -> dict[str, tuple[str, ...]]:
 def candidate_names_by_toolforge_project(s: Session) -> dict[str, tuple[str, ...]]:
     """Index Toolhub names by URL-only project hints for unverified display."""
     index: dict[str, set[str]] = {}
-    rows = s.execute(select(CanonicalToolCache.tool_name, CanonicalToolCache.record)).all()
+    rows: Sequence[tuple[str, dict[str, object]]] = s.execute(
+        select(CanonicalToolCache.tool_name, CanonicalToolCache.record)
+    ).all()
     for tool_name, record in rows:
         for project in candidate_toolforge_project_names(tool_name, record):
             index.setdefault(project.casefold(), set()).add(tool_name)
@@ -227,7 +233,7 @@ def candidate_names_by_toolforge_project(s: Session) -> dict[str, tuple[str, ...
     }
 
 
-def _is_tool_record(value: Any) -> bool:  # noqa: ANN401 - untrusted official API JSON
+def _is_tool_record(value: object) -> TypeGuard[dict[str, object]]:
     if not isinstance(value, dict):
         return False
     if not _clean_name(value.get("name")):
@@ -235,8 +241,8 @@ def _is_tool_record(value: Any) -> bool:  # noqa: ANN401 - untrusted official AP
     return any(key in value for key in ("title", "description", "url", "tool_type", "author", "modified_date"))
 
 
-def _iter_tool_records(value: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - untrusted official API JSON
-    out: list[dict[str, Any]] = []
+def _iter_tool_records(value: object) -> list[dict[str, object]]:
+    out: list[dict[str, object]] = []
     stack = [value]
     while stack and len(out) < MAX_INGEST_TOOLS:
         current = stack.pop()
@@ -273,7 +279,7 @@ def is_tool_detail_url(url: str) -> bool:
     return len(parts) == TOOL_DETAIL_PARTS and parts[0] == "api" and parts[1] == "tools" and bool(parts[2])
 
 
-def _has_value(value: Any) -> bool:  # noqa: ANN401 - official API JSON
+def _has_value(value: object) -> bool:
     return value not in (None, "", [], {})
 
 
@@ -408,7 +414,7 @@ def search_score(query: str) -> ColumnElement[int] | None:
 CENSUS_SOURCES = (SOURCE_WIKI_GADGET, SOURCE_WIKI_USERSCRIPT)
 
 
-def search_order(query: str) -> list[ColumnElement[Any]]:
+def search_order(query: str) -> list[UnaryExpression[int] | UnaryExpression[str]]:
     """ORDER BY clauses for a relevance-ranked result page.
 
     Ties go first to the registered tool over a census row: seven gadgets on
@@ -427,7 +433,7 @@ def search_order(query: str) -> list[ColumnElement[Any]]:
     return [score.desc(), census.asc(), title_length.asc(), CanonicalToolCache.tool_name.asc()]
 
 
-def _merge_listing_record(existing: dict[str, Any], incoming: dict[str, Any]) -> dict[str, Any]:
+def _merge_listing_record(existing: dict[str, object], incoming: dict[str, object]) -> dict[str, object]:
     """Apply listing fields without erasing richer detail-only metadata."""
     merged = dict(existing)
     for key, value in incoming.items():
@@ -457,7 +463,7 @@ def _queue_reconciliation(changed_names: list[str], *, enabled: bool) -> None:
     enqueue_tool_names(changed_names, reason="canonical_fetch")
 
 
-def _next_record(row: CanonicalToolCache, record: dict[str, Any], *, detail: bool) -> tuple[dict[str, Any], bool]:
+def _next_record(row: CanonicalToolCache, record: dict[str, object], *, detail: bool) -> tuple[dict[str, object], bool]:
     """Return the record to store and whether it differs from the stored one.
 
     A row seen for the first time always reports a move: it has no stored
@@ -470,7 +476,7 @@ def _next_record(row: CanonicalToolCache, record: dict[str, Any], *, detail: boo
 
 
 def upsert_records(
-    records: list[dict[str, Any]],
+    records: list[dict[str, object]],
     *,
     source_url: str,
     detail: bool = False,
@@ -483,7 +489,7 @@ def upsert_records(
     expires_at = now + timedelta(seconds=fresh)
     stale_until = now + timedelta(seconds=fresh + STALE_IF_ERROR_SECONDS)
     seen: set[str] = set()
-    clean_records: list[tuple[str, dict[str, Any]]] = []
+    clean_records: list[tuple[str, dict[str, object]]] = []
     for record in records:
         name = _clean_name(record.get("name"))
         if not name or name in seen:
@@ -566,9 +572,9 @@ def prune_completed_generation(s: Session, generation: int, expected_count: int)
     return _prune_superseded(s, generation)
 
 
-def stage_snapshot_records(records: list[dict[str, Any]], *, source_url: str, generation: int) -> int:
+def stage_snapshot_records(records: list[dict[str, object]], *, source_url: str, generation: int) -> int:
     """Persist a full-snapshot page without mutating the published catalog."""
-    clean: dict[str, dict[str, Any]] = {}
+    clean: dict[str, dict[str, object]] = {}
     for record in records:
         name = _clean_name(record.get("name")) if isinstance(record, dict) else ""
         if name and name not in clean:
@@ -741,7 +747,7 @@ def backfill_status_flags(*, batch_size: int = 500) -> int:
             return filled
 
 
-def _payload(row: CanonicalToolCache) -> dict[str, Any]:
+def _payload(row: CanonicalToolCache) -> dict[str, object]:
     return {
         "toolName": row.tool_name,
         "record": row.record,
@@ -756,7 +762,7 @@ def _payload(row: CanonicalToolCache) -> dict[str, Any]:
     }
 
 
-def tools_by_name(names: list[str]) -> dict[str, dict[str, Any]]:
+def tools_by_name(names: list[str]) -> dict[str, dict[str, object]]:
     """Return cached canonical tool records by exact Toolhub name."""
     clean_names = []
     seen: set[str] = set()
@@ -781,7 +787,7 @@ def search(
     limit: int = MAX_SEARCH_RESULTS,
     include_archived: bool = False,
     statuses: frozenset[str] | None = None,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, object]]:
     """Search cached canonical records locally, best match first.
 
     Filtering and limiting happen in SQL. Reading the whole table to keep at
@@ -802,12 +808,11 @@ def search(
     population = select(CanonicalToolCache) if include_archived else catalog_facets.default_population()
     # Relevance when there is something to be relevant to; the newest rows
     # first when there is not, which is what a browse without a query wants.
-    ordering = (
-        search_order(query)
+    statement = (
+        population.order_by(*search_order(query))
         if predicate is not None
-        else [CanonicalToolCache.fetched_at.desc(), CanonicalToolCache.tool_name]
+        else population.order_by(CanonicalToolCache.fetched_at.desc(), CanonicalToolCache.tool_name)
     )
-    statement = population.order_by(*ordering)
     status = catalog_facets.status_predicate(catalog_facets.STATUS_VALUES if statuses is None else statuses)
     if status is not None:
         statement = statement.where(status)
@@ -818,7 +823,7 @@ def search(
     return [_payload(row) for row in rows]
 
 
-def records(*, limit: int = MAX_RECORD_RESULTS) -> list[dict[str, Any]]:
+def records(*, limit: int = MAX_RECORD_RESULTS) -> list[dict[str, object]]:
     """Return recent canonical records for deterministic derived indexes."""
     capped = max(1, min(MAX_RECORD_RESULTS, int(limit or MAX_RECORD_RESULTS)))
     with db.session_scope() as s:

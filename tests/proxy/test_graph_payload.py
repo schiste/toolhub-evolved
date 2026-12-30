@@ -322,3 +322,11 @@ def test_build_skips_malformed_rows_and_records_that_yield_no_terms(monkeypatch)
     payload = graph_payload.build()
 
     assert [node["id"] for node in payload["nodes"]] == ["valid-tool"]
+
+
+def test_graph_query_defaults_for_structured_inputs_and_preserves_numeric_strings():
+    assert graph_payload._normalize_limit(None) == graph_payload.DEFAULT_NODE_LIMIT
+    assert graph_payload._normalize_limit({"limit": 1}) == graph_payload.DEFAULT_NODE_LIMIT
+    assert graph_payload._normalize_group_by(["similarity"]) == "similarity"
+    for limit in graph_payload.GRAPH_NODE_LIMITS:
+        assert graph_payload._normalize_limit(str(limit)) == limit
