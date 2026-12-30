@@ -11,9 +11,9 @@ import { TOOL_TYPES, fArea, fCheck, fInput, fSelect } from "../lib/atoms/form-fi
 import { ICON_NAMES, icon } from "../lib/atoms/icon.js";
 import { glanceChips, keywordTags, linkOut, metaItem, wikiLabel } from "../lib/atoms/labels.js";
 import { renderFacetGroup } from "../lib/molecules/facet-group.js";
-import { favBtn } from "../lib/molecules/favbtn.js";
+import { favBtn, saveToListControl } from "../lib/organisms/save-controls.js";
 import { renderPager } from "../lib/molecules/pager.js";
-import { saveToListControl } from "../lib/molecules/savemenu.js";
+
 import { communityColors, forceGraph } from "../lib/organisms/force-graph.js";
 import { grid } from "../lib/organisms/grid.js";
 import { listCard } from "../lib/organisms/list-card.js";

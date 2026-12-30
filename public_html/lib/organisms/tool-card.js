@@ -8,7 +8,7 @@ import { signedIn } from "../core/session.js";
 import { toolIcon } from "../atoms/avatar.js";
 import { completenessMeter, endorsementChip, fitChip } from "../atoms/badges.js";
 import { wikiShort } from "../atoms/labels.js";
-import { favBtn } from "../molecules/favbtn.js";
+import { favBtn } from "../organisms/save-controls.js";
 import { healthScoreChip, readToolSummary } from "../molecules/tool-health-summary.js";
 
 /** @typedef {ReturnType<typeof readToolSummary>} ToolSummary */

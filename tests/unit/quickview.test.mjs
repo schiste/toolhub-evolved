@@ -29,7 +29,7 @@ import { toolIcon } from "../../public_html/lib/atoms/avatar.js";
 import { endorsementChip, fitChip } from "../../public_html/lib/atoms/badges.js";
 import { button } from "../../public_html/lib/atoms/button.js";
 import { glanceChips, keywordTags } from "../../public_html/lib/atoms/labels.js";
-import { favBtn } from "../../public_html/lib/molecules/favbtn.js";
+import { favBtn } from "../../public_html/lib/organisms/save-controls.js";
 
 const TAG_LIMIT = 6; // hardcoded copy of QV_TAG_LIMIT
 

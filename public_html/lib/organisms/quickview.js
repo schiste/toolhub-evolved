@@ -9,7 +9,7 @@ import { toolIcon } from "../atoms/avatar.js";
 import { endorsementChip, fitChip } from "../atoms/badges.js";
 import { button } from "../atoms/button.js";
 import { glanceChips, keywordTags } from "../atoms/labels.js";
-import { favBtn } from "../molecules/favbtn.js";
+import { favBtn } from "../organisms/save-controls.js";
 
 export const QV_TAG_LIMIT = 6;
 /* ---- Quick-view modal (peek from any listing) -------------------------- */

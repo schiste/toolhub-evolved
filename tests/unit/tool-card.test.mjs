@@ -9,7 +9,7 @@ import { applyExp, setServerUser, signedIn } from "../../public_html/lib/core/se
 import { toolIcon } from "../../public_html/lib/atoms/avatar.js";
 import { completenessMeter, endorsementChip, fitChip } from "../../public_html/lib/atoms/badges.js";
 import { wikiShort } from "../../public_html/lib/atoms/labels.js";
-import { favBtn } from "../../public_html/lib/molecules/favbtn.js";
+import { favBtn } from "../../public_html/lib/organisms/save-controls.js";
 import { healthScoreChip } from "../../public_html/lib/molecules/tool-health-summary.js";
 import { legacyToolCardSnapshot } from "./tool-card-snapshot.mjs";
 import { authorHref } from "../../public_html/lib/core/routing.js";
