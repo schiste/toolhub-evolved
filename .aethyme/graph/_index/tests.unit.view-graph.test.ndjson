@@ -4,6 +4,7 @@
 {"module":"tests.unit.view-graph.test","symbol":"beforeEach","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:sk4wvjvzu5ju3qxpncab3qozhm","file":"tests/unit/view-graph.test.mjs"}
 {"module":"tests.unit.view-graph.test","symbol":"fileURLToPath","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:onmlol55c2p6mzd66ydlj73bza","file":"tests/unit/view-graph.test.mjs"}
 {"module":"tests.unit.view-graph.test","symbol":"forceGraphMod","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hzs3wqatghfsm5uxqoafeeukzq","file":"tests/unit/view-graph.test.mjs"}
+{"module":"tests.unit.view-graph.test","symbol":"invalid graph payloads cannot replace a working map","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:mzcopnhx63uh4gvvmyqecmvjli","file":"tests/unit/view-graph.test.mjs"}
 {"module":"tests.unit.view-graph.test","symbol":"path","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zs7xtvb2pd5pqjzuzfog2ts6aa","file":"tests/unit/view-graph.test.mjs"}
 {"module":"tests.unit.view-graph.test","symbol":"quickview","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:r3iutd5lhb4omi4xaxrg26fr5y","file":"tests/unit/view-graph.test.mjs"}
 {"module":"tests.unit.view-graph.test","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6dda2z77mulk6ugwxb5mzcgyha","file":"tests/unit/view-graph.test.mjs"}
