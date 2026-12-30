@@ -7,7 +7,7 @@ import hashlib
 import json
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Protocol
 
 from sqlalchemy import func, or_, select
 
@@ -27,6 +27,8 @@ from backend.models import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from sqlalchemy.orm import Session
 
 PROVIDER_TOOLHUB = "toolhub"
@@ -71,7 +73,7 @@ def _binding_conflict(message: str) -> IdentityBindingConflictError:
     return IdentityBindingConflictError(message)
 
 
-def _clean(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - projection values are external
+def _clean(value: object, limit: int = 255) -> str:
     return str(value or "").strip()[:limit]
 
 
@@ -122,7 +124,7 @@ def _set_binding(  # noqa: PLR0913 - audited proof fields are intentionally expl
     status: str,
     proof_method: str,
     confidence: int,
-    evidence: dict[str, Any],
+    evidence: dict[str, object],
     verified_by_user_id: int | None = None,
     binding_index: dict[tuple[str, str], PersonAccountBinding] | None = None,
 ) -> PersonAccountBinding:
@@ -179,7 +181,11 @@ def _binding_rows(session: Session) -> dict[tuple[str, str], PersonAccountBindin
     return {(row.provider, row.external_id): row for row in session.execute(select(PersonAccountBinding)).scalars()}
 
 
-def _update_digest(digest: Any, label: str, rows: Any) -> None:  # noqa: ANN401 - hash and SQL row iterables
+class _Digest(Protocol):
+    def update(self, data: bytes, /) -> None: ...
+
+
+def _update_digest(digest: _Digest, label: str, rows: Iterable[Iterable[object]]) -> None:
     digest.update(label.encode())
     for row in rows:
         digest.update(json.dumps(list(row), default=str, separators=(",", ":")).encode())
@@ -317,7 +323,7 @@ def bind_toolforge_account(  # noqa: PLR0913 - proof metadata is part of the sec
     person: Person,
     proof_method: str,
     confidence: int,
-    evidence: dict[str, Any],
+    evidence: dict[str, object],
     verified_by_user_id: int | None = None,
     binding_index: dict[tuple[str, str], PersonAccountBinding] | None = None,
 ) -> PersonAccountBinding:
@@ -385,13 +391,12 @@ def _sync_toolhub_bindings(
             continue
         handle_owner = _indexed_person(identifiers, people_index.NS_TOOLHUB_USERNAME, account.username)
         person = toolhub_owner or wikimedia_owner
-        identifiers_complete = (
+        if (
             person is not None
             and toolhub_owner is person
             and (not account.wikimedia_global_user_id or wikimedia_owner is person)
             and handle_owner is person
-        )
-        if identifiers_complete:
+        ):
             if person.display_name != account.username:
                 person.display_name = account.username
                 person.updated_at = account.last_seen_at
@@ -757,7 +762,7 @@ def _sync_toolforge_relationships(session: Session) -> dict[str, int]:
             "unboundMemberships": 0,
             "relationshipCacheHit": 1,
         }
-    by_tool: dict[str, list[dict[str, Any]]] = {}
+    by_tool: dict[str, list[dict[str, object]]] = {}
     unbound = 0
     canonical_relationships = 0
     candidate_relationships = 0

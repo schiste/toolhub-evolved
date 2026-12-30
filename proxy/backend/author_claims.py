@@ -8,13 +8,13 @@ import binascii
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from html import unescape
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import quote, unquote, urlparse
 
 import requests
@@ -52,11 +52,14 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
 try:  # pragma: no cover - exercised in production when the optional dependency is installed.
-    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    from cryptography.hazmat.primitives.serialization import load_pem_public_key
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey as _Ed25519PublicKey
+    from cryptography.hazmat.primitives.serialization import load_pem_public_key as _load_pem_public_key
 except ImportError:  # pragma: no cover - local tests inject a verifier and do not require cryptography.
-    Ed25519PublicKey = None
-    load_pem_public_key = None
+    Ed25519PublicKey: type[_Ed25519PublicKey] | None = None
+    load_pem_public_key: Callable[[bytes], object] | None = None
+else:
+    Ed25519PublicKey = _Ed25519PublicKey
+    load_pem_public_key = _load_pem_public_key
 
 TOOLFORGE_BASE_URL = "https://toolsadmin.wikimedia.org"
 TOOLFORGE_TIMEOUT = 5
@@ -134,12 +137,12 @@ class _MaintainerParser(HTMLParser):
                 self.entries.append(ToolsadminMaintainer(display_name=name, username=self._username))
 
 
-def clean_string(value: Any) -> str:  # noqa: ANN401 - untrusted API/user JSON
+def clean_string(value: object) -> str:
     """Return a stripped string value."""
     return str(value).strip() if value is not None else ""
 
 
-def string_key(value: Any) -> str:  # noqa: ANN401 - untrusted API/user JSON
+def string_key(value: object) -> str:
     """Return a case-insensitive comparison key."""
     return clean_string(value).casefold()
 
@@ -155,7 +158,7 @@ def _toolsadmin_username_from_href(href: str) -> str:
     return ""
 
 
-def dedupe_strings(values: list[Any]) -> list[str]:
+def dedupe_strings(values: Sequence[object]) -> list[str]:
     """Return non-empty strings in first-seen order, case-insensitively deduped."""
     out: list[str] = []
     seen: set[str] = set()
@@ -168,22 +171,22 @@ def dedupe_strings(values: list[Any]) -> list[str]:
     return out
 
 
-def author_names_from_toolhub_tool(tool: dict) -> list[str]:
+def author_names_from_toolhub_tool(tool: dict[str, object]) -> list[str]:
     """Return declared author display and identity names from one official Toolhub tool."""
     return toolinfo_authors.author_names(tool)
 
 
-def author_names_from_toolinfo(toolinfo: dict) -> list[str]:
+def author_names_from_toolinfo(toolinfo: dict[str, object]) -> list[str]:
     """Return author names from a toolinfo.json item."""
     return toolinfo_authors.author_names(toolinfo)
 
 
-def claim_is_verified(status: str, method: str, *, expires_at: Any = None) -> bool:  # noqa: ANN401
+def claim_is_verified(status: str, method: str, *, expires_at: datetime | None = None) -> bool:
     """Return true only for fresh, strong Evolved-local verification methods."""
     return status == AUTHOR_CLAIM_VERIFIED and method in AUTHOR_CLAIM_STRONG_METHODS and not _is_expired(expires_at)
 
 
-def claim_payload(row: ToolAuthorClaim) -> dict:
+def claim_payload(row: ToolAuthorClaim) -> dict[str, object]:
     """Serialize one stored author claim into the resolver response contract."""
     status = AUTHOR_CLAIM_REVOKED if row.revoked_at is not None else clean_author_claim_status(row.verification_status)
     method = clean_author_claim_method(row.verification_method)
@@ -229,8 +232,8 @@ def record_author_claim(  # noqa: PLR0913 - claim rows intentionally carry expli
     verification_method: str,
     user_id: int | None = None,
     evidence_url: str | None = None,
-    evidence_payload: dict | None = None,
-    expires_at: Any = None,  # noqa: ANN401
+    evidence_payload: dict[str, object] | None = None,
+    expires_at: datetime | None = None,
     last_error: str | None = None,
 ) -> ToolAuthorClaim:
     """Upsert one author claim by its provider-specific uniqueness tuple."""
@@ -288,7 +291,7 @@ class AuthorNameProvider:
         tool_name: str,
         author_names: list[str],
         evidence_url: str,
-        evidence_payload: dict | None = None,
+        evidence_payload: dict[str, object] | None = None,
     ) -> list[ToolAuthorClaim]:
         """Record unverified display-name claims for one Toolhub search result."""
         expires_at = utcnow() + DISPLAY_NAME_CLAIM_TTL
@@ -324,7 +327,7 @@ class ToolforgeMaintainerProvider:
         *,
         tool_name: str,
         author_names: list[str],
-        toolhub_tool: dict | None = None,
+        toolhub_tool: dict[str, object] | None = None,
     ) -> list[ToolAuthorClaim]:
         """Record claims only when LDAP binds the user to the project."""
         toolforge_names = toolforge_names_from_toolhub_tool(tool_name, toolhub_tool or {})
@@ -563,7 +566,7 @@ class SignedToolinfoProvider:
         s: Session,
         user: User,
         *,
-        toolinfo: dict,
+        toolinfo: dict[str, object],
         evidence_url: str | None = None,
     ) -> list[ToolAuthorClaim]:
         """Record signed-toolinfo claims for one toolinfo item when signature metadata is present."""
@@ -727,7 +730,7 @@ def parse_toolsadmin_maintainers(html: str) -> list[str]:
     return [entry.display_name for entry in parse_toolsadmin_maintainer_entries(html)]
 
 
-def toolforge_names_from_toolhub_tool(tool_name: str, tool: dict) -> list[str]:
+def toolforge_names_from_toolhub_tool(tool_name: str, tool: dict[str, object]) -> list[str]:
     """Compatibility wrapper for canonical Toolforge project inference."""
     return canonical_tools.toolforge_project_names(tool_name, tool)
 
@@ -758,7 +761,7 @@ def author_names_from_payloads(*payloads: object | None) -> list[str]:
     return []
 
 
-def canonical_toolinfo_bytes(toolinfo: dict) -> bytes:
+def canonical_toolinfo_bytes(toolinfo: dict[str, object]) -> bytes:
     """Return canonical signed bytes for a toolinfo item without signature metadata."""
     clean = deepcopy(toolinfo)
     for key in SIGNATURE_META_KEYS:
@@ -766,14 +769,14 @@ def canonical_toolinfo_bytes(toolinfo: dict) -> bytes:
     return json.dumps(clean, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-def canonical_toolinfo_string(toolinfo: dict) -> str:
+def canonical_toolinfo_string(toolinfo: dict[str, object]) -> str:
     """Return canonical signed JSON as UTF-8 text for the Developer settings UI."""
     return canonical_toolinfo_bytes(toolinfo).decode("utf-8")
 
 
-def signature_meta(toolinfo: dict) -> SignatureMeta | None:
+def signature_meta(toolinfo: dict[str, object]) -> SignatureMeta | None:
     """Return normalized signature metadata from a toolinfo item."""
-    raw = next((toolinfo.get(key) for key in SIGNATURE_META_KEYS if isinstance(toolinfo.get(key), dict)), None)
+    raw = next((item for key in SIGNATURE_META_KEYS if isinstance(item := toolinfo.get(key), dict)), None)
     if raw is None:
         return None
     algorithm = clean_string(raw.get("algorithm") or "ed25519").lower()
@@ -828,7 +831,10 @@ def verify_ed25519_signature(public_key: str, signature: bytes, message: bytes) 
     key.verify(signature, message)
 
 
-def _load_ed25519_public_key(public_key: str) -> Ed25519PublicKey:  # pragma: no cover
+def _load_ed25519_public_key(public_key: str) -> _Ed25519PublicKey:  # pragma: no cover
+    if Ed25519PublicKey is None or load_pem_public_key is None:
+        msg = "cryptography package is required for signed_toolinfo verification"
+        raise RuntimeError(msg)
     key_text = public_key.strip()
     if key_text.startswith("-----BEGIN"):
         key = load_pem_public_key(key_text.encode("utf-8"))
@@ -846,9 +852,9 @@ def _dict_string(payload: object | None, key: str) -> str:
     return ""
 
 
-def _iso(value: Any) -> str:  # noqa: ANN401
+def _iso(value: datetime | None) -> str:
     return value.isoformat(timespec="seconds") + "Z" if value else ""
 
 
-def _is_expired(value: Any) -> bool:  # noqa: ANN401
+def _is_expired(value: datetime | None) -> bool:
     return value is not None and value <= utcnow()

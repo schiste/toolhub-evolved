@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import time
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import requests
 from sqlalchemy import select
@@ -22,6 +22,10 @@ from backend.models import MaintainerBackfillState, ToolRelationshipEvidence, ut
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from sqlalchemy.orm import Session
+
+    from backend.author_claims import ToolsadminMaintainer
+
 
 STATE_KEY = "toolforge_toolsadmin"
 DEFAULT_LIMIT = 60
@@ -32,7 +36,7 @@ HTTP_NOT_FOUND = 404
 HTTP_BAD_REQUEST = 400
 
 
-def _state(s: Any) -> MaintainerBackfillState:  # noqa: ANN401 - SQLAlchemy session
+def _state(s: Session) -> MaintainerBackfillState:
     row = s.get(MaintainerBackfillState, STATE_KEY)
     if row is None:
         row = MaintainerBackfillState(key=STATE_KEY)
@@ -48,9 +52,9 @@ def _bounded_interval(value: float) -> float:
     return max(DEFAULT_MIN_INTERVAL_SECONDS, min(MAX_MIN_INTERVAL_SECONDS, float(value)))
 
 
-def _candidates() -> list[tuple[str, dict[str, Any], list[str]]]:
+def _candidates() -> list[tuple[str, dict[str, object], list[str]]]:
     """Return cached canonical tools that map deterministically to Toolforge accounts."""
-    rows: list[tuple[str, dict[str, Any], list[str]]] = []
+    rows: list[tuple[str, dict[str, object], list[str]]] = []
     for item in canonical_tools.records():
         name = str(item.get("toolName") or "").strip()
         record = item.get("record")
@@ -63,10 +67,10 @@ def _candidates() -> list[tuple[str, dict[str, Any], list[str]]]:
 
 
 def _batch(
-    rows: list[tuple[str, dict[str, Any], list[str]]],
+    rows: list[tuple[str, dict[str, object], list[str]]],
     cursor: str | None,
     limit: int,
-) -> tuple[list[tuple[str, dict[str, Any], list[str]]], bool, int]:
+) -> tuple[list[tuple[str, dict[str, object], list[str]]], bool, int]:
     if not rows:
         return [], True, 0
     names = [row[0] for row in rows]
@@ -96,7 +100,7 @@ class PageFetch(NamedTuple):
     a run made entirely of those is a complete run, not a broken one.
     """
 
-    pages: list[tuple[str, list, str]]
+    pages: list[tuple[str, list[ToolsadminMaintainer], str]]
     success: bool
     requests: int
     missing: int
@@ -110,7 +114,7 @@ def _fetch_pages(
     request_count: int,
 ) -> PageFetch:
     """Fetch all account pages for one tool; report success, cost and absences."""
-    pages: list[tuple[str, list, str]] = []
+    pages: list[tuple[str, list[ToolsadminMaintainer], str]] = []
     missing = 0
     for toolforge_name in toolforge_names:
         if request_count:
@@ -170,7 +174,7 @@ def run(
         def record(
             tool_name: str = tool_name,
             index: int = index,
-            pages: list = pages,
+            pages: list[tuple[str, list[ToolsadminMaintainer], str]] = pages,
             *,
             success: bool = success,
         ) -> int:

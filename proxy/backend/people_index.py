@@ -2143,7 +2143,21 @@ def _fold_resolved_handle_attributions(
     return visible, folded
 
 
-def public_people_summary(s: Session, tool_name: str) -> dict[str, object]:
+class _ToolSummary(TypedDict):
+    toolName: str
+    people: list[ToolPerson]
+    counts: dict[str, int]
+    unresolvedAttributions: list[Attribution]
+    unresolvedCounts: dict[str, int]
+    foldedUnresolvedAttributionCount: int
+    resolvedRelationshipCount: int
+    relationshipCount: int
+    source: str
+    syncStatus: str
+    canonicalAuthority: dict[str, str]
+
+
+def public_people_summary(s: Session, tool_name: str) -> _ToolSummary:
     """Return the canonical local people view for a Toolhub tool."""
     clean_tool = _clean(tool_name)
     checked_at = utcnow()

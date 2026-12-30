@@ -10,7 +10,7 @@ complementary evidence and never grant Toolhub permissions.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, select
 
@@ -79,7 +79,7 @@ STATUS_MULTIPLIER = {
 }
 
 
-def clean_text(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - untrusted source data
+def clean_text(value: object, limit: int = 255) -> str:
     return str(value or "").strip()[:limit]
 
 
@@ -177,12 +177,12 @@ def sync_author_claim_edges(
             users_by_id[user.id] = user
     for user in users_by_id.values():
         people_index.link_user(s, user)
-    by_tool: dict[str, list[dict[str, Any]]] = {}
+    by_tool: dict[str, list[dict[str, object]]] = {}
     for claim in claims:
         method = clean_author_claim_method(claim.verification_method)
-        user = users_by_id.get(claim.user_id) if claim.user_id is not None else None
+        owner = users_by_id.get(claim.user_id) if claim.user_id is not None else None
         claim_payload = claim.evidence_payload if isinstance(claim.evidence_payload, dict) else {}
-        authoritative_toolforge = user is not None and toolforge_claim_has_ldap_proof(claim)
+        authoritative_toolforge = owner is not None and toolforge_claim_has_ldap_proof(claim)
         toolforge_username = (
             clean_text(claim_payload.get("toolforgeDeveloperUsername") or claim_payload.get("toolforgeUsername"))
             if authoritative_toolforge
@@ -190,11 +190,11 @@ def sync_author_claim_edges(
         )
         by_tool.setdefault(clean_text(claim.tool_name), []).append(
             {
-                "display_name": clean_text((user.username if user else claim.toolhub_username) or claim.author_name),
-                "toolhub_user_id": clean_text(user.wm_sub) if user else "",
-                "toolhub_username": clean_text(user.username if user else claim.toolhub_username),
+                "display_name": clean_text((owner.username if owner else claim.toolhub_username) or claim.author_name),
+                "toolhub_user_id": clean_text(owner.wm_sub) if owner else "",
+                "toolhub_username": clean_text(owner.username if owner else claim.toolhub_username),
                 "toolforge_username": toolforge_username,
-                "authenticated_claim": bool(user),
+                "authenticated_claim": bool(owner),
                 "relationship_type": _claim_role(claim),
                 "method": method,
                 "evidence_key": clean_text(claim.author_name),
@@ -219,18 +219,18 @@ def replace_toolforge_maintainer_edges(
     tool_name: str,
     pages: list[tuple[str, list[ToolsadminMaintainer], str]],
     *,
-    checked_at: Any = None,  # noqa: ANN401 - SQLAlchemy datetime passthrough
-    expires_at: Any = None,  # noqa: ANN401 - SQLAlchemy datetime passthrough
+    checked_at: datetime | None = None,
+    expires_at: datetime | None = None,
 ) -> list[ToolRelationshipEvidence]:
     """Replace Toolsadmin labels, verifying only LDAP-backed memberships."""
     accounts = list(
         s.execute(select(ToolforgeAccountProjection).where(ToolforgeAccountProjection.disabled.is_(False))).scalars()
     )
     accounts_by_handle: dict[str, dict[str, ToolforgeAccountProjection]] = {}
-    for account in accounts:
-        for value in (account.normalized_developer_username, account.normalized_uid):
+    for candidate in accounts:
+        for value in (candidate.normalized_developer_username, candidate.normalized_uid):
             if value:
-                accounts_by_handle.setdefault(value, {})[account.uid_number] = account
+                accounts_by_handle.setdefault(value, {})[candidate.uid_number] = candidate
     memberships = {
         (uid_number, project.casefold())
         for uid_number, project in s.execute(
@@ -248,7 +248,7 @@ def replace_toolforge_maintainer_edges(
             )
         ).scalars()
     }
-    observations = []
+    observations: list[dict[str, object]] = []
     for toolforge_name, maintainers, evidence_url in pages:
         for maintainer in maintainers:
             display = clean_text(maintainer.display_name)
@@ -298,8 +298,8 @@ def replace_toolforge_maintainer_edges(
     return people_index.replace_source_evidence(s, tool_name, SOURCE_TOOLFORGE_TOOLSADMIN, observations)
 
 
-def _toolhub_observations(tool: dict[str, Any]) -> list[dict[str, Any]]:
-    observations: list[dict[str, Any]] = []
+def _toolhub_observations(tool: dict[str, object]) -> list[dict[str, object]]:
+    observations: list[dict[str, object]] = []
     for assertion in toolinfo_authors.author_assertions(tool):
         display = clean_text(assertion.display_name)
         toolforge_username = clean_text(assertion.developer_username)
@@ -355,7 +355,9 @@ def _toolhub_observations(tool: dict[str, Any]) -> list[dict[str, Any]]:
     return observations
 
 
-def replace_toolhub_metadata_edges(s: Session, tool_name: str, tool: dict[str, Any]) -> list[ToolRelationshipEvidence]:
+def replace_toolhub_metadata_edges(
+    s: Session, tool_name: str, tool: dict[str, object]
+) -> list[ToolRelationshipEvidence]:
     """Project canonical Toolhub author and actor fields into evidence."""
     observations = _toolhub_observations(tool)
     rows = people_index.replace_source_evidence(
@@ -375,7 +377,7 @@ def replace_toolhub_metadata_edges(s: Session, tool_name: str, tool: dict[str, A
     return rows
 
 
-def activity_payload(row: PersonActivitySummary | None) -> dict[str, Any]:
+def activity_payload(row: PersonActivitySummary | None) -> dict[str, object]:
     return people_index.activity_payload(row)
 
 
@@ -389,7 +391,7 @@ def _summary_status(relationships: list[ToolPersonRelationship]) -> str:
     return "probable" if best >= VERIFIED_CONFIDENCE_MIN else "candidate"
 
 
-def public_tool_summary(s: Session, tool_name: str) -> dict[str, Any]:
+def public_tool_summary(s: Session, tool_name: str) -> dict[str, object]:
     """Return the normalized people summary plus health-scoring aggregates."""
     summary = people_index.public_people_summary(s, tool_name)
     relationships = list(
@@ -400,27 +402,26 @@ def public_tool_summary(s: Session, tool_name: str) -> dict[str, Any]:
     published_ids = people_index.public_identity_ids(s, {row.person_id for row in relationships})
     relationships = [row for row in relationships if row.person_id in published_ids]
     people = summary["people"]
-    activity_statuses = [str(item.get("activity", {}).get("status") or "unknown") for item in people]
-    summary.update(
-        {
-            "status": _summary_status(relationships),
-            "bestConfidence": max((row.confidence for row in relationships), default=0),
-            "healthCounts": {
-                "people": len(people),
-                "maintainers": summary["counts"].get(PERSON_REL_MAINTAINER, 0),
-                "verifiedPeople": len(
-                    {row.person_id for row in relationships if row.verification_status == AUTHOR_CLAIM_VERIFIED}
-                ),
-                "activePeople": sum(status in {"active", "quiet"} for status in activity_statuses),
-                "evidence": sum(row.evidence_count for row in relationships),
-            },
-            "publicDataPolicy": {
-                "catalogAuthority": "toolhub",
-                "relationshipProjection": "toolhub-evolved",
-                "evidencePayload": "private",
-            },
-            "source": SOURCE_LOCAL,
-            "syncStatus": SYNC_EVOLVED_REAL,
-        }
-    )
-    return summary
+    counts = summary["counts"]
+    activity_statuses = [str(item["activity"].get("status") or "unknown") for item in people]
+    return {
+        **summary,
+        "status": _summary_status(relationships),
+        "bestConfidence": max((row.confidence for row in relationships), default=0),
+        "healthCounts": {
+            "people": len(people),
+            "maintainers": counts.get(PERSON_REL_MAINTAINER, 0),
+            "verifiedPeople": len(
+                {row.person_id for row in relationships if row.verification_status == AUTHOR_CLAIM_VERIFIED}
+            ),
+            "activePeople": sum(status in {"active", "quiet"} for status in activity_statuses),
+            "evidence": sum(row.evidence_count for row in relationships),
+        },
+        "publicDataPolicy": {
+            "catalogAuthority": "toolhub",
+            "relationshipProjection": "toolhub-evolved",
+            "evidencePayload": "private",
+        },
+        "source": SOURCE_LOCAL,
+        "syncStatus": SYNC_EVOLVED_REAL,
+    }
