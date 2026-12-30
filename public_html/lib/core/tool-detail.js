@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 import { apiGet, backendGetJson } from "./api.js";
 import { serverWrite } from "./serversync.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
@@ -17,8 +18,14 @@ export function toolViewerContext(name) {
 export async function toolPanels(name) {
 	const base = detailPath(name);
 	const [signals, media] = await Promise.all([
-		backendGetJson(`${base}signals/`).catch(() => null),
-		backendGetJson(`${base}media/`).catch(() => null)
+		backendGetJson(`${base}signals/`).catch(() => {
+			reportFailure("tool-signals");
+			return null;
+		}),
+		backendGetJson(`${base}media/`).catch(() => {
+			reportFailure("tool-media");
+			return null;
+		})
 	]);
 	return { signals, mediaRows: isJsonArray(media?.results) ? media.results.filter(isJsonRecord) : [] };
 }
@@ -40,7 +47,10 @@ export function recordToolView(name) {
 
 /** @param {string} name */
 export async function toolRevisions(name) {
-	const data = await apiGet(`/tools/${encodeURIComponent(name)}/revisions/`, { page_size: "20" }).catch(() => null);
+	const data = await apiGet(`/tools/${encodeURIComponent(name)}/revisions/`, { page_size: "20" }).catch(() => {
+		reportFailure("tool-revisions");
+		return null;
+	});
 	if (!data) return null;
 	return isJsonArray(data.results) ? data.results.filter(isJsonRecord) : [];
 }
@@ -49,7 +59,10 @@ export async function toolRevisions(name) {
 export async function toolRevisionDiff(name, fromId, toId) {
 	const from = encodeURIComponent(String(fromId));
 	const to = encodeURIComponent(String(toId));
-	const data = await apiGet(`/tools/${encodeURIComponent(name)}/revisions/${from}/diff/${to}/`).catch(() => null);
+	const data = await apiGet(`/tools/${encodeURIComponent(name)}/revisions/${from}/diff/${to}/`).catch(() => {
+		reportFailure("tool-diff");
+		return null;
+	});
 	if (!data) return null;
 	const operations = isJsonArray(data.operations) && data.operations.every(isJsonRecord) ? data.operations : null;
 	return { operations, original: data.original, result: data.result };

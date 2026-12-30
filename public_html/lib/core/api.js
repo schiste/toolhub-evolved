@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure, runTask } from "./failures.js";
 import { BackendError } from "./backend-errors.js";
 export { backendErrorMessage, backendErrorExplanation } from "./backend-errors.js";
 import { isJsonRecord, isJsonArray } from "./json.js";
@@ -61,8 +62,10 @@ function discardResponseBody(response) {
 	const body = response.body;
 	if (!body || typeof body.cancel !== "function") return;
 	try {
-		body.cancel().catch(() => {});
-	} catch {}
+		runTask("response-close", Promise.resolve(body.cancel()), false);
+	} catch {
+		reportFailure("response-close");
+	}
 }
 
 /**
@@ -221,7 +224,11 @@ function invalidateApiCacheWhere(predicate) {
 /** @param {string} url @param {string} state @param {unknown} [error] */
 function emitApiCacheRefresh(url, state, error) {
 	if (typeof document === "undefined" || typeof CustomEvent === "undefined") return;
-	document.dispatchEvent(new CustomEvent("toolhub:api-cache-refresh", { detail: { url, state, error } }));
+	document.dispatchEvent(
+		new CustomEvent("toolhub:api-cache-refresh", {
+			detail: { url, state, error }
+		})
+	);
 }
 /** @param {{headers?: Pick<Headers, "get">}} res @param {string} name */
 function responseHeader(res, name) {
@@ -238,7 +245,7 @@ function scheduleServerStaleFollowup(url) {
 	}
 	const timer = setTimeout(() => {
 		apiServerStaleFollowups.delete(url);
-		apiFetch(url, { background: true }).catch(() => {});
+		runTask("cache-refresh", apiFetch(url, { background: true }), false);
 	}, SERVER_STALE_FOLLOWUP_MS);
 	apiServerStaleFollowups.set(url, timer);
 }
@@ -254,7 +261,7 @@ function loadPersistentApiCache() {
 			setBoundedCacheEntry(apiCache, url, { data: entry.data, ts: entry.ts });
 		}
 	} catch {
-		return;
+		reportFailure("cache-load");
 	}
 }
 /**
@@ -297,7 +304,7 @@ function writeApiCacheToStorage() {
 	try {
 		publicApiCacheSave(serializeApiCache());
 	} catch {
-		return;
+		reportFailure("cache-persist");
 	}
 }
 /**
@@ -313,7 +320,9 @@ function persistApiCache() {
 	if (apiPersistScheduled) return;
 	apiPersistScheduled = true;
 	if (typeof requestIdleCallback === "function") {
-		requestIdleCallback(writeApiCacheToStorage, { timeout: API_PERSIST_IDLE_TIMEOUT_MS });
+		requestIdleCallback(writeApiCacheToStorage, {
+			timeout: API_PERSIST_IDLE_TIMEOUT_MS
+		});
 	} else {
 		setTimeout(writeApiCacheToStorage, API_PERSIST_FALLBACK_MS);
 	}
@@ -419,7 +428,10 @@ function apiFetch(url, options = {}) {
 				emitApiCacheRefresh(url, "server-background");
 				if (!options.background) scheduleServerStaleFollowup(url);
 			} else if (options.background) {
-				markFrontendTiming("fresh-refresh-completed", { url, source: "background" });
+				markFrontendTiming("fresh-refresh-completed", {
+					url,
+					source: "background"
+				});
 				emitApiCacheRefresh(url, "success");
 			}
 			return data;
@@ -448,8 +460,12 @@ export async function apiGet(path, params) {
 		const age = Date.now() - hit.ts;
 		if (age <= policy.freshMs + policy.staleIfErrorMs) {
 			if (age >= policy.freshMs) {
-				markFrontendTiming("stale-cache-served", { url, source: "browser", ageMs: Math.round(age) });
-				apiFetch(url, { background: true }).catch(() => {});
+				markFrontendTiming("stale-cache-served", {
+					url,
+					source: "browser",
+					ageMs: Math.round(age)
+				});
+				runTask("cache-refresh", apiFetch(url, { background: true }), false);
 			}
 			return hit.data;
 		}
@@ -486,7 +502,10 @@ export function apiCached(path, params) {
  * @returns {Promise<Response>}
  */
 export function apiGetResponse(url, init = {}) {
-	return fetchRead(url, { ...init, headers: { ...init.headers, Accept: "application/json" } });
+	return fetchRead(url, {
+		...init,
+		headers: { ...init.headers, Accept: "application/json" }
+	});
 }
 export function clearApiCache() {
 	apiCache.clear();
@@ -565,38 +584,55 @@ export function invalidateApiCacheForOfficialWrite(_method, path, body, data) {
  * @overload
  * @param {string} path
  * @param {Record<string,string>} params
- * @param {{pageSize?:number,maxPages?:number,map:(item:Record<string,unknown>)=>T}} options
+ * @param {{pageSize?:number,maxPages?:number,requireComplete?:boolean,map:(item:Record<string,unknown>)=>T}} options
  * @returns {Promise<T[]>}
  */
 /**
  * @overload
  * @param {string} path
  * @param {Record<string,string>} [params]
- * @param {{pageSize?:number,maxPages?:number}} [options]
+ * @param {{pageSize?:number,maxPages?:number,requireComplete?:boolean}} [options]
  * @returns {Promise<Record<string,unknown>[]>}
  */
 /**
  * @param {string} path
  * @param {Record<string, string>} [params]
  * @template [T=Record<string,unknown>]
- * @param {{ pageSize?: number, maxPages?: number, map?: (item: Record<string,unknown>) => T }} [options]
+ * @param {{ pageSize?: number, maxPages?: number, requireComplete?: boolean, map?: (item: Record<string,unknown>) => T }} [options]
  *   `map` (optional) transforms each raw item.
  * @returns {Promise<Array<Record<string,unknown>|T>>}
  */
-export async function paginate(path, params = {}, { pageSize = 100, maxPages = 10, map } = {}) {
+export async function paginate(
+	path,
+	params = {},
+	{ pageSize = 100, maxPages = 10, requireComplete = false, map } = {}
+) {
 	/** @param {number} page */
-	const fetchPage = (page) => apiGet(path, { ...params, page_size: String(pageSize), page: String(page) });
+	const fetchPage = (page) =>
+		apiGet(path, {
+			...params,
+			page_size: String(pageSize),
+			page: String(page)
+		});
 	/** @param {unknown[]} results @param {Array<Record<string,unknown>|T>} into */
 	const collect = (results, into) => {
 		for (const r of results) if (isJsonRecord(r)) into.push(map ? map(r) : r);
 	};
 
+	// A partial list is useful for browsing but cannot replace a complete cached index.
+	/** @param {unknown} error */
+	function pageFailure(error) {
+		if (requireComplete) throw error;
+		reportFailure("page-read");
+		return null;
+	}
 	/** @type {Array<Record<string,unknown>|T>} */
 	const out = [];
 	let first;
 	try {
 		first = await fetchPage(1);
-	} catch {
+	} catch (error) {
+		pageFailure(error);
 		return out;
 	}
 	const firstResults = first.results || [];
@@ -608,7 +644,7 @@ export async function paginate(path, params = {}, { pageSize = 100, maxPages = 1
 		const lastPage = Math.min(maxPages, Math.ceil(count / pageSize));
 		const rest = [];
 		for (let page = 2; page <= lastPage; page++) rest.push(page);
-		const pages = await Promise.all(rest.map((page) => fetchPage(page).catch(() => null)));
+		const pages = await Promise.all(rest.map((page) => fetchPage(page).catch(pageFailure)));
 		for (const data of pages) {
 			if (data) collect(data.results || [], out);
 		}
@@ -620,7 +656,8 @@ export async function paginate(path, params = {}, { pageSize = 100, maxPages = 1
 		let data;
 		try {
 			data = await fetchPage(page);
-		} catch {
+		} catch (error) {
+			pageFailure(error);
 			break;
 		}
 		const results = data.results || [];
@@ -634,9 +671,10 @@ export async function paginate(path, params = {}, { pageSize = 100, maxPages = 1
  * @returns {Promise<Tool | null>}
  */
 export async function getTool(name) {
-	const projectionPending = backendGetJson(`/v1/catalog/tools/${encodeURIComponent(name)}/projection/`).catch(
-		() => null
-	);
+	const projectionPending = backendGetJson(`/v1/catalog/tools/${encodeURIComponent(name)}/projection/`).catch(() => {
+		reportFailure("tool-projection");
+		return null;
+	});
 	const withProjection = async (/** @type {Record<string,unknown>} */ raw) => {
 		const projection = await projectionPending;
 		if (!projection || !projection.record) return normalizeTool(raw);
@@ -659,9 +697,18 @@ export async function getTool(name) {
 		if (error instanceof ApiError && error.status === 404) {
 			return signedIn() && isNewTool(name) ? newToolBase(name) : null;
 		}
-		const fallback = await cachedCanonicalTools({ names: [name], limit: 1 }).catch(() => []);
+		const fallback = await cachedCanonicalTools({
+			names: [name],
+			limit: 1
+		}).catch(() => {
+			reportFailure("cached-tool");
+			return [];
+		});
 		if (fallback[0]) {
-			return withProjection({ ...(fallback[0].canonicalRecord || fallback[0]), related_artifacts: undefined });
+			return withProjection({
+				...(fallback[0].canonicalRecord || fallback[0]),
+				related_artifacts: undefined
+			});
 		}
 		throw error;
 	}
@@ -672,7 +719,12 @@ export async function getToolsByName(names = []) {
 	// dropped, not fatal (unlike the single-tool getTool page above).
 	const tools = await Promise.all(
 		// Stryker disable next-line ArrowFunction: `() => undefined` is equivalent — the next line's `.filter(Boolean)` drops null and undefined identically.
-		names.map((name) => getTool(name).catch(() => null))
+		names.map((name) =>
+			getTool(name).catch(() => {
+				reportFailure("tool-read");
+				return null;
+			})
+		)
 	);
 	return tools.filter(Boolean);
 }
@@ -780,7 +832,19 @@ export async function backendWriteJson(method, path, body, csrf) {
 	});
 	try {
 		/** @type {unknown} */
-		const data = res.status === 204 ? null : await res.json().catch(() => null);
+		const data =
+			res.status === 204
+				? null
+				: await res.json().catch((cause) => {
+						if (res.ok) {
+							throw new Error("Unable to confirm the write response.", {
+								cause
+							});
+						}
+						const error = new BackendError(res.status, path, null);
+						error.cause = cause;
+						throw error;
+					});
 		if (!res.ok) throw new BackendError(res.status, path, data);
 		return data;
 	} finally {
@@ -800,6 +864,7 @@ export async function backendPutJson(path, body, csrf) {
 	try {
 		await backendWriteJson("PUT", path, body, csrf);
 	} catch {
-		// offline blip: the localStorage cache still holds the value
+		// Keep the queued writes moving; this change remains local.
+		reportFailure("overlay-write", true);
 	}
 }

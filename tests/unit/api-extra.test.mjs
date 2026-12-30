@@ -128,7 +128,14 @@ test("backendWriteJson handles empty writes, invalid JSON bodies, and backend er
 			throw new Error("not json");
 		}
 	});
-	assert.equal(await api.backendWriteJson("POST", "/v1/not-json/", { ok: true }, "csrf"), null);
+	await assert.rejects(
+		() => api.backendWriteJson("POST", "/v1/not-json/", { ok: true }, "csrf"),
+		(error) => {
+			assert.equal(error.cause.message, "not json");
+			assert.doesNotMatch(error.message, /not json/);
+			return true;
+		}
+	);
 	assert.equal(cancellations, 2);
 
 	globalThis.fetch = async () => ({
@@ -1192,6 +1199,7 @@ test("paginate keeps earlier pages when one of the concurrent pages fails", asyn
 	};
 	// Page 2 is dropped; page 3 still contributes rather than being cut off by it.
 	assert.deepEqual(await api.paginate("/pg-partial/", {}, { pageSize: 2, map: (r) => r.name }), ["p1", "p3"]);
+	await assert.rejects(() => api.paginate("/pg-strict/", {}, { pageSize: 2, requireComplete: true }));
 });
 
 test("malformed collection responses never enter the read caches", async () => {
@@ -1329,4 +1337,57 @@ test("cache invalidation reads only valid own identifiers", async () => {
 	assert.equal(objectStringValue(Object.create({ id: 42 }), "id"), null);
 	assert.equal(objectStringValue({ id: false }, "id"), null);
 	assert.equal(objectStringValue({ name: " Ada " }, "name"), "Ada");
+});
+
+test("overlay failure stays local, reports only a label and does not break the next write", async () => {
+	const failures = [];
+	const onFailure = (event) => failures.push(event.detail);
+	window.addEventListener("toolhub:operation-failed", onFailure);
+	try {
+		globalThis.fetch = async () => {
+			throw new Error("private response");
+		};
+		await api.backendPutJson("/v1/overlay/private", {}, "secret");
+		globalThis.fetch = async () => ({ status: 204, ok: true });
+		await api.backendPutJson("/v1/overlay/private", {}, "secret");
+		assert.deepEqual(failures, [{ operation: "overlay-write", visible: true }]);
+	} finally {
+		window.removeEventListener("toolhub:operation-failed", onFailure);
+	}
+});
+
+test("unavailable optional owner reads are deferred and do not become known-ownerless", async () => {
+	const { lookupRecentOwners } = await import("../../public_html/lib/core/recent-data.js");
+	globalThis.fetch = async () => ({ ok: false, status: 503 });
+	assert.deepEqual(await lookupRecentOwners(["tool"]), [{ name: "tool", owner: "", deferred: true }]);
+});
+
+test("malformed error body preserves the HTTP status", async () => {
+	globalThis.fetch = async () => ({
+		ok: false,
+		status: 502,
+		json: async () => {
+			throw new Error("proxy page");
+		}
+	});
+	await assert.rejects(
+		() => api.backendWriteJson("POST", "/v1/bad/", {}, "csrf"),
+		(error) => error instanceof BackendError && error.status === 502 && error.body === null
+	);
+});
+
+test("failed recent feed reports the outage without blaming the list replica", async () => {
+	const { recentChanges } = await import("../../public_html/lib/core/recent-data.js");
+	const failures = [];
+	const onFailure = (event) => failures.push(event.detail);
+	window.addEventListener("toolhub:operation-failed", onFailure);
+	try {
+		globalThis.fetch = async () => ({ ok: false, status: 403 });
+		const data = await recentChanges();
+		assert.deepEqual(data.changes, []);
+		assert.equal(data.listActivityAvailable, true);
+		assert.deepEqual(failures, [{ operation: "recent-changes", visible: true }]);
+	} finally {
+		window.removeEventListener("toolhub:operation-failed", onFailure);
+	}
 });
