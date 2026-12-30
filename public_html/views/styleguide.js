@@ -997,17 +997,25 @@ function collectCustomPropertyNames(prefix, fallback) {
 	const names = [];
 	/** @type {Set<string>} */
 	const seen = new Set();
-	/** @param {any} rules */
+	/** @param {unknown} value @returns {value is Iterable<unknown>} */
+	function isRuleList(value) {
+		return (
+			typeof value === "object" &&
+			value !== null &&
+			Symbol.iterator in value &&
+			typeof value[Symbol.iterator] === "function"
+		);
+	}
+	/** @param {Iterable<unknown>} rules */
 	const visitRules = (rules) => {
-		// Stryker disable next-line ArrayDeclaration: `rules` is always a CSSRuleList/array from a stylesheet or `rule.cssRules || []`, so the `|| []` fallback is never taken — equivalent.
-		[...(rules || [])].forEach((rule) => {
+		[...rules].forEach((rule) => {
+			if (!rule || typeof rule !== "object") return;
 			try {
-				// Stryker disable next-line ArrayDeclaration: only nested at-rules have cssRules; for plain style rules this is `[]` and recursing over it is a no-op — equivalent.
-				visitRules(rule.cssRules || []);
+				if ("cssRules" in rule && isRuleList(rule.cssRules)) visitRules(rule.cssRules);
 			} catch {}
-			if (!rule.style) return;
+			if (!("style" in rule) || !isRuleList(rule.style)) return;
 			[...rule.style].forEach((prop) => {
-				if (!prop.startsWith(prefix) || seen.has(prop)) return;
+				if (typeof prop !== "string" || !prop.startsWith(prefix) || seen.has(prop)) return;
 				seen.add(prop);
 				names.push(prop);
 			});
@@ -1030,12 +1038,12 @@ function collectCustomPropertyNames(prefix, fallback) {
 
 /**
  * @param {string[]} names
- * @param {string} cssProp
+ * @param {keyof CSSStyleDeclaration} cssProp
  * @returns {Map<string, string>}
  */
 function resolveTokenValues(names, cssProp) {
 	const rootStyles = getComputedStyle(document.documentElement);
-	const fallback = String(/** @type {any} */ (rootStyles)[cssProp] || "");
+	const fallback = String(rootStyles[cssProp] || "");
 	const values = new Map();
 	for (const name of names) {
 		values.set(name, rootStyles.getPropertyValue(name).trim() || fallback);
@@ -1049,7 +1057,7 @@ function resolveTokenValues(names, cssProp) {
 /**
  * @param {string} targetId
  * @param {string[]} names
- * @param {string} prop
+ * @param {keyof CSSStyleDeclaration} prop
  * @param {(name: string, value: string) => string} rowHtml
  */
 function renderTokenTarget(targetId, names, prop, rowHtml) {
@@ -1063,7 +1071,7 @@ function renderTokenTarget(targetId, names, prop, rowHtml) {
 /**
  * @param {string} targetId
  * @param {string[]} names
- * @param {string} prop
+ * @param {keyof CSSStyleDeclaration} prop
  * @param {string} wrapperClass
  * @param {string} boxClass
  * @param {string} cssDecl
@@ -1083,7 +1091,7 @@ function renderTypeTokens(names) {
 /**
  * @param {string} targetId
  * @param {string[]} names
- * @param {string} prop
+ * @param {keyof CSSStyleDeclaration} prop
  * @param {string} rowClass
  * @param {string} barClass
  * @param {boolean} clampLayout

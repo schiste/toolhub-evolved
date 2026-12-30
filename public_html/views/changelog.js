@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { backendGetJson } from "../lib/core/api.js";
 import { t } from "../lib/core/i18n.js";
@@ -17,21 +18,30 @@ function dateLabel(value) {
 
 export async function viewChangelog() {
 	const data = await backendGetJson("/data/deployments.json");
-	const deployments = Array.isArray(data?.deployments) ? data.deployments : [];
+	const deployments = isJsonArray(data?.deployments)
+		? data.deployments
+				.filter((row) => isJsonRecord(row))
+				.filter((row) => row.sha === null || row.sha === undefined || typeof row.sha === "string")
+		: [];
 	const rows = deployments
-		.map((/** @type {any} */ deployment) => {
+		.map((deployment) => {
+			const sha = typeof deployment.sha === "string" ? deployment.sha : "";
+			const marketing = isJsonRecord(deployment.marketing) ? deployment.marketing : {};
 			const title = deployment.title || t("changelog.releaseFallback", "Product update");
-			const buildId = deployment.sha?.slice(0, 12) || t("changelog.unknownBuild", "unavailable");
-			const build = deployment.sha
-				? `<a href="https://github.com/schiste/toolhub-evolved/commit/${encodeURIComponent(deployment.sha)}" target="_blank" rel="noopener nofollow">${esc(buildId)}</a>`
+			const buildId = sha.slice(0, 12) || t("changelog.unknownBuild", "unavailable");
+			const build = sha
+				? `<a href="https://github.com/schiste/toolhub-evolved/commit/${encodeURIComponent(sha)}" target="_blank" rel="noopener nofollow">${esc(buildId)}</a>`
 				: `<span>${esc(buildId)}</span>`;
-			const userNotes = releaseNotesHTML(deployment.marketing?.user, "changelog__notes");
+			const userNotes = releaseNotesHTML(
+				typeof marketing.user === "string" ? marketing.user : undefined,
+				"changelog__notes"
+			);
 			return `<section class="changelog__release">
 				<header class="changelog__release-head"><div><h2>${esc(title)}</h2>
-				<p>${esc(t("changelog.released", "Released $1", dateLabel(deployment.releasedAt || deployment.deployedAt)))}</p></div>
+				<p>${esc(t("changelog.released", "Released $1", dateLabel(typeof deployment.releasedAt === "string" && deployment.releasedAt ? deployment.releasedAt : typeof deployment.deployedAt === "string" ? deployment.deployedAt : undefined)))}</p></div>
 				<span class="changelog__commit">${esc(t("changelog.servingBuild", "Serving build"))} ${build}</span></header>
 				${userNotes ? `<div class="changelog__audience"><h3>${esc(t("changelog.forUsers", "For users"))}</h3>${userNotes}</div>` : ""}
-				${deployment.marketing?.technical ? `<details class="changelog__technical"><summary class="changelog__technical-summary">${esc(t("changelog.technicalDetails", "Technical details"))}</summary>${releaseNotesHTML(deployment.marketing.technical, "changelog__notes")}</details>` : ""}
+				${typeof marketing.technical === "string" && marketing.technical ? `<details class="changelog__technical"><summary class="changelog__technical-summary">${esc(t("changelog.technicalDetails", "Technical details"))}</summary>${releaseNotesHTML(marketing.technical, "changelog__notes")}</details>` : ""}
 			</section>`;
 		})
 		.join("");

@@ -134,3 +134,12 @@ test("a search deep link starts with release notes collapsed and available", asy
 		window.history.replaceState({}, "", "/");
 	}
 });
+
+test("a malformed deployment cannot break the release list", async () => {
+	h.backendGetJson.mockResolvedValue({
+		deployments: [null, { sha: {}, title: "Broken" }, { title: "Live release", sha: "abc123" }]
+	});
+	const view = await viewChangelog();
+	assert.match(view.html, /Live release/);
+	assert.doesNotMatch(view.html, /Broken/);
+});
