@@ -1,0 +1,13 @@
+{"module":"tests.unit.route-shell","symbol":"DOMParser","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zssmswchrvdseygy5rqbkqjyyq","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"JSON.parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xuxj46uoobflcsji5jeoncu6j4","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"assert","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yxzs6q7trowiwofkha6az37cna","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"assert.equal","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lmh4wheuagahnbmkbom5b2zwk4","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"dirname","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2x54wvobsewru36so6atqxubxe","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"fileURLToPath","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6sro2k2adm2yckxox6i2dubuim","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"html","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:3j2higx5uhtiiejuqaafuvm4eq","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"page.querySelectorAll","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3bttrpcjtygq67rmq374ivo5ji","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jrubzxuux4agw42hev5octveum","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"resolve","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tf7l3a2qcc6gp5kyy63i6ddykm","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"routeHints","kind":"function","node_id":"function:schiste/toolhub-evolved:4l7xo6v2vfb4xiwdprsnpvdkbu","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"shellScript","kind":"function","node_id":"function:schiste/toolhub-evolved:vf6rz7bzqt3hda7dap7b4ygcvq","file":"tests/unit/route-shell.mjs"}
+{"module":"tests.unit.route-shell","symbol":"shellScript","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pymj2skx3nrv63xpxph7ya5tiu","file":"tests/unit/route-shell.mjs"}
