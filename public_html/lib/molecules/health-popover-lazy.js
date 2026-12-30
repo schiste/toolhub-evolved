@@ -8,7 +8,7 @@
 // each panel in place — deliberately not through a route repaint, which would
 // redraw every card to change the inside of a closed disclosure.
 import { attachEvolvedSummaries, SUMMARY_VIEW_FULL } from "../core/signals.js";
-import { hasHealthPopoverDetail, healthScorePanel } from "./tool-health-summary.js";
+import { hasHealthPopoverDetail, healthScorePanel, readToolSummary } from "./tool-health-summary.js";
 
 const PENDING_SELECTOR = '[data-health-panel="pending"]';
 /* One request per route render, and only for what is on screen. The endpoint
@@ -49,7 +49,7 @@ export async function hydrateHealthPopovers(root = document) {
 	const panels = pendingPanels(root);
 	if (panels.length === 0) return 0;
 	const names = [...new Set(panels.map((entry) => entry.name))];
-	/** @type {Array<{ name: string, evolvedSummary?: any }>} */
+	/** @type {Array<{ name: string, evolvedSummary?: Tool["evolvedSummary"] }>} */
 	const carriers = names.map((name) => ({ name }));
 	// waitForFresh, not the deferred default: this already runs after the route
 	// painted and at idle, so there is nothing left to keep off the critical
@@ -62,7 +62,7 @@ export async function hydrateHealthPopovers(root = document) {
 	const byName = new Map(carriers.map((carrier) => [carrier.name, carrier.evolvedSummary]));
 	let filled = 0;
 	for (const { name, panel } of panels) {
-		const summary = byName.get(name);
+		const summary = readToolSummary(byName.get(name));
 		// Leave the pending marker on anything that did not arrive, so a later
 		// pass can retry it rather than freezing on "loading".
 		if (!hasHealthPopoverDetail(summary) || !panel.isConnected) continue;

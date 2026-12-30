@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
+import { readRelationships } from "../lib/core/tool-records.js";
 import { dirAttrs, esc, safeHttpUrl, safeUrl, textAttrs } from "../lib/core/dom.js";
 import { calendarDate, relativeTime, t, timeTag } from "../lib/core/i18n.js";
 import {
@@ -35,7 +37,7 @@ import { sourceMark } from "../lib/atoms/source-mark.js";
 import { favBtn } from "../lib/molecules/favbtn.js";
 import { saveToListControl } from "../lib/molecules/savemenu.js";
 import { fieldProvenance, syncStatusPanel } from "../lib/molecules/sync-status.js";
-import { healthScoreChip, maintainerDisclosure } from "../lib/molecules/tool-health-summary.js";
+import { healthScoreChip, maintainerDisclosure, readToolSummary } from "../lib/molecules/tool-health-summary.js";
 import { relationshipTrustMarkup } from "../lib/molecules/relationship-trust.js";
 import { openClaimDrawer } from "../lib/organisms/claim-drawer.js";
 import { setIssueContext } from "../lib/organisms/issue-drawer.js";
@@ -48,8 +50,8 @@ const QUICK_VIEW_BUTTON_STYLE =
 	"appearance: none; border: 0; background: none; padding: 0; color: inherit; font-family: inherit; text-align: start; cursor: pointer;";
 
 /** @typedef {{ name: string, publicId?: string, publicSlug?: string, profile: { url?: string | null, wikiUsername?: string | null } }} AuthorEntry */
-/** @typedef {{ id?: string, slug?: string, displayName?: string, identifiers?: Array<{ namespace?: string, value?: string }>, relationships?: Array<any> }} PublicPerson */
-/** @typedef {{ people?: PublicPerson[], unresolvedAttributions?: Array<any> }} PeopleSummary */
+/** @typedef {{ id?: string, slug?: string, displayName?: string, identifiers?: Array<{ namespace?: string, value?: string }>, relationships?: unknown[] }} PublicPerson */
+/** @typedef {{ people?: PublicPerson[], unresolvedAttributions?: unknown[] }} PeopleSummary */
 
 /** @param {{ tool: Tool, shared?: string[] }} item */
 function relatedToolRow(item) {
@@ -86,7 +88,7 @@ function relatedToolsSection(related) {
 		: "";
 }
 
-/** @param {any | null} ego */
+/** @param {{nodes: GraphNode[]} | null} ego */
 function neighborhoodSection(ego) {
 	return ego
 		? `<section class="neighborhood" aria-labelledby="neighborhood-title">
@@ -108,7 +110,7 @@ function afterDetailPrimaryPaint(task, delayMs = 0) {
 	};
 	const scheduleIdle = () => {
 		if ("requestIdleCallback" in window) {
-			/** @type {any} */ (window).requestIdleCallback(runTask, { timeout: 1500 + delayMs });
+			window.requestIdleCallback(runTask, { timeout: 1500 + delayMs });
 		} else {
 			setTimeout(runTask, 600);
 		}
@@ -173,7 +175,7 @@ function createdSignal(tool) {
 	</span>`;
 }
 
-/** @param {any} evolvedSummary */
+/** @param {ReturnType<typeof readToolSummary>} evolvedSummary */
 function repositoryUpdatedSignal(evolvedSummary) {
 	const repository = evolvedSummary?.health?.sourceHealth?.repository;
 	if (!repository || typeof repository !== "object") return "";
@@ -262,7 +264,7 @@ function maintainerPeople(peopleSummary) {
 	const people = peopleSummary?.people;
 	if (!Array.isArray(people)) return [];
 	return people.flatMap((person) =>
-		(Array.isArray(person.relationships) ? person.relationships : [])
+		readRelationships(person.relationships)
 			.filter((relationship) => relationship?.type === "maintainer")
 			.map((relationship) => ({
 				entry: {
@@ -278,7 +280,7 @@ function maintainerPeople(peopleSummary) {
 	);
 }
 
-/** @param {any} item */
+/** @param {ReturnType<typeof maintainerPeople>[number]} item */
 function maintainerRelationshipRow(item) {
 	return `<li class="maint-list__item">
 		<div class="maint-list__identity">${avatar(item.entry.name)}<span class="maint-list__name">${authorLink(item.entry)}</span></div>
@@ -286,9 +288,9 @@ function maintainerRelationshipRow(item) {
 	</li>`;
 }
 
-/** @param {any} attribution */
+/** @param {Record<string,unknown>} attribution */
 function unresolvedMaintainerRow(attribution) {
-	const name = attribution?.label || t("tool.unknownMaintainer", "Unknown");
+	const name = (typeof attribution.label === "string" && attribution.label) || t("tool.unknownMaintainer", "Unknown");
 	const relationship = {
 		type: "maintainer",
 		status: "unverified",
@@ -318,11 +320,11 @@ function maintainerListMarkup(peopleSummary) {
 	const entries = maintainerPeople(peopleSummary);
 	const verified = entries.filter((item) => item.relationship?.status === "verified");
 	const other = entries.filter((item) => item.relationship?.status !== "verified");
-	const unresolved = (
-		Array.isArray(peopleSummary.unresolvedAttributions) ? peopleSummary.unresolvedAttributions : []
-	).filter((attribution) =>
-		Array.isArray(attribution?.relationshipTypes) ? attribution.relationshipTypes.includes("maintainer") : false
-	);
+	const unresolved = (Array.isArray(peopleSummary.unresolvedAttributions) ? peopleSummary.unresolvedAttributions : [])
+		.filter(isJsonRecord)
+		.filter((attribution) =>
+			Array.isArray(attribution?.relationshipTypes) ? attribution.relationshipTypes.includes("maintainer") : false
+		);
 	const markup =
 		maintainerGroup(
 			t("tool.verifiedMaintainerRelationships", "Verified current relationships"),
@@ -371,7 +373,7 @@ function sponsorEntry(entry) {
 		: `<span${dirAttrs(name)}>${body}</span>`;
 }
 
-/** @param {string[] | string | null | undefined} sponsor */
+/** @param {Tool["sponsor"] | string | null | undefined} sponsor */
 function sponsorLine(sponsor) {
 	const entries = Array.isArray(sponsor) ? sponsor : sponsor ? [sponsor] : [];
 	const html = entries
@@ -386,7 +388,7 @@ function sponsorLine(sponsor) {
 /** @param {Tool} tool */
 function replacementNote(tool) {
 	if (!tool.deprecated || !tool.replacedBy) return "";
-	const value = /** @type {string | { name?: string, title?: string } | null} */ (tool.replacedBy);
+	const value = tool.replacedBy;
 	const name = typeof value === "string" ? value : (value && (value.name || value.title)) || "";
 	if (!name) return "";
 	const label = esc(name);
@@ -396,6 +398,7 @@ function replacementNote(tool) {
 	return `<div class="toolpage__notice">${t("tool.replacedBy", "Replaced by")} ${linked}</div>`;
 }
 
+/** @type {Record<string,string>} */
 const CATALOG_SOURCE_LABELS = {
 	official_toolhub: "Official Toolhub",
 	official_toolinfo: "Registered toolinfo.json",
@@ -418,8 +421,8 @@ function evidenceValue(value) {
 			.filter(Boolean)
 			.join(", ");
 	}
-	if (value && typeof value === "object") {
-		const localized = /** @type {Record<string, any>} */ (value);
+	if (isJsonRecord(value)) {
+		const localized = value;
 		if (localized.url) {
 			const language = localized.language ? ` (${localized.language})` : "";
 			return `${localized.url}${language}`;
@@ -456,7 +459,7 @@ function comparableEvidence(value) {
  * effective type is `other`. Invalid evidence is excluded because the branch
  * above already names it.
  *
- * @param {Array<Record<string, any>>} rows
+ * @param {Array<Record<string, unknown>>} rows
  */
 function isContradicted(rows) {
 	const accepted = new Set(rows.filter((row) => row.effective).map((row) => comparableEvidence(row.value)));
@@ -478,9 +481,10 @@ function isContradicted(rows) {
  * exact match would silently drop the version for `python` but not `Python`.
  *
  * @param {string[] | null | undefined} names
- * @param {Array<Record<string, any>> | null | undefined} technologies
+ * @param {Array<Record<string, unknown>> | null | undefined} technologies
  */
 function technologyLabels(names, technologies) {
+	/** @type {Map<string,string>} */
 	const versions = new Map();
 	for (const row of Array.isArray(technologies) ? technologies : []) {
 		const value = String(row?.value || "").toLowerCase();
@@ -519,7 +523,7 @@ function repositoryTime(value) {
  * `dirty` is the one exception: the scanner clones fresh so it is false on
  * every scanned tool, and it only says something when it is true.
  *
- * @type {Array<[string, () => string, (value: any) => string]>}
+ * @type {Array<[string, () => string, (value: unknown) => string]>}
  */
 const REPOSITORY_DATA_FIELDS = [
 	["provider", () => t("tool.repositoryDataProvider", "Provider"), repositoryText],
@@ -557,7 +561,7 @@ const REPOSITORY_DATA_FIELDS = [
  * provenance: which checkout, which commit, and how alive the project was when
  * the analyzer read it.
  *
- * @param {Record<string, any> | null | undefined} repository
+ * @param {Record<string, unknown> | null | undefined} repository
  */
 function repositoryDataSection(repository) {
 	if (!repository || typeof repository !== "object") return "";
@@ -594,7 +598,7 @@ const SHAPE_NOTES = {
 
 /**
  * @param {{ filled: number, total: number, items: Array<{ key: string, label: string, ok: boolean }> }} complete
- * @param {Record<string, any> | null | undefined} projection
+ * @param {Record<string, unknown> | null | undefined} projection
  */
 function completenessPanel(complete, projection) {
 	const describe = SHAPE_NOTES[String(projection?.shape || "")];
@@ -657,13 +661,14 @@ function catalogProvenanceLabel(field) {
 }
 
 /**
- * @param {Record<string, any> | null | undefined} projection
- * @param {Record<string, any> | null | undefined} [repository]
+ * @param {Record<string, unknown> | null | undefined} projection
+ * @param {Record<string, unknown> | null | undefined} [repository]
  */
 function catalogProvenancePanel(projection, repository) {
 	// A tool with no source analysis has no provenance and still has a repository
 	// record, so the panel is empty only when both are, not when the first one is.
-	const provenance = projection?.provenance && typeof projection.provenance === "object" ? projection.provenance : {};
+	const provenance = isJsonRecord(projection?.provenance) ? projection.provenance : {};
+	const validation = isJsonRecord(projection?.validation) ? projection.validation : {};
 	const fields = Object.keys(provenance).sort((left, right) => {
 		const leftKnown = Object.hasOwn(CATALOG_PROVENANCE_LABELS, left);
 		const rightKnown = Object.hasOwn(CATALOG_PROVENANCE_LABELS, right);
@@ -672,10 +677,10 @@ function catalogProvenancePanel(projection, repository) {
 	});
 	const sections = fields
 		.map((field) => {
-			const rows = Array.isArray(provenance[field]) ? provenance[field] : [];
+			const rows = isJsonArray(provenance[field]) ? provenance[field].filter(isJsonRecord) : [];
 			if (rows.length === 0) return "";
 			const label = catalogProvenanceLabel(field);
-			const fieldValidation = projection?.validation?.[field] || {};
+			const fieldValidation = isJsonRecord(validation[field]) ? validation[field] : {};
 			const warning =
 				fieldValidation.reachable === false
 					? `<span class="catalog-evidence__warning">${t("tool.provenanceUnreachable", "URL currently unreachable")}</span>`
@@ -686,10 +691,10 @@ function catalogProvenancePanel(projection, repository) {
 							: "";
 			const items = rows
 				.map((row) => {
-					const source =
-						/** @type {Record<string, string>} */ (CATALOG_SOURCE_LABELS)[row.source] ||
-						row.source ||
-						t("tool.provenanceUnknown", "Unknown source");
+					const key = typeof row.source === "string" ? row.source : "";
+					const source = Object.hasOwn(CATALOG_SOURCE_LABELS, key)
+						? CATALOG_SOURCE_LABELS[key]
+						: key || t("tool.provenanceUnknown", "Unknown source");
 					const href = safeUrl(row.sourceUrl);
 					const sourceMarkup = href
 						? `<a href="${href}" target="_blank" rel="noopener nofollow">${esc(source)}</a>`
@@ -750,7 +755,7 @@ function metadataListLabel(value) {
 		.join(", ");
 }
 
-/** @param {Record<string, any>} skill @param {Tool} tool */
+/** @param {Record<string, unknown>} skill @param {Tool} tool */
 function skillProjects(skill, tool) {
 	for (const key of ["projects", "target_projects", "targetProjects", "for_wikis", "forWikis", "wikis"]) {
 		const value = metadataListLabel(skill[key]);
@@ -759,7 +764,7 @@ function skillProjects(skill, tool) {
 	return metadataListLabel(tool.forWikis);
 }
 
-/** @param {Record<string, any>} skill @param {string[]} keys */
+/** @param {Record<string, unknown>} skill @param {string[]} keys */
 function skillValue(skill, keys) {
 	for (const key of keys) {
 		if (metadataHasValue(skill[key])) return metadataListLabel(skill[key]);
@@ -773,8 +778,8 @@ function skillMetadataSection(tool) {
 	const records = Array.isArray(candidate)
 		? candidate.filter((item) => item && typeof item === "object")
 		: candidate && typeof candidate === "object"
-			? Array.isArray(candidate.skills)
-				? candidate.skills.filter((item) => item && typeof item === "object")
+			? isJsonArray(candidate.skills)
+				? candidate.skills.filter(isJsonRecord)
 				: [candidate]
 			: [];
 	const isSkill = records.length > 0 || /skill/i.test(String(tool.toolType || ""));
@@ -832,11 +837,11 @@ function relatedSkillsSection(tool) {
 	</section>`;
 }
 
-/** @param {Record<string, any> | null} signals */
+/** @param {Record<string, unknown> | null} signals */
 function evolvedSignalsPanel(signals) {
-	const thanks = signals?.thanks || {};
-	const usage = signals?.usage30d || {};
-	const health = signals?.health || {};
+	const thanks = isJsonRecord(signals?.thanks) ? signals.thanks : {};
+	const usage = isJsonRecord(signals?.usage30d) ? signals.usage30d : {};
+	const health = isJsonRecord(signals?.health) ? signals.health : {};
 	const thanksCount = Number(thanks.count || 0);
 	const usageCount = Number(usage.count || 0);
 	const healthStatus = health.status && health.status !== "unknown" ? String(health.status) : "";
@@ -863,7 +868,7 @@ function evolvedSignalsPanel(signals) {
 	</div>`;
 }
 
-/** @param {Array<Record<string, any>>} media */
+/** @param {Array<Record<string, unknown>>} media */
 function mediaPanel(media) {
 	const approved = media
 		.map((item) => {
@@ -990,7 +995,7 @@ function toolSyncUi(tool, name) {
 	const hasAnnotationSyncPanel =
 		Boolean(tool.annotated) ||
 		Boolean(tool.annotationLastError || tool.annotationValidationErrors?.length || tool.annotationReviewStatus);
-	const needsReconciliation = (/** @type {any} */ meta) =>
+	const needsReconciliation = (/** @type {Pick<Tool,"syncStatus"|"lastError"|"validationErrors">} */ meta) =>
 		[SYNC_STATUS.localFallback, SYNC_STATUS.syncError].includes(String(meta?.syncStatus || "")) ||
 		Boolean(meta?.lastError || meta?.validationErrors?.length);
 	const hiddenReconciliation =
@@ -1055,9 +1060,9 @@ function toolSyncUi(tool, name) {
 	return { provTags, syncPanels, reconciliationNotice };
 }
 
-/** @param {any} viewerContext */
+/** @param {Record<string,unknown>|null} viewerContext */
 function viewerActionAudience(viewerContext) {
-	return ["verified_maintainer", "tool_manager"].includes(viewerContext?.audience)
+	return viewerContext?.audience === "verified_maintainer" || viewerContext?.audience === "tool_manager"
 		? viewerContext.audience
 		: "contributor";
 }
@@ -1140,10 +1145,7 @@ export async function viewTool(name) {
 	const viewerContextReady = signedIn()
 		? backendGetJson(`/v1/tools/${encodeURIComponent(name)}/viewer-context/`).catch(() => null)
 		: Promise.resolve(null);
-	const tool =
-		/** @type {(Tool & { edited?: boolean, annotated?: boolean, endorsement?: { count?: number } }) | null} */ (
-			await getTool(name)
-		);
+	const tool = await getTool(name);
 	if (!tool) return viewToolNotFound(name);
 	const resolvedTool = tool;
 	// Signals, media, and fresh summaries are additive Evolved data. Keep the
@@ -1153,7 +1155,7 @@ export async function viewTool(name) {
 	const [peopleSummary, viewerContext] = await Promise.all([peopleReady, viewerContextReady]);
 	// Reads the cache the call above just filled; no further request.
 	await attachEvolvedSummaries([tool], { view: SUMMARY_VIEW_FULL });
-	const evolvedSummary = /** @type {{ evolvedSummary?: any }} */ (tool).evolvedSummary;
+	const evolvedSummary = readToolSummary(tool.evolvedSummary);
 	setIssueContext(() => ({
 		kind: "tool",
 		name: tool.name,
@@ -1303,7 +1305,7 @@ export async function viewTool(name) {
 			const signalsSlot = document.querySelector("[data-evolved-signals-slot]");
 			if (signalsSlot) signalsSlot.outerHTML = evolvedSignalsPanel(signals);
 			const mediaSlot = document.querySelector("[data-media-slot]");
-			const mediaRows = Array.isArray(media?.results) ? media.results : [];
+			const mediaRows = isJsonArray(media?.results) ? media.results.filter(isJsonRecord) : [];
 			if (mediaSlot) mediaSlot.outerHTML = mediaPanel(mediaRows);
 			bindOptionalToolPanelEvents(name);
 		});
@@ -1330,7 +1332,7 @@ export async function viewTool(name) {
 			]).then(([membershipMap, related, ego]) => {
 				if (!stillCurrentTool()) return;
 				const endorsement = endorsementOf(resolvedTool.name, membershipMap);
-				/** @type {any} */ (resolvedTool).endorsement = endorsement;
+				resolvedTool.endorsement = endorsement;
 				const endorsementSlot = document.querySelector("[data-tool-endorsement-slot]");
 				if (endorsementSlot) endorsementSlot.innerHTML = endorsementChip(endorsement.count);
 				const relatedSlot = document.querySelector("[data-related-tools-slot]");
@@ -1457,14 +1459,14 @@ function diffOpLabel(op) {
 	const label = Object.hasOwn(DIFF_OP_LABELS, key) ? DIFF_OP_LABELS[key] : undefined;
 	return label ? label() : key || t("tool.diffOpOther", "Changed");
 }
-/** @param {any[]} operations */
+/** @param {Record<string,unknown>[]} operations */
 function diffRowsHTML(operations) {
 	return operations
 		.map((op) => {
 			const kind = String(op && op.op ? op.op : "");
 			return `<tr>
 			<td data-label="${t("tool.diffOperation", "Operation")}"><span class="tool-diff__op tool-diff__op--${esc(kind || "other")}">${esc(diffOpLabel(kind))}</span></td>
-			<td data-label="${t("tool.diffField", "Field")}"><code dir="ltr">${esc(diffFieldLabel(op && op.path))}</code></td>
+			<td data-label="${t("tool.diffField", "Field")}"><code dir="ltr">${esc(diffFieldLabel(typeof op.path === "string" ? op.path : ""))}</code></td>
 			<td data-label="${t("tool.diffValue", "Value")}">${kind === "remove" ? `<span class="tool-diff__removed">—</span>` : diffValueHTML(op ? op.value : undefined)}</td>
 		</tr>`;
 		})
@@ -1472,13 +1474,13 @@ function diffRowsHTML(operations) {
 }
 /**
  * One revision's byline, from whichever side of the patch upstream returned.
- * @param {any} revision
+ * @param {unknown} revision
  */
 function diffRevisionLine(revision) {
-	if (!revision || typeof revision !== "object") return "";
-	const username = (revision.user && revision.user.username) || t("tool.diffSystemUser", "system");
+	if (!isJsonRecord(revision)) return "";
+	const username = (isJsonRecord(revision.user) && revision.user.username) || t("tool.diffSystemUser", "system");
 	const comment = revision.comment ? ` — <span dir="auto">${esc(String(revision.comment))}</span>` : "";
-	return `<li>#${esc(String(revision.id))} · <strong${dirAttrs(username)}>${esc(username)}</strong> · ${timeTag(revision.timestamp)}${comment}</li>`;
+	return `<li>#${esc(String(revision.id))} · <strong${dirAttrs(username)}>${esc(username)}</strong> · ${timeTag(typeof revision.timestamp === "string" ? revision.timestamp : null)}${comment}</li>`;
 }
 /**
  * Compare two revisions of one tool, side by side.
@@ -1492,12 +1494,12 @@ function diffRevisionLine(revision) {
  * @param {string} toId
  */
 export async function viewToolDiff(name, fromId, toId) {
-	const tool = /** @type {Record<string, Tool>} */ (INDEX)[name];
+	const tool = INDEX[name];
 	const title = tool ? tool.title : name;
 	const from = encodeURIComponent(String(fromId));
 	const to = encodeURIComponent(String(toId));
 	const data = await apiGet(`/tools/${encodeURIComponent(name)}/revisions/${from}/diff/${to}/`).catch(() => null);
-	const operations = data && Array.isArray(data.operations) ? data.operations : null;
+	const operations = isJsonArray(data?.operations) && data.operations.every(isJsonRecord) ? data.operations : null;
 	const body = operations
 		? operations.length > 0
 			? `<div class="tool-diff__wrap"><table class="tool-diff">

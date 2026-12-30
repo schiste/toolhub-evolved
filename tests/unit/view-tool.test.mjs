@@ -2000,3 +2000,18 @@ test("every Actions link is declared as either derived-markable or not from the 
 	assert.deepEqual(undeclared, [], `Actions links nobody has classified: ${undeclared.join(", ")}`);
 	assert.equal(links.length, Object.keys(ACTION_LINK_FIELDS).length);
 });
+
+test("viewTool ignores malformed evidence rows and renders remaining metadata", async () => {
+	h.getTool.mockResolvedValue(
+		toolFixture("mixed", {
+			catalogProjection: {
+				provenance: {
+					title: [null, "bad", { source: "example-feed", value: "Example metadata", effective: true }]
+				}
+			}
+		})
+	);
+	const result = await tool.viewTool("mixed");
+	assert.ok(result.html.includes("Example metadata"));
+	assert.ok(result.html.includes("example-feed"));
+});
