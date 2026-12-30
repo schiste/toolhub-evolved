@@ -164,7 +164,7 @@ test("officialWrite rejects before a Toolhub session is established", async () =
 	assert.throws(() => serversync.officialWrite("POST", "/v1/toolhub/tools/", { name: "x" }), /sign-in is required/);
 });
 
-test("push failures are swallowed; later pushes still run", async () => {
+test("a failed overlay push does not strand later pushes", async () => {
 	const { serversync, store, session } = await load();
 	const calls = mockFetch({
 		"/v1/user/": { json: { authenticated: true } }, // no username / csrf → empty fallbacks
@@ -174,7 +174,7 @@ test("push failures are swallowed; later pushes still run", async () => {
 	store.toggleFav("one"); // PUT /v1/overlay/favorites is unrouted → rejects
 	await flush();
 	store.toggleFav("two");
-	await flush();
+	await vi.waitFor(() => assert.equal(calls.filter((c) => c.opts.method === "PUT").length, 2));
 	const puts = calls.filter((c) => c.opts.method === "PUT");
 	assert.equal(puts.length, 2); // the chain survived the first failure
 	assert.equal(puts[0].opts.headers["X-CSRF-Token"], "");
@@ -451,3 +451,75 @@ test.each([true, false])(
 		assert.equal(calls.length, 1);
 	}
 );
+
+test("rapid favorites serialize with overlay writes and snapshot the submitted fields", async () => {
+	const { serversync, store } = await load();
+	mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token" } },
+		"/v1/overlay/": { json: {} }
+	});
+	await serversync.initServerSync();
+	const gate = Promise.withResolvers();
+	const seen = [];
+	globalThis.fetch = vi.fn(async (url, opts) => {
+		seen.push([opts.method, url, opts.body]);
+		if (seen.length === 1) await gate.promise;
+		return { ok: true, status: 204 };
+	});
+	store.toggleFav("one");
+	const payload = { name: "one" };
+	const path = "/v1/write/user/favorites/";
+	const first = serversync.officialWrite("POST", path, payload);
+	payload.name = "changed";
+	store.toggleFav("one");
+	const second = serversync.officialWrite("DELETE", `${path}one/`);
+	await flush();
+	assert.equal(seen.length, 1);
+	gate.resolve();
+	await Promise.all([first, second]);
+	assert.deepEqual(
+		seen.map(([method]) => method),
+		["PUT", "POST", "PUT", "DELETE"]
+	);
+	assert.equal(seen[1][2], JSON.stringify({ name: "one" }));
+});
+
+test("sign-out rejects late replies and queued operations before sending them", async () => {
+	const { serversync, session } = await load();
+	mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token" } },
+		"/v1/overlay/": { json: {} }
+	});
+	await serversync.initServerSync();
+	const gate = Promise.withResolvers();
+	globalThis.fetch = vi.fn(() => gate.promise);
+	const requests = Array.from({ length: 10 }, () => serversync.officialWrite("POST", "/v1/write/lists/", {}));
+	const checks = requests.map((p) => assert.rejects(p, /Session changed/));
+	await flush();
+	session.setServerUser(null);
+	gate.resolve({ ok: true, status: 204 });
+	await Promise.all(checks);
+	assert.equal(fetch.mock.calls.length, 1);
+});
+
+test("later drafts survive an earlier successful list and tool response", async () => {
+	const { serversync, store } = await load();
+	mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token" } },
+		"/v1/overlay/": { json: {} }
+	});
+	await serversync.initServerSync();
+	const { publishList } = await import("../../public_html/lib/core/list-publishing.js");
+	const { retryToolPublication } = await import("../../public_html/lib/core/tool-publishing.js");
+	const list = { id: "draft", title: "First", description: "", tools: ["a"] };
+	const gate = Promise.withResolvers();
+	globalThis.fetch = vi.fn(() => gate.promise);
+	const writes = [publishList(list, false), retryToolPublication("a", "edit")];
+	await flush();
+	store.demoListSave({ ...list, title: "Later" });
+	store.demoStore.set(store.DEMO_KEYS.toolEdits, { a: { title: "New title" } });
+	gate.resolve({ ok: true, status: 204 });
+	await Promise.all(writes);
+	assert.equal(store.demoListGet("draft").title, "Later");
+	assert.equal(store.toolEditsMap().a.title, "New title");
+});

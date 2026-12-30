@@ -16,9 +16,38 @@ function writeIdentity() {
 	const state = serverSession();
 	return state.phase === "hydrating" || state.phase === "signed-in" ? state.identity : null;
 }
-// Pushes are serialized on one chain so overlay writes reach the server in
-// mutation order (each key's PUT replaces that key's server copy wholesale).
-let chain = Promise.resolve();
+// The server reserves these same collections. Preserve mutation order within
+// one account without blocking a new session or unrelated writes.
+/** @type {WeakMap<import("./session.js").ServerIdentity,Map<string,Promise<unknown>>>} */
+const queues = new WeakMap();
+
+/**
+ * @template T
+ * @param {import("./session.js").ServerIdentity} identity
+ * @param {string} resource
+ * @param {()=>Promise<T>} task
+ * @returns {Promise<T>}
+ */
+function enqueue(identity, resource, task) {
+	/** @type {Map<string,Promise<unknown>>} */
+	const queue = queues.get(identity) ?? new Map();
+	queues.set(identity, queue);
+	const previous = queue.get(resource) ?? Promise.resolve();
+	// The original caller handles any error. A rejected operation cannot block later work.
+	const next = previous.then(task, task).finally(() => {
+		if (queue.get(resource) === next) queue.delete(resource);
+	});
+	queue.set(resource, next);
+	return next;
+}
+
+/** @param {string} path */
+function collection(path) {
+	if (path.startsWith("/v1/write/user/favorites/")) return DEMO_KEYS.favorites;
+	if (path.startsWith("/v1/write/lists/")) return DEMO_KEYS.lists;
+	if (path.startsWith("/v1/write/crawler/")) return DEMO_KEYS.crawlerUrls;
+	return "tools";
+}
 
 export function oauthAvailable() {
 	const state = serverSession();
@@ -77,9 +106,12 @@ export function csrfToken() {
  * @returns {Promise<import("./server-payloads.js").WriteReply | null>}
  */
 export function serverWrite(method, path, body) {
-	const csrf = csrfToken();
-	if (!csrf) throw new Error("Toolhub sign-in is required");
-	return backendWriteJson(method, path, body, csrf).then((value) => readWriteReply(path, value));
+	const identity = writeIdentity();
+	if (!identity?.csrf) throw new Error("Toolhub sign-in is required");
+	return backendWriteJson(method, path, body, identity.csrf).then((value) => {
+		if (writeIdentity() !== identity) throw new Error("Session changed during write");
+		return readWriteReply(path, value);
+	});
 }
 
 /**
@@ -90,11 +122,16 @@ export function serverWrite(method, path, body) {
  * @returns {Promise<import("./server-payloads.js").WriteReply | null>}
  */
 export function officialWrite(method, path, body) {
-	if (!officialWriteAvailable()) {
+	const identity = writeIdentity();
+	if (!identity?.officialWrites) {
 		throw new Error(csrfToken() ? "Toolhub OAuth grant is required" : "Toolhub sign-in is required");
 	}
-	return serverWrite(method, path, body).then((data) => {
-		invalidateApiCacheForOfficialWrite(method, path, body, data);
+	const submitted = structuredClone(body);
+	return enqueue(identity, collection(path), async () => {
+		if (writeIdentity() !== identity) throw new Error("Session changed before write");
+		const data = await serverWrite(method, path, submitted);
+		if (writeIdentity() !== identity) throw new Error("Session changed during write");
+		invalidateApiCacheForOfficialWrite(method, path, submitted, data);
 		return data;
 	});
 }
@@ -147,12 +184,15 @@ export function lifecycleMeta(value, extraLocalKeys = []) {
  * @param {import("./session.js").ServerIdentity} identity
  */
 function push(key, value, identity) {
-	chain = chain.then(() => {
+	const resource =
+		key === DEMO_KEYS.toolNew || key === DEMO_KEYS.toolEdits || key === DEMO_KEYS.toolAnnos ? "tools" : key;
+	const submitted = structuredClone(value);
+	enqueue(identity, resource, async () => {
 		const state = serverSession();
 		if (state.phase === "signed-in" && state.identity === identity) {
-			return backendPutJson(`/v1/overlay/${encodeURIComponent(key)}`, value, identity.csrf);
+			await backendPutJson(`/v1/overlay/${encodeURIComponent(key)}`, submitted, identity.csrf);
 		}
-	});
+	}).catch(() => reportFailure("overlay-write", true));
 }
 
 /** @returns {Promise<boolean>} true when a real server session is active */
