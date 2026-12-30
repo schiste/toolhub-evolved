@@ -11,6 +11,8 @@ import hashlib
 import json
 import re
 from datetime import UTC, datetime
+from math import isfinite
+from typing import TypedDict
 from urllib.parse import quote, unquote, urlparse
 from uuid import uuid4
 
@@ -463,12 +465,34 @@ def source_technology_summary(report: dict[str, object]) -> list[dict[str, objec
     return summary
 
 
-def latest_public_health_core(s: Session, tool_name: str) -> dict[str, object] | None:
+class PublicHealthCore(TypedDict):
+    """Normalized fields shared by the public source report and health scorer."""
+
+    score: int | None
+    grade: str
+    confidence: float
+    sourceMaintenanceStatus: str
+    maintainerActivityStatus: str
+    stewardshipStatus: str
+    replacedBy: str
+    dimensions: list[object]
+    repository: dict[str, object] | None
+    technologies: list[dict[str, object]]
+    createdAt: str
+    reviewedAt: str
+    source: str
+    syncStatus: str
+
+
+def latest_public_health_core(s: Session, tool_name: str) -> PublicHealthCore | None:
     row = s.execute(latest_public_health_core_statement(tool_name)).scalars().first()
-    report = row.report if row is not None and isinstance(row.report, dict) else {}
-    health_core = report.get("healthCore") if isinstance(report.get("healthCore"), dict) else None
-    if row is None or not health_core:
+    if row is None or not isinstance(row.report, dict):
         return None
+    report = row.report
+    health_core = report.get("healthCore")
+    if not isinstance(health_core, dict) or not health_core:
+        return None
+    dimensions = health_core.get("dimensions")
     return {
         "score": clean_int(health_core.get("score")),
         "grade": str(health_core.get("grade") or "unknown"),
@@ -477,7 +501,7 @@ def latest_public_health_core(s: Session, tool_name: str) -> dict[str, object] |
         "maintainerActivityStatus": str(health_core.get("maintainerActivityStatus") or "unknown"),
         "stewardshipStatus": str(health_core.get("stewardshipStatus") or "needs-context"),
         "replacedBy": str(health_core.get("replacedBy") or ""),
-        "dimensions": health_core.get("dimensions") if isinstance(health_core.get("dimensions"), list) else [],
+        "dimensions": dimensions if isinstance(dimensions, list) else [],
         "repository": source_repository_summary(report),
         "technologies": source_technology_summary(report),
         "createdAt": iso(row.created_at),
@@ -530,7 +554,8 @@ def maintainer_dimension(summary: dict[str, object]) -> dict[str, object]:
     activity = activity if isinstance(activity, dict) else {}
     summary_status = str(summary.get("status") or "unknown")
     activity_status = str(activity.get("status") or "unknown")
-    score = clean_int(summary.get("bestConfidence"))
+    best_confidence = clean_int(summary.get("bestConfidence"))
+    score = best_confidence
     if score is not None:
         if activity_status == "active":
             score += 5
@@ -548,7 +573,7 @@ def maintainer_dimension(summary: dict[str, object]) -> dict[str, object]:
     return summary_dimension(
         "maintainer-status",
         "Maintainer status",
-        bounded_score(score) if score is not None else None,
+        score,
         1.25,
         label,
         "Derived from Evolved maintainer evidence confidence and local maintainer activity.",
@@ -557,13 +582,13 @@ def maintainer_dimension(summary: dict[str, object]) -> dict[str, object]:
     ) | {
         "summaryStatus": summary_status,
         "activityStatus": activity_status,
-        "bestConfidence": clean_int(summary.get("bestConfidence")) or 0,
+        "bestConfidence": best_confidence if best_confidence is not None else 0,
         "counts": counts,
     }
 
 
 def _health_number(value: object) -> float:
-    if not isinstance(value, (int, float, str)):
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         msg = "expected a numeric health component"
         raise TypeError(msg)
     return float(value)
@@ -573,25 +598,27 @@ def health_summary_from_dimensions(
     tool_name: str,
     dimensions: list[dict[str, object]],
     *,
-    source_health: dict[str, object] | None,
+    source_health: PublicHealthCore | None,
 ) -> dict[str, object]:
-    included = [item for item in dimensions if item.get("includedInScore") and item.get("score") is not None]
-    weight = sum(_health_number(item.get("weight") or 0) for item in included)
-    score = (
-        round(
-            sum(_health_number(item["score"]) * _health_number(item.get("weight") or 0) for item in included) / weight
-        )
-        if weight
-        else None
-    )
+    weights = []
+    included = []
+    for item in dimensions:
+        component_weight = _health_number(item["weight"])
+        if not isfinite(component_weight) or component_weight < 0:
+            msg = "health weight must be finite and nonnegative"
+            raise ValueError(msg)
+        weights.append(component_weight)
+        if item["includedInScore"] and item["score"] is not None:
+            included.append((_health_number(item["score"]), component_weight))
+    total_weight = sum(weights)
+    weight = sum(w for _, w in included)
+    score = round(sum(value * w for value, w in included) / weight) if weight else None
     return {
         "toolName": tool_name,
         "score": score,
         "grade": score_grade(score),
         "status": health_status(score),
-        "confidence": (
-            round(weight / sum(_health_number(item.get("weight") or 0) for item in dimensions), 2) if dimensions else 0
-        ),
+        "confidence": round(weight / total_weight, 2) if total_weight else 0,
         "dimensions": dimensions,
         "sourceHealth": source_health,
         "calculation": {
@@ -635,15 +662,16 @@ def build_local_tool_summary(s: Session, tool_name: str) -> dict[str, object]:
             summary_dimension(
                 "source-health",
                 "Source health",
-                clean_int(source_health.get("score")),
+                source_health["score"],
                 1.5,
-                str(source_health.get("stewardshipStatus") or source_health.get("grade") or "unknown"),
+                source_health["stewardshipStatus"],
                 "Latest approved deterministic source-analysis health core.",
-                confidence=_health_number(source_health.get("confidence") or 0.1),
+                confidence=source_health["confidence"],
                 source=SOURCE_LOCAL,
             )
         )
-    dimensions.append(maintainer_dimension(maintainer_summary))
+    maintainer = maintainer_dimension(maintainer_summary)
+    dimensions.append(maintainer)
     health = (
         s.execute(
             select(ToolHealthTarget)
@@ -662,7 +690,7 @@ def build_local_tool_summary(s: Session, tool_name: str) -> dict[str, object]:
         "toolName": tool_name,
         "health": health_summary_from_dimensions(tool_name, dimensions, source_health=source_health),
         "maintainer": maintainer_summary,
-        "maintainerDimension": dimensions[0 if not source_health else 1],
+        "maintainerDimension": maintainer,
         "source": SOURCE_LOCAL,
         "syncStatus": SYNC_EVOLVED_REAL,
     }

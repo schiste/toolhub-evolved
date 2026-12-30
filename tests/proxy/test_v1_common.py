@@ -1518,3 +1518,29 @@ def test_moderation_serializer_rejects_a_mismatched_kind():
     row = ToolThanks(id=5, tool_name="sample", user_id=1, created_at=utcnow(), updated_at=utcnow())
     with pytest.raises(KeyError, match="media"):
         v1c.moderation_item("media", row)
+
+
+def test_zero_weight_dimensions_have_no_score_or_confidence():
+    dimensions = [v1c.summary_dimension("sample", "Sample", 90, 0, "ok", "summary")]
+    summary = v1c.health_summary_from_dimensions("tool", dimensions, source_health=None)
+    assert summary["score"] is None
+    assert summary["confidence"] == 0
+    assert summary["calculation"]["includedDimensionCount"] == 1
+
+
+@pytest.mark.parametrize("weight", [None, [], False, ""])
+def test_invalid_weight_is_not_silently_excluded(weight):
+    dimensions = [
+        v1c.summary_dimension("sample", "Sample", 90, 1, "ok", "summary"),
+        {"score": 40, "includedInScore": True, "weight": weight},
+    ]
+    with pytest.raises((TypeError, ValueError)):
+        v1c.health_summary_from_dimensions("tool", dimensions, source_health=None)
+
+
+@pytest.mark.parametrize("weight", [-1, float("inf"), float("nan")])
+def test_health_weights_must_be_finite_and_nonnegative(weight):
+    with pytest.raises(ValueError, match="weight"):
+        v1c.health_summary_from_dimensions(
+            "tool", [{"score": 80, "includedInScore": True, "weight": weight}], source_health=None
+        )
