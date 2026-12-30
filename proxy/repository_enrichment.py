@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from hashlib import sha256
 from http import HTTPStatus
-from typing import Any
+from typing import TYPE_CHECKING
 
 import requests
 from sqlalchemy import case, func, or_, select
@@ -35,6 +35,9 @@ from sqlalchemy import case, func, or_, select
 from backend import config, db, job_config, job_runner, outbound, source_hosts
 from backend.models import RepositoryAnalysisState, RepositoryHostMetadata, utcnow
 from backend.sync import clean_error
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 # How many repositories one pass may look at. At worst three requests each,
 # well inside an hourly 5000 even before the 304s that most polls become.
@@ -179,7 +182,7 @@ class Results:
     requests_by_provider: dict[str, int] = field(default_factory=dict)
     errors_seen: list[str] = field(default_factory=list)
 
-    def summary(self) -> dict[str, Any]:
+    def summary(self) -> dict[str, object]:
         """Return the operator-facing payload for this pass."""
         return {
             "considered": self.considered,
@@ -269,7 +272,7 @@ def _counts(lane: Lane, ref: source_hosts.ProjectRef) -> tuple[int | None, int |
     return contributors, commits
 
 
-def _row(s: Any, url: str) -> RepositoryHostMetadata:  # noqa: ANN401 - SQLAlchemy session
+def _row(s: Session, url: str) -> RepositoryHostMetadata:
     """Return this repository's row, creating it on first sight."""
     key = url_hash(url)
     row = s.get(RepositoryHostMetadata, key)
@@ -404,7 +407,7 @@ def _enrich_one(lane: Lane, url: str) -> None:
 
 def _record(
     lane: Lane,
-    s: Any,  # noqa: ANN401 - SQLAlchemy session
+    s: Session,
     row: RepositoryHostMetadata,
     ref: source_hosts.ProjectRef,
     response: outbound.ApiResponse,
@@ -448,7 +451,7 @@ def _record(
     s.flush()
 
 
-def run(limit: int = DEFAULT_LIMIT, *, reserve: int = RESERVE_REMAINING) -> dict[str, Any]:
+def run(limit: int = DEFAULT_LIMIT, *, reserve: int = RESERVE_REMAINING) -> dict[str, object]:
     """Enrich one bounded batch of repositories and report what it cost."""
     lane = Lane(http=requests.Session(), budget=Budget(reserve=reserve), results=Results())
     try:

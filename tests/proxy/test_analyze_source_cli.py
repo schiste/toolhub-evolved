@@ -114,3 +114,12 @@ def test_cli_reports_missing_paths_without_traceback(tmp_path, capsys):
         assert exc.code == 2
 
     assert "path does not exist" in capsys.readouterr().err
+
+
+def test_context_override_replaces_a_scalar_before_merging_sections():
+    first = {"repository": {"lastCommitAt": "old"}}
+    merged = analyze_source._merge_context(
+        first, {"repository": None}, {"repository": {"dirty": False}}, {"repository": {"commitCount": 0}}
+    )
+    assert merged == {"repository": {"dirty": False, "commitCount": 0}}
+    assert first["repository"] == {"lastCommitAt": "old"}

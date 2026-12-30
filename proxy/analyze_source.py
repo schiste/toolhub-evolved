@@ -10,7 +10,6 @@ import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
 
 from backend import json_boundary
 from backend.source_analyzer import (
@@ -132,12 +131,12 @@ def _int_value(value: str | None) -> int | None:
         return None
 
 
-def _local_git_context(paths: list[Path]) -> dict[str, Any]:
+def _local_git_context(paths: list[Path]) -> dict[str, object]:
     root_text = _git_output(_analysis_root(paths), ["rev-parse", "--show-toplevel"])
     if root_text is None:
         return {}
     root = Path(root_text)
-    repository: dict[str, Any] = {
+    repository: dict[str, object] = {
         "analyzedAt": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "provider": "local-git",
     }
@@ -171,12 +170,13 @@ def _read_context_json(path: Path) -> dict[str, object]:
     return data
 
 
-def _merge_context(*contexts: dict[str, Any]) -> dict[str, Any]:
-    merged: dict[str, Any] = {}
+def _merge_context(*contexts: dict[str, object]) -> dict[str, object]:
+    merged: dict[str, object] = {}
     for context in contexts:
         for key, value in context.items():
-            if isinstance(value, dict) and isinstance(merged.get(key), dict):
-                merged[key] = {**merged[key], **value}
+            previous = merged.get(key)
+            if isinstance(value, dict) and isinstance(previous, dict):
+                merged[key] = {**previous, **value}
             else:
                 merged[key] = value
     return merged
@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
             {} if args.no_git_context else _local_git_context(args.paths),
             _read_context_json(args.context_json) if args.context_json else {},
         )
-        payload: dict[str, Any] = analyze_source_files(
+        payload: dict[str, object] = analyze_source_files(
             _read_tree(args.paths),
             tool_name=args.tool_name.strip() or None,
             source_label=args.source_label.strip() or None,

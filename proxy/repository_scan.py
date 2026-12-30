@@ -24,7 +24,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse, urlunparse
 
 import requests
@@ -72,7 +72,9 @@ from backend.sync import REVIEW_APPROVED, SOURCE_REPOSITORY_SCAN, SYNC_ERROR, SY
 from backend.v1_common import build_local_tool_summary
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
+
+    from sqlalchemy.orm import Session
 
 SCANNER_WM_SUB = "evolved:repository-scanner"
 SCANNER_USERNAME = "Evolved repository scanner"
@@ -419,14 +421,14 @@ class _Source:
 
     head: str
     files: list[dict[str, str]]
-    context: dict[str, Any]
+    context: dict[str, object]
     #: What the acquisition itself saw of coding-assistant involvement, which
     #: is more than the analyzer can see from the files it was handed: the
     #: whole path listing rather than the budgeted read set, plus the commit
     #: metadata, which only exists for a clone. Empty for a wiki page set --
     #: those have neither a tree nor commits, and an empty result there means
     #: "nothing to read", exactly as it does for a repository with no markers.
-    authorship: dict[str, Any] = field(default_factory=dict)
+    authorship: Mapping[str, object] = field(default_factory=dict)
     #: The wiki page this came from, with its kind settled by what was fetched,
     #: or None for a clone. Carried because acquisition is the only step that
     #: reads the gadget definition, and the type suggestion depends on it.
@@ -556,7 +558,7 @@ def _wiki_files(found: tuple[wiki_api.Revision, ...]) -> list[dict[str, str]]:
     return files
 
 
-def _wiki_context(found: tuple[wiki_api.Revision, ...]) -> dict[str, Any]:
+def _wiki_context(found: tuple[wiki_api.Revision, ...]) -> dict[str, object]:
     """Build the repository context a page set can honestly fill.
 
     Deliberately thin. _local_git_context reports a branch, a tag and a default
@@ -564,7 +566,9 @@ def _wiki_context(found: tuple[wiki_api.Revision, ...]) -> dict[str, Any]:
     inventing them would be worse than their absence -- an absent key reads as
     "not measured" downstream, where a wrong value would be scored.
     """
-    repository: dict[str, Any] = {"analyzedAt": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")}
+    repository: dict[str, object] = {
+        "analyzedAt": datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
+    }
     last_edit = wiki_api.last_edited_at(found)
     if last_edit:
         repository["lastCommitAt"] = last_edit
@@ -626,7 +630,7 @@ def _head_commits(repo: Path) -> list[dict[str, str]]:
     return commits
 
 
-def _clone_authorship(repo: Path) -> dict[str, Any]:
+def _clone_authorship(repo: Path) -> source_authorship.Authorship:
     """Detect assistant involvement from the whole tree, not the analyzed subset.
 
     Reads the listing itself rather than taking the files `_read_repository_tree`
@@ -663,7 +667,7 @@ def _acquire_clone(url: str) -> _Source:
         )
 
 
-def _raw_tool_repository(record: dict[str, Any]) -> str:
+def _raw_tool_repository(record: dict[str, object]) -> str:
     for key in ("repository", "repository_url", "source_repository"):
         value = record.get(key)
         if isinstance(value, str) and value.strip():
@@ -671,7 +675,7 @@ def _raw_tool_repository(record: dict[str, Any]) -> str:
     return ""
 
 
-def _skill_source(record: dict[str, Any], url: str, provider: str, commit: str) -> dict[str, Any]:
+def _skill_source(record: dict[str, object], url: str, provider: str, commit: str) -> dict[str, object]:
     """Build stable source evidence for the repository's discovered skills."""
     source = record.get("source")
     result = dict(source) if isinstance(source, dict) else {}
@@ -682,7 +686,7 @@ def _skill_source(record: dict[str, Any], url: str, provider: str, commit: str) 
     return result
 
 
-def _scanner_user(s: Any) -> User:  # noqa: ANN401 - SQLAlchemy session
+def _scanner_user(s: Session) -> User:
     user = s.execute(select(User).where(User.wm_sub == SCANNER_WM_SUB)).scalar_one_or_none()
     if user is None:
         user = User(wm_sub=SCANNER_WM_SUB, username=SCANNER_USERNAME, role="system")
@@ -691,7 +695,7 @@ def _scanner_user(s: Any) -> User:  # noqa: ANN401 - SQLAlchemy session
     return user
 
 
-def _state(s: Any, tool_name: str) -> RepositoryAnalysisState:  # noqa: ANN401 - SQLAlchemy session
+def _state(s: Session, tool_name: str) -> RepositoryAnalysisState:
     row = s.get(RepositoryAnalysisState, tool_name)
     if row is None:
         row = RepositoryAnalysisState(tool_name=tool_name)
@@ -729,7 +733,7 @@ def _backoff(attempts: int) -> datetime:
 SHALLOW_CLONE_BLIND = ("contributorCount", "commitCount")
 
 
-def _host_facts(url: str) -> dict[str, Any]:
+def _host_facts(url: str) -> dict[str, object]:
     """Return whatever the enrichment lane knows about this repository.
 
     False is kept and None is dropped: a host that says "not archived" has
@@ -747,7 +751,7 @@ def _host_facts(url: str) -> dict[str, Any]:
     return {key: value for key, value in facts.items() if value is not None}
 
 
-def _lifecycle_context(record: dict[str, Any]) -> dict[str, Any]:
+def _lifecycle_context(record: dict[str, object]) -> dict[str, object]:
     """Lifecycle as the maintainer declared it, not as we inferred it.
 
     An empty replacedBy is dropped by the context cleaner, so "no successor
@@ -760,8 +764,8 @@ def _lifecycle_context(record: dict[str, Any]) -> dict[str, Any]:
 
 
 def _report_context(
-    context: dict[str, Any], *, url: str, provider: str, commit_sha: str, record: dict[str, Any]
-) -> dict[str, Any]:
+    context: dict[str, object], *, url: str, provider: str, commit_sha: str, record: dict[str, object]
+) -> dict[str, object]:
     """Merge what the checkout measured into the context the analyzer scores.
 
     `context` is what acquisition produced -- {"repository": {...}}, from a
@@ -993,7 +997,7 @@ def _decide(tool_name: str, url: str, head: str, *, force: bool) -> tuple[str, s
     return "", decided_head
 
 
-def scan_tool(tool_name: str, record: dict[str, Any], *, force: bool = False) -> str:
+def scan_tool(tool_name: str, record: dict[str, object], *, force: bool = False) -> str:
     """Scan one canonical tool, returning what became of it.
 
     "analyzed", "skipped", "backoff", "unsupported", RESTRICTED, NO_SOURCE or
@@ -1122,7 +1126,7 @@ def scan_tool(tool_name: str, record: dict[str, Any], *, force: bool = False) ->
         return "analyzed" if _refresh_caches(tool_name) else CACHES_STALE
 
 
-def _merge_authorship(report: dict[str, Any], acquired: dict[str, Any]) -> dict[str, Any]:
+def _merge_authorship(report: dict[str, object], acquired: Mapping[str, object]) -> source_authorship.Authorship:
     """Combine what the analyzer saw with what the clone saw, and store the union.
 
     Two partial views of one repository. The analyzer reads the paths of the
@@ -1148,7 +1152,7 @@ def _merge_authorship(report: dict[str, Any], acquired: dict[str, Any]) -> dict[
 CACHES_STALE = "caches_stale"
 
 
-def _report_unknown_rights(tool_name: str, report: dict[str, Any]) -> None:
+def _report_unknown_rights(tool_name: str, report: dict[str, object]) -> None:
     """Name any right a gadget declared that the analyzer's vocabulary lacks.
 
     Nothing is wrong with the tool, so this is not counted as an outcome and
@@ -1202,8 +1206,8 @@ def _scan_order(state: RepositoryAnalysisState | None) -> tuple[bool, datetime]:
 
 
 def _retain_earliest(
-    bucket: list[tuple[tuple[bool, datetime], str, dict[str, Any]]],
-    entry: tuple[tuple[bool, datetime], str, dict[str, Any]],
+    bucket: list[tuple[tuple[bool, datetime], str, dict[str, object]]],
+    entry: tuple[tuple[bool, datetime], str, dict[str, object]],
     limit: int,
 ) -> None:
     """Keep only the earliest ``limit`` entries without sorting the whole catalog."""
@@ -1216,9 +1220,9 @@ def _retain_earliest(
     bucket.pop(worst)
 
 
-def candidate_tools(limit: int, tool_name: str | None = None) -> list[tuple[str, dict[str, Any]]]:
+def candidate_tools(limit: int, tool_name: str | None = None) -> list[tuple[str, dict[str, object]]]:
     bounded = max(1, int(limit or 1))
-    candidates: list[tuple[tuple[bool, datetime], str, dict[str, Any]]] = []
+    candidates: list[tuple[tuple[bool, datetime], str, dict[str, object]]] = []
     with db.session_scope() as s:
         statement = (
             select(CanonicalToolCache, RepositoryAnalysisState)
@@ -1236,7 +1240,7 @@ def candidate_tools(limit: int, tool_name: str | None = None) -> list[tuple[str,
     return [(name, record) for _, name, record in sorted(candidates, key=lambda item: (*item[0], item[1]))]
 
 
-def authorship_backlog(limit: int) -> list[tuple[str, dict[str, Any]]]:
+def authorship_backlog(limit: int) -> list[tuple[str, dict[str, object]]]:
     """Return analyzed tools whose repository the authorship layer never read.
 
     Only `analyzed` rows. A tool that has never been scanned at all will pick
@@ -1274,7 +1278,7 @@ def authorship_backlog(limit: int) -> list[tuple[str, dict[str, Any]]]:
                 .limit(max(1, limit))
             )
         )
-    return [(name, record if isinstance(record, dict) else {}) for name, record in rows]
+    return [(row[0], row[1] if isinstance(row[1], dict) else {}) for row in rows]
 
 
 def run_authorship_backfill(limit: int = 100) -> dict[str, int]:
@@ -1300,7 +1304,7 @@ def _new_results() -> dict[str, int]:
     )
 
 
-def _scan_one(name: str, record: dict[str, Any], results: dict[str, int], *, force: bool) -> str:
+def _scan_one(name: str, record: dict[str, object], results: dict[str, int], *, force: bool) -> str:
     """Scan one tool into `results`, absorbing whatever it raises."""
     results["candidates"] += 1
     try:
@@ -1371,7 +1375,7 @@ def _settled_no_source(state: RepositoryAnalysisState | None) -> bool:
     return state is not None and state.status == NO_SOURCE and bool(state.commit_sha)
 
 
-def partition_candidates(depth: int = QUEUE_DEPTH) -> tuple[list[tuple[str, dict[str, Any]]], ...]:
+def partition_candidates(depth: int = QUEUE_DEPTH) -> tuple[list[tuple[str, dict[str, object]]], ...]:
     """Split the catalog into backlog work and re-check work, oldest first.
 
     Backlog is everything without a usable verdict: never scanned, previously
@@ -1382,8 +1386,8 @@ def partition_candidates(depth: int = QUEUE_DEPTH) -> tuple[list[tuple[str, dict
     """
     now = utcnow()
     bounded = max(0, int(depth))
-    backlog: list[tuple[tuple[bool, datetime], str, dict[str, Any]]] = []
-    refresh: list[tuple[tuple[bool, datetime], str, dict[str, Any]]] = []
+    backlog: list[tuple[tuple[bool, datetime], str, dict[str, object]]] = []
+    refresh: list[tuple[tuple[bool, datetime], str, dict[str, object]]] = []
     with db.session_scope() as s:
         statement = (
             select(CanonicalToolCache, RepositoryAnalysisState)
@@ -1417,7 +1421,7 @@ class _Stream:
     name: str
     interval: float
     rank: int
-    queue: deque[tuple[str, dict[str, Any]]] = field(default_factory=deque)
+    queue: deque[tuple[str, dict[str, object]]] = field(default_factory=deque)
     due_at: float = 0.0
     scanned: int = 0
 
@@ -1432,7 +1436,7 @@ class _Scanner:
     def streams(self) -> tuple[_Stream, _Stream]:
         return (self.backlog, self.refresh)
 
-    def take(self, stream: _Stream, *, now: float) -> tuple[str, dict[str, Any]] | None:
+    def take(self, stream: _Stream, *, now: float) -> tuple[str, dict[str, object]] | None:
         """Pop the next tool for `stream`, refilling both queues when due.
 
         One catalog pass serves both lanes. Refilling per empty queue instead
@@ -1464,7 +1468,7 @@ def _continuous_summary(results: dict[str, int], scanner: _Scanner) -> dict[str,
     }
 
 
-def _heartbeat_summary(results: dict[str, int], scanner: _Scanner, baseline: dict[str, int]) -> dict[str, Any]:
+def _heartbeat_summary(results: dict[str, int], scanner: _Scanner, baseline: dict[str, int]) -> dict[str, object]:
     """Report the process totals alongside what this one window did.
 
     `results` accumulates for the life of a worker that never exits, so a
@@ -1480,7 +1484,7 @@ def _heartbeat_summary(results: dict[str, int], scanner: _Scanner, baseline: dic
     return {**_continuous_summary(results, scanner), "window": window}
 
 
-def _record_window(window_started: datetime, summary: dict[str, Any]) -> None:
+def _record_window(window_started: datetime, summary: dict[str, object]) -> None:
     """Publish one heartbeat window to /workers.
 
     A process that never exits has no run boundary for tools/job_guard.sh to
