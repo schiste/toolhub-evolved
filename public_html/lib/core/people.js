@@ -1,9 +1,45 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { readRelationships } from "./tool-records.js";
+import { isJsonRecord, isJsonArray } from "./json.js";
 import { backendGetJson, normalizeTool } from "./api.js";
 
+/** @param {unknown} value @returns {value is Record<string,unknown> & {id?:string,slug?:string}} */
+function hasIdentityFields(value) {
+	return (
+		isJsonRecord(value) &&
+		(value.id === undefined || typeof value.id === "string") &&
+		(value.slug === undefined || typeof value.slug === "string")
+	);
+}
+
+/** @param {unknown} value @returns {value is {namespace?:string,value?:string}} */
+function isIdentifier(value) {
+	return (
+		isJsonRecord(value) &&
+		(value.namespace === undefined || typeof value.namespace === "string") &&
+		(value.value === undefined || typeof value.value === "string")
+	);
+}
+
+/** @param {unknown} value @returns {value is {id?:string,slug?:string,displayName?:string,identifiers?:{namespace?:string,value?:string}[],relationships?:unknown[]}} */
+function isPublicPerson(value) {
+	return (
+		hasIdentityFields(value) &&
+		(value.displayName === undefined || typeof value.displayName === "string") &&
+		(value.identifiers === undefined ||
+			(isJsonArray(value.identifiers) && value.identifiers.every((item) => isIdentifier(item)))) &&
+		(value.relationships === undefined || isJsonArray(value.relationships))
+	);
+}
+
 /** @param {string} toolName */
-export function peopleForTool(toolName) {
-	return backendGetJson(`/v1/people/tools/${encodeURIComponent(toolName)}/`);
+export async function peopleForTool(toolName) {
+	const data = await backendGetJson(`/v1/people/tools/${encodeURIComponent(toolName)}/`);
+	if (!data) return null;
+	const people = data.people ?? [];
+	const unresolvedAttributions = data.unresolvedAttributions ?? [];
+	if (!isJsonArray(people) || !isJsonArray(unresolvedAttributions)) throw new TypeError("Invalid people summary");
+	return { ...data, people: people.filter((person) => isPublicPerson(person)), unresolvedAttributions };
 }
 
 /** @param {string} publicId @param {{toolPage?: number, toolPageSize?: number}} [options] */
@@ -11,7 +47,9 @@ export function personById(publicId, options = {}) {
 	const params = new URLSearchParams();
 	if (options.toolPage && options.toolPage > 1) params.set("tool_page", String(options.toolPage));
 	if (options.toolPageSize) params.set("tool_page_size", String(options.toolPageSize));
-	return backendGetJson(`/v1/people/${encodeURIComponent(publicId)}/${params.size > 0 ? `?${params}` : ""}`);
+	return backendGetJson(`/v1/people/${encodeURIComponent(publicId)}/${params.size > 0 ? `?${params}` : ""}`).then(
+		(data) => (hasIdentityFields(data) ? data : null)
+	);
 }
 
 /**
@@ -31,6 +69,21 @@ function directoryParams(search) {
 	return params;
 }
 
+/** @param {unknown} value */
+export function directoryRows(value) {
+	return isJsonArray(value) ? value.filter((row) => isJsonRecord(row)) : [];
+}
+
+/** @param {unknown} value */
+function directorySection(value) {
+	const section = isJsonRecord(value) ? value : {};
+	return {
+		count: Number(section.count) || 0,
+		results: directoryRows(section.results),
+		truncated: Boolean(section.truncated)
+	};
+}
+
 /**
  * Search the public community directory without exposing its backing projections.
  * @param {PeopleDirectorySearch|string} [search]
@@ -40,36 +93,32 @@ export async function searchCommunity(search = {}) {
 	const params = directoryParams(options);
 	const data = await backendGetJson(`/v1/community/${params.size > 0 ? `?${params}` : ""}`);
 	if (!data) throw new Error("Community directory unavailable");
-	const results = Array.isArray(data?.results) ? data.results : [];
-	const primaryResults = Array.isArray(data?.primaryResults) ? data.primaryResults : results;
-	const section = (/** @type {any} */ value) => ({
-		count: Number(value?.count) || 0,
-		results: Array.isArray(value?.results) ? value.results : [],
-		truncated: Boolean(value?.truncated)
-	});
+	const primaryResults = directoryRows(isJsonArray(data.primaryResults) ? data.primaryResults : data.results);
 	return {
 		results: primaryResults,
 		primaryResults,
-		relatedTools: section(data?.relatedTools),
-		unresolvedEvidence: section(data?.unresolvedEvidence),
-		otherMatches: section(data?.otherMatches),
+		relatedTools: directorySection(data?.relatedTools),
+		unresolvedEvidence: directorySection(data?.unresolvedEvidence),
+		otherMatches: directorySection(data?.otherMatches),
 		count: Number.isFinite(Number(data?.count)) ? Number(data.count) : primaryResults.length,
 		totalCount: Number.isFinite(Number(data?.totalCount)) ? Number(data.totalCount) : primaryResults.length,
-		counts: data?.counts || {
-			people: 0,
-			accounts: 0,
-			tools: 0,
-			otherToolMatches: 0,
-			unresolvedAttributions: 0,
-			foldedUnresolvedAttributions: 0
-		},
+		counts: isJsonRecord(data.counts)
+			? data.counts
+			: {
+					people: 0,
+					accounts: 0,
+					tools: 0,
+					otherToolMatches: 0,
+					unresolvedAttributions: 0,
+					foldedUnresolvedAttributions: 0
+				},
 		page: Number(data?.page) || 1,
 		pageSize: Number(data?.pageSize) || options.pageSize || 24,
 		pageCount: Number(data?.pageCount) || 1,
 		next: data?.next || null,
 		previous: data?.previous || null,
 		truncated: Boolean(data?.truncated),
-		accountSync: data?.accountSync || { status: "unavailable", complete: false }
+		accountSync: isJsonRecord(data.accountSync) ? data.accountSync : { status: "unavailable", complete: false }
 	};
 }
 
@@ -81,7 +130,17 @@ export async function searchCommunity(search = {}) {
 export function resolvePersonHandle(query, options = {}) {
 	const params = new URLSearchParams({ handle: query });
 	if (options.context) params.set("context", options.context);
-	return backendGetJson(`/v1/people/resolve/?${params}`);
+	return backendGetJson(`/v1/people/resolve/?${params}`).then((data) => {
+		if (!data) return null;
+		const person = data.person;
+		return {
+			...data,
+			status: data.status,
+			candidates: directoryRows(data.candidates),
+			unresolvedAttributions: directoryRows(data.unresolvedAttributions),
+			person: hasIdentityFields(person) && typeof person.id === "string" ? { ...person, id: person.id } : null
+		};
+	});
 }
 
 /**
@@ -93,30 +152,30 @@ export async function personByHandle(query) {
 	return resolution?.status === "resolved" && resolution?.person?.id ? personById(resolution.person.id) : null;
 }
 
-/** @param {any} person */
+/** @param {unknown} person */
 export function toolsForPerson(person) {
-	const rows = Array.isArray(person?.tools)
-		? person.tools
-		: Array.isArray(person?.tools?.results)
-			? person.tools.results
-			: [];
-	return /** @type {Tool[]} */ (
-		rows
-			.filter((/** @type {any} */ row) => row?.name)
-			.map((/** @type {any} */ row) => {
-				const summary = row.summary && typeof row.summary === "object" ? row.summary : {};
-				const tool = normalizeTool({
-					name: row.name,
-					title: row.name,
-					description: "",
-					origin: "profile_relationship",
-					...summary
-				});
-				return {
-					...tool,
-					personRelationships: Array.isArray(row.relationships) ? row.relationships : [],
-					profileSummaryStatus: row.summaryStatus || (summary._missingCanonical ? "missing" : "available")
-				};
-			})
-	);
+	const tools = isJsonRecord(person) ? person.tools : null;
+	const rows = directoryRows(isJsonRecord(tools) ? tools.results : tools);
+	return rows
+		.filter((row) => typeof row.name === "string" && row.name)
+		.map((row) => {
+			const summary = isJsonRecord(row.summary) ? row.summary : {};
+			const tool = normalizeTool({
+				name: row.name,
+				title: row.name,
+				description: "",
+				origin: "profile_relationship",
+				...summary
+			});
+			return {
+				...tool,
+				personRelationships: readRelationships(row.relationships),
+				profileSummaryStatus:
+					typeof row.summaryStatus === "string" && row.summaryStatus
+						? row.summaryStatus
+						: summary._missingCanonical
+							? "missing"
+							: "available"
+			};
+		});
 }

@@ -187,3 +187,12 @@ test("profile tools accept both embedded shapes and discard invalid rows", () =>
 	);
 	assert.deepEqual(toolsForPerson({ tools: null }), []);
 });
+
+test("people payloads reject malformed identities before route construction", async () => {
+	h.backendGetJson.mockResolvedValueOnce({ status: "resolved", person: { id: {} } });
+	assert.equal(await personByHandle("bad-id"), null);
+	assert.equal(h.backendGetJson.mock.calls.length, 1);
+	h.backendGetJson.mockResolvedValueOnce({ people: [{ id: "valid" }, { id: 42 }, { identifiers: "unknown" }] });
+	const result = await peopleForTool("example");
+	assert.deepEqual(result.people, [{ id: "valid" }]);
+});

@@ -186,7 +186,7 @@ export async function viewAccounts(options = {}) {
 		: `${accountForm(state)}<div data-account-results>${directoryError ? accountRequestError() : `${syncNotice(directory?.sync)}${accountResults(directory, state)}`}</div>`;
 	return {
 		title:
-			state.accountId && detail?.username
+			state.accountId && typeof detail?.username === "string" && detail.username
 				? t("accounts.detailDocTitle", "$1 — Accounts — Toolhub", detail.username)
 				: t("accounts.docTitle", "Accounts — Toolhub"),
 		html: `<div class="container page people-page community-directory account-directory">${communityHeader()}${body}</div>`,

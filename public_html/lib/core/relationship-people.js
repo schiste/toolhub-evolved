@@ -1,66 +1,79 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "./json.js";
+import { readRelationships } from "./tool-records.js";
 
 /** @param {unknown} value */
 function identityKey(value) {
-	return String(value || "")
-		.trim()
-		.toLocaleLowerCase();
+	return typeof value === "string" ? value.trim().toLocaleLowerCase() : "";
 }
 
-/** @param {any} relationship */
+/** @param {Record<string,unknown>} relationship */
 function observedNames(relationship) {
-	const compact = Array.isArray(relationship?.observedNames) ? relationship.observedNames : [];
-	const evidence = Array.isArray(relationship?.evidence)
-		? relationship.evidence.map((/** @type {any} */ item) => item?.observedName)
+	const compact = isJsonArray(relationship.observedNames) ? relationship.observedNames : [];
+	const evidence = isJsonArray(relationship.evidence)
+		? relationship.evidence.filter((item) => isJsonRecord(item)).map((item) => item.observedName)
 		: [];
 	return [...compact, ...evidence].map((value) => identityKey(value)).filter(Boolean);
 }
 
-/** @param {any} person @param {string} role */
+/** @param {unknown} person @param {string} role */
 export function relationshipsForRole(person, role) {
-	return (Array.isArray(person?.relationships) ? person.relationships : []).filter(
-		(/** @type {any} */ relationship) => relationship?.type === role || relationship?.requestedRelationship === role
+	if (!isJsonRecord(person) || !isJsonArray(person.relationships)) return [];
+	return person.relationships
+		.filter((row) => isJsonRecord(row))
+		.filter((row) => row.type === role || row.requestedRelationship === role);
+}
+
+/** @param {unknown} value @returns {value is Record<string,unknown>&{id:string,slug?:string}} */
+function hasIdentity(value) {
+	return (
+		isJsonRecord(value) &&
+		typeof value.id === "string" &&
+		value.id.trim() !== "" &&
+		(value.slug === undefined || typeof value.slug === "string")
 	);
 }
 
-/** @param {any[]} people @param {string} role */
+/** @param {unknown} people @param {string} role */
 export function peopleForRole(people, role) {
-	return (Array.isArray(people) ? people : []).filter(
-		(person) => person?.id && relationshipsForRole(person, role).length > 0
-	);
+	return isJsonArray(people)
+		? people
+				.filter((person) => hasIdentity(person))
+				.filter((person) => relationshipsForRole(person, role).length > 0)
+		: [];
 }
 
-/** Resolve one label only when exactly one relationship-backed person matches. @param {any[]} people @param {string} label @param {string} role */
+/** Resolve one label only when exactly one relationship-backed person matches. @param {unknown} people @param {string} label @param {string} role */
 export function personForRelationshipLabel(people, label, role) {
 	const key = identityKey(label);
 	if (!key) return null;
 	const matches = peopleForRole(people, role).filter((person) => {
 		if (identityKey(person.displayName) === key) return true;
 		if (
-			(person.identifiers || []).some((/** @type {any} */ identifier) => identityKey(identifier?.value) === key)
+			isJsonArray(person.identifiers) &&
+			person.identifiers.some((identifier) => isJsonRecord(identifier) && identityKey(identifier.value) === key)
 		) {
 			return true;
 		}
-		return relationshipsForRole(person, role).some((/** @type {any} */ relationship) =>
-			observedNames(relationship).includes(key)
-		);
+		return relationshipsForRole(person, role).some((relationship) => observedNames(relationship).includes(key));
 	});
 	return matches.length === 1 ? matches[0] : null;
 }
 
-/** Group relationship rows that already carry public person identity. @param {any[]} rows */
+/** Group relationship rows that already carry public person identity. @param {unknown} rows */
 export function peopleFromRelationships(rows) {
+	/** @type {Map<string,RelationshipPerson>} */
 	const byId = new Map();
-	for (const relationship of Array.isArray(rows) ? rows : []) {
-		const id = String(relationship?.personId || "").trim();
+	if (!isJsonArray(rows)) return [];
+	for (const row of rows) {
+		if (!isJsonRecord(row) || typeof row.personId !== "string") continue;
+		const id = row.personId.trim();
 		if (!id) continue;
-		const person = byId.get(id) || {
-			id,
-			displayName: String(relationship?.personName || ""),
-			relationships: []
-		};
-		person.relationships.push(relationship);
-		byId.set(id, person);
+		const relationships = readRelationships([row]);
+		if (relationships.length === 0) continue;
+		const person = byId.get(id);
+		if (person) person.relationships.push(...relationships);
+		else byId.set(id, { id, displayName: typeof row.personName === "string" ? row.personName : "", relationships });
 	}
 	return [...byId.values()];
 }
