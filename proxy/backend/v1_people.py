@@ -6,12 +6,11 @@ own blueprint. Shared policy has an explicit owner, while the compatibility
 adapter preserves provider patch points for existing integrations.
 """
 
-from urllib.parse import urlencode
-
 from flask import Blueprint, Response, jsonify, request
 
 from backend import (
     db,
+    directory_query,
     paging,
     people_index,
     security,
@@ -20,7 +19,6 @@ from backend import v1_common as common
 from backend.sync import (
     SOURCE_LOCAL,
     SYNC_EVOLVED_REAL,
-    clean_int,
 )
 from backend.v1_policy import HTTP_TOO_MANY
 
@@ -30,51 +28,6 @@ PEOPLE_ORDERINGS = {"relevance", "relationship", "recent", "name"}
 PEOPLE_VERIFICATION_FILTERS = {"verified", "unverified", "renewal_needed"}
 PEOPLE_ACTIVITY_FILTERS = {"active", "quiet", "unknown"}
 MAX_DIRECTORY_TEXT_LENGTH = 255
-
-
-class InvalidPeopleQueryError(ValueError):
-    """Raised when a public directory parameter is invalid."""
-
-
-def _positive_arg(name: str, default: int, *, maximum: int | None = None) -> int:
-    raw = request.args.get(name)
-    if raw in (None, ""):
-        return default
-    value = clean_int(raw)
-    if value is None or value < 1:
-        message = f"{name} must be a positive integer"
-        raise InvalidPeopleQueryError(message)
-    return min(value, maximum) if maximum is not None else value
-
-
-def _choice_arg(name: str, allowed: set[str], default: str = "") -> str:
-    value = str(request.args.get(name) or default).strip()
-    if value and value not in allowed:
-        message = f"unsupported {name}"
-        raise InvalidPeopleQueryError(message)
-    return value
-
-
-def _page_url(page: int | None) -> str | None:
-    if page is None:
-        return None
-    args = request.args.to_dict(flat=True)
-    legacy_size = args.pop("limit", None)
-    if legacy_size and "page_size" not in args:
-        args["page_size"] = legacy_size
-    args["page"] = str(page)
-    return f"{request.path}?{urlencode(args)}"
-
-
-def _person_tool_page_url(page: object) -> str | None:
-    if page is None:
-        return None
-    if isinstance(page, bool) or not isinstance(page, int):
-        message = "Expected an integer person tool page"
-        raise TypeError(message)
-    args = request.args.to_dict(flat=True)
-    args["tool_page"] = str(page)
-    return f"{request.path}?{urlencode(args)}"
 
 
 @v1_people_bp.route("/v1/people/tools/<name>/")
@@ -101,15 +54,15 @@ def v1_people() -> Response:
     if len(project) > MAX_DIRECTORY_TEXT_LENGTH:
         return common.bad("project must be 255 characters or fewer")
     try:
-        page = _positive_arg("page", 1)
-        legacy_size = _positive_arg("limit", 24, maximum=paging.MAX_PAGE_SIZE)
-        page_size = _positive_arg("page_size", legacy_size, maximum=paging.MAX_PAGE_SIZE)
-        role = _choice_arg("role", set(people_index.PUBLIC_ROLES))
-        verification = _choice_arg("verification", PEOPLE_VERIFICATION_FILTERS)
-        activity = _choice_arg("activity", PEOPLE_ACTIVITY_FILTERS)
-        ordering = _choice_arg("ordering", PEOPLE_ORDERINGS, "relevance")
-        contributor = _choice_arg("contributor", {"observed"}) == "observed"
-    except InvalidPeopleQueryError as exc:
+        page = directory_query.positive("page", 1)
+        legacy_size = directory_query.positive("limit", 24, maximum=paging.MAX_PAGE_SIZE)
+        page_size = directory_query.positive("page_size", legacy_size, maximum=paging.MAX_PAGE_SIZE)
+        role = directory_query.choice("role", set(people_index.PUBLIC_ROLES))
+        verification = directory_query.choice("verification", PEOPLE_VERIFICATION_FILTERS)
+        activity = directory_query.choice("activity", PEOPLE_ACTIVITY_FILTERS)
+        ordering = directory_query.choice("ordering", PEOPLE_ORDERINGS, "relevance")
+        contributor = directory_query.choice("contributor", {"observed"}) == "observed"
+    except directory_query.InvalidDirectoryQueryError as exc:
         return common.bad(str(exc))
     with db.session_scope() as s:
         payload = people_index.search_people_directory(
@@ -129,8 +82,8 @@ def v1_people() -> Response:
     return jsonify(
         payload
         | {
-            "next": _page_url(payload["nextPage"]),
-            "previous": _page_url(payload["previousPage"]),
+            "next": directory_query.page_url(payload["nextPage"], legacy_limit=True),
+            "previous": directory_query.page_url(payload["previousPage"], legacy_limit=True),
             "source": SOURCE_LOCAL,
             "syncStatus": SYNC_EVOLVED_REAL,
             "canonicalAuthority": {"catalog": "toolhub", "profiles": "toolhub-evolved"},
@@ -150,10 +103,10 @@ def v1_people_attributions() -> Response:
     if len(project) > MAX_DIRECTORY_TEXT_LENGTH:
         return common.bad("project must be 255 characters or fewer")
     try:
-        page = _positive_arg("page", 1)
-        page_size = _positive_arg("page_size", 10, maximum=100)
-        role = _choice_arg("role", set(people_index.PUBLIC_ROLES))
-    except InvalidPeopleQueryError as exc:
+        page = directory_query.positive("page", 1)
+        page_size = directory_query.positive("page_size", 10, maximum=100)
+        role = directory_query.choice("role", set(people_index.PUBLIC_ROLES))
+    except directory_query.InvalidDirectoryQueryError as exc:
         return common.bad(str(exc))
     with db.session_scope() as s:
         payload = people_index.search_unresolved_attributions(
@@ -169,8 +122,8 @@ def v1_people_attributions() -> Response:
     return jsonify(
         payload
         | {
-            "next": _page_url(payload["nextPage"]),
-            "previous": _page_url(payload["previousPage"]),
+            "next": directory_query.page_url(payload["nextPage"], legacy_limit=True),
+            "previous": directory_query.page_url(payload["previousPage"], legacy_limit=True),
             "source": SOURCE_LOCAL,
             "syncStatus": SYNC_EVOLVED_REAL,
             "canonicalAuthority": {"catalog": "toolhub", "profiles": "toolhub-evolved"},
@@ -205,9 +158,9 @@ def v1_person(person_reference: str) -> Response:
     if security.read_rate_limited(request.remote_addr):
         return common.deny(HTTP_TOO_MANY, "rate limit exceeded")
     try:
-        tool_page = _positive_arg("tool_page", 1)
-        tool_page_size = _positive_arg("tool_page_size", 24, maximum=50)
-    except InvalidPeopleQueryError as exc:
+        tool_page = directory_query.positive("tool_page", 1)
+        tool_page_size = directory_query.positive("tool_page_size", 24, maximum=50)
+    except directory_query.InvalidDirectoryQueryError as exc:
         return common.bad(str(exc))
     with db.session_scope() as s:
         payload = people_index.person_detail(
@@ -221,6 +174,6 @@ def v1_person(person_reference: str) -> Response:
     if not isinstance(tools, dict):
         message = "Expected a person tool page object"
         raise TypeError(message)
-    tools["next"] = _person_tool_page_url(tools["nextPage"])
-    tools["previous"] = _person_tool_page_url(tools["previousPage"])
+    tools["next"] = directory_query.page_url(tools["nextPage"], person_tools=True)
+    tools["previous"] = directory_query.page_url(tools["previousPage"], person_tools=True)
     return jsonify(payload)
