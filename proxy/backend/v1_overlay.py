@@ -9,23 +9,16 @@ adapter preserves provider patch points for existing integrations.
 from typing import TypeGuard
 
 from flask import Blueprint, Response, jsonify
-from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from backend import (
     authz,
     db,
+    overlay_repository,
 )
 from backend import v1_common as common
 from backend.models import (
-    ActivityRow,
-    CrawlerUrl,
-    Favorite,
-    ToolList,
-    ToolOverlay,
-    ToolRecord,
     User,
-    utcnow,
 )
 from backend.request_body import json_value
 from backend.security import current_user_id, login_required, write_guard
@@ -70,20 +63,7 @@ def _put_favorites(uid: int, value: object) -> Response | None:
         return common.bad("favorites must be a list of tool names")
     names = list(dict.fromkeys(value))[:MAX_ITEMS]
     with db.session_scope() as s:
-        s.execute(delete(Favorite).where(Favorite.user_id == uid))
-        s.add_all(
-            [
-                Favorite(
-                    user_id=uid,
-                    created_by_user_id=uid,
-                    tool_name=n,
-                    position=i,
-                    source=SOURCE_LOCAL,
-                    sync_status=SYNC_LOCAL_DRAFT,
-                )
-                for i, n in enumerate(names)
-            ]
-        )
+        overlay_repository.replace_favorites(s, uid, names)
     return None
 
 
@@ -100,7 +80,7 @@ def _put_lists(uid: int, value: object) -> Response | None:
         if not ok:
             return common.bad("each list needs id, title and tools")
     with db.session_scope() as s:
-        s.execute(delete(ToolList).where(ToolList.user_id == uid))
+        rows: list[dict[str, object]] = []
         for item in value[:MAX_ITEMS]:
             official_id = clean_int(common.payload_value(item, "officialId", "official_list_id"))
             default_status = SYNC_OFFICIAL if official_id is not None else SYNC_LOCAL_DRAFT
@@ -110,28 +90,27 @@ def _put_lists(uid: int, value: object) -> Response | None:
                 last_synced_at = common.parse_iso(item.get("modified"))
             response = common.payload_value(item, "toolhubResponse", "last_toolhub_response")
             validation_errors = common.payload_value(item, "validationErrors", "validation_errors")
-            s.add(
-                ToolList(
-                    client_id=str(item["id"])[:64],
-                    user_id=uid,
-                    created_by_user_id=uid,
-                    title=str(item["title"])[: common.MAX_NAME],
-                    description=str(item.get("description", "")),
-                    tools=[str(t)[: common.MAX_NAME] for t in item["tools"][:MAX_ITEMS]],
-                    created_at=common.parse_iso(item.get("created")),
-                    modified_at=common.parse_iso(item.get("modified")),
-                    official_list_id=official_id,
-                    source=clean_source(
+            rows.append(
+                {
+                    "client_id": str(item["id"])[:64],
+                    "title": str(item["title"])[: common.MAX_NAME],
+                    "description": str(item.get("description", "")),
+                    "tools": [str(t)[: common.MAX_NAME] for t in item["tools"][:MAX_ITEMS]],
+                    "created_at": common.parse_iso(item.get("created")),
+                    "modified_at": common.parse_iso(item.get("modified")),
+                    "official_list_id": official_id,
+                    "source": clean_source(
                         common.payload_value(item, "source"),
                         SOURCE_OFFICIAL if official_id else SOURCE_LOCAL,
                     ),
-                    sync_status=sync_status,
-                    last_synced_at=last_synced_at,
-                    last_error=clean_error(common.payload_value(item, "lastError", "last_error")),
-                    last_toolhub_response=response if isinstance(response, dict) else None,
-                    validation_errors=validation_errors if isinstance(validation_errors, list) else None,
-                )
+                    "sync_status": sync_status,
+                    "last_synced_at": last_synced_at,
+                    "last_error": clean_error(common.payload_value(item, "lastError", "last_error")),
+                    "last_toolhub_response": response if isinstance(response, dict) else None,
+                    "validation_errors": validation_errors if isinstance(validation_errors, list) else None,
+                }
             )
+        overlay_repository.replace_lists(s, uid, rows)
     return None
 
 
@@ -141,7 +120,7 @@ def _put_crawler_urls(uid: int, value: object) -> Response | None:
     ):
         return common.bad("crawlerUrls must be a list of {url (https), added}")
     with db.session_scope() as s:
-        s.execute(delete(CrawlerUrl).where(CrawlerUrl.user_id == uid))
+        rows: list[dict[str, object]] = []
         for u in value[:MAX_ITEMS]:
             official_id = clean_int(common.payload_value(u, "officialId") if "officialId" in u else u.get("id"))
             default_status = SYNC_OFFICIAL if official_id is not None else SYNC_LOCAL_DRAFT
@@ -151,28 +130,27 @@ def _put_crawler_urls(uid: int, value: object) -> Response | None:
                 last_synced_at = common.parse_iso(u.get("added"))
             response = common.payload_value(u, "toolhubResponse", "last_toolhub_response")
             validation_errors = common.payload_value(u, "validationErrors", "validation_errors")
-            s.add(
-                CrawlerUrl(
-                    user_id=uid,
-                    created_by_user_id=uid,
-                    url=str(u["url"])[:2000],
-                    added_at=common.parse_iso(u.get("added")),
-                    official_crawler_url_id=official_id,
-                    source=clean_source(
+            rows.append(
+                {
+                    "url": str(u["url"])[:2000],
+                    "added_at": common.parse_iso(u.get("added")),
+                    "official_crawler_url_id": official_id,
+                    "source": clean_source(
                         common.payload_value(u, "source"), SOURCE_OFFICIAL if official_id else SOURCE_LOCAL
                     ),
-                    enabled=bool(u.get("enabled", True)),
-                    last_checked_at=common.parse_optional_iso(
+                    "enabled": bool(u.get("enabled", True)),
+                    "last_checked_at": common.parse_optional_iso(
                         common.payload_value(u, "lastCheckedAt", "last_checked_at")
                     ),
-                    last_status=str(common.payload_value(u, "lastStatus", "last_status") or "")[:64] or None,
-                    last_error=clean_error(common.payload_value(u, "lastError", "last_error")),
-                    last_toolhub_response=response if isinstance(response, dict) else None,
-                    validation_errors=validation_errors if isinstance(validation_errors, list) else None,
-                    sync_status=sync_status,
-                    last_synced_at=last_synced_at,
-                )
+                    "last_status": str(common.payload_value(u, "lastStatus", "last_status") or "")[:64] or None,
+                    "last_error": clean_error(common.payload_value(u, "lastError", "last_error")),
+                    "last_toolhub_response": response if isinstance(response, dict) else None,
+                    "validation_errors": validation_errors if isinstance(validation_errors, list) else None,
+                    "sync_status": sync_status,
+                    "last_synced_at": last_synced_at,
+                }
             )
+        overlay_repository.replace_crawler_urls(s, uid, rows)
     return None
 
 
@@ -266,9 +244,8 @@ def _put_tool_new(uid: int, entries: dict[str, dict], s: Session, *, can_review:
     # other users' records back verbatim — those must never be re-owned.
     # Edits to other people's tools flow through the toolEdits/toolAnnos
     # overlays instead.
-    others = {r.tool_name for r in s.execute(select(ToolRecord).where(ToolRecord.user_id != uid)).scalars()}
-    existing_own = {r.tool_name: r for r in s.execute(select(ToolRecord).where(ToolRecord.user_id == uid)).scalars()}
-    cleaned: dict[str, tuple[dict, dict[str, object]]] = {}
+    others, existing_own = overlay_repository.registrations(s, uid)
+    cleaned: dict[str, tuple[dict[str, object], dict[str, object]]] = {}
     for name, rec in entries.items():
         if name in others:
             continue  # echo of (or attempt on) another user's registration
@@ -286,13 +263,7 @@ def _put_tool_new(uid: int, entries: dict[str, dict], s: Session, *, can_review:
                 or (existing.record if isinstance(existing.record, dict) else {}) != clean,
             ),
         )
-    s.execute(delete(ToolRecord).where(ToolRecord.user_id == uid))
-    s.add_all(
-        [
-            ToolRecord(tool_name=n, user_id=uid, created_by_user_id=uid, record=rec, modified_at=utcnow(), **meta)
-            for n, (rec, meta) in cleaned.items()
-        ]
-    )
+    overlay_repository.replace_registrations(s, uid, cleaned)
     return None
 
 
@@ -308,38 +279,21 @@ def _put_tool_map(uid: int, value: object, *, key: str, user: User) -> Response 
         # Echo suppression: entries identical to another user's current overlay
         # came in via the merged pull — replaying them must not create a copy
         # owned by the caller. Only genuinely new/changed patches are theirs.
-        others = {
-            r.tool_name: r.patch
-            for r in s.execute(
-                select(ToolOverlay).where(ToolOverlay.kind == kind, ToolOverlay.user_id != uid)
-            ).scalars()
-        }
+        others = overlay_repository.other_patches(s, uid, kind)
         own = {n: patch for n, patch in entries.items() if others.get(n) != common.data_patch(patch)}
-        existing_own = {
-            r.tool_name: r
-            for r in s.execute(
-                select(ToolOverlay).where(ToolOverlay.kind == kind, ToolOverlay.user_id == uid)
-            ).scalars()
+        existing_own = overlay_repository.owned_overlays(s, uid, kind)
+        changes = {
+            name: (
+                common.data_patch(patch),
+                _overlay_meta(
+                    patch,
+                    can_review=can_review,
+                    existing_review_status=getattr(existing_own.get(name), "review_status", None),
+                ),
+            )
+            for name, patch in own.items()
         }
-        s.execute(delete(ToolOverlay).where(ToolOverlay.user_id == uid, ToolOverlay.kind == kind))
-        s.add_all(
-            [
-                ToolOverlay(
-                    kind=kind,
-                    tool_name=n,
-                    user_id=uid,
-                    created_by_user_id=uid,
-                    patch=common.data_patch(patch),
-                    modified_at=utcnow(),
-                    **_overlay_meta(
-                        patch,
-                        can_review=can_review,
-                        existing_review_status=getattr(existing_own.get(n), "review_status", None),
-                    ),
-                )
-                for n, patch in own.items()
-            ]
-        )
+        overlay_repository.replace_overlays(s, uid, kind, changes)
     return None
 
 
@@ -347,35 +301,8 @@ def _put_feed(uid: int, value: object, *, key: str) -> Response | None:
     if not isinstance(value, list) or not all(isinstance(r, dict) and isinstance(r.get("id"), str) for r in value):
         return common.bad(f"{key} must be a list of rows with string ids")
     with db.session_scope() as s:
-        # Dedupe globally, not per user: pulled feeds are global, so clients
-        # push other users' rows back — those must not be duplicated under the
-        # caller's account.
-        known = set(s.execute(select(ActivityRow.client_id).where(ActivityRow.kind == key)).scalars())
-        for row in value[:MAX_ITEMS]:
-            if row["id"] not in known:
-                known.add(row["id"])  # a payload may repeat an id — insert once
-                s.add(
-                    ActivityRow(
-                        kind=key,
-                        client_id=str(row["id"])[:64],
-                        user_id=uid,
-                        created_by_user_id=uid,
-                        row=row,
-                        created_at=common.parse_iso(row.get("timestamp")),
-                    )
-                )
-        total = s.execute(select(func.count()).select_from(ActivityRow).where(ActivityRow.kind == key)).scalar_one()
-        if total > FEED_KEEP_CAP:
-            # Fetch victim ids first: MariaDB rejects LIMIT inside IN-subqueries.
-            oldest_ids = list(
-                s.execute(
-                    select(ActivityRow.id)
-                    .where(ActivityRow.kind == key)
-                    .order_by(ActivityRow.created_at, ActivityRow.id)
-                    .limit(total - FEED_KEEP_CAP)
-                ).scalars()
-            )
-            s.execute(delete(ActivityRow).where(ActivityRow.id.in_(oldest_ids)))
+        overlay_repository.append_activity(s, uid, key, value[:MAX_ITEMS], parse_time=common.parse_iso)
+        overlay_repository.trim_activity(s, key, FEED_KEEP_CAP)
     return None
 
 
