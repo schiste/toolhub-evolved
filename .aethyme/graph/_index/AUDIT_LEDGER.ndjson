@@ -3,6 +3,8 @@
 {"module":"AUDIT_LEDGER","symbol":"Audit #12 — Redundant defensive checks","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a76gv7lbgjvvnbmmhsf6ktt2nu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #14 — Architectural layer boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:75wj54yeo6k2sxwp3bai7ylkxa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #4 disposition","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:unevhlbx7jx3szmlfz727fqaxy","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Audit #7 — Silent failures and error propagation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:uxaandy6rdjs2m5am4au4jqmlq","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Audit #7 — backend gates, repairs and review","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:b7jtvhmljep2t3ix5educnd4fy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3onadjmrvjztaz5ggdrjaslnbq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3f3ycm52xurynmxqpe6fdu4r4e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend service settings","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aqsrb2jvjg62qkkjgygrtnasaq","file":"AUDIT_LEDGER.md"}
@@ -11,6 +13,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Browser decoding, session sync and graph messages","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:s7u2yu3zlva44o4ksolkbc5zbm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fiy35mzqgvr3pdnpdisxohl6ji","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser forwarding exports · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5odxixgrc6coakwmzvxrdc46oi","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Browser task and handler locations","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wikde3cvusg4muxfrvkgpevx6a","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser transport inventory","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6f5pwxqg2l7endjghntxfgg7we","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Catalog responses and typed browser records","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ioyzxihmdnkdvx4hu5hxzyk5he","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Checked browser indexing","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:oh3maxjusdw4a5ebmsnjdgcse4","file":"AUDIT_LEDGER.md"}
@@ -27,6 +30,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Normalization gates and verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:lxbnu7cbd72hwbugaio5pazkj4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and target interfaces at 6f50bc4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2i5hjmyzdobrwcfs34wej34niy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and transition design at c338a25","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:iufekrt7tncfym65nqdqiarlsu","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest at 7d2305c","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:qdw45uqtyzenblx5rweq6xjtqm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase B and C progress · Python constants","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cqvjplnx27dmscnaeu6esflwuu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase B — Worker gate","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cvj6cyb2sajqusm67y2uukhmla","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase C — Backend transitions","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:jc7n3lgkghvejslw43qn4ibm5u","file":"AUDIT_LEDGER.md"}
