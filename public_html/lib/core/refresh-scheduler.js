@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { runTask } from "./failures.js";
+import { hasPendingActions, runTask } from "./failures.js";
 /* A data-refresh event repaints the route by re-running render(), which
    re-issues everything that route fetches — and those fetches can emit refresh
    events of their own. That is a feedback loop with nothing damping it: one
@@ -34,6 +34,8 @@ export function createRefreshScheduler(render) {
 		if (refresh.kind === "scheduled") clearTimeout(refresh.timer);
 		const timer = setTimeout(() => {
 			refresh = { kind: "idle" };
+			// A cosmetic repaint must never replace a submitting form.
+			if (hasPendingActions()) return;
 			used += 1;
 			runTask("refresh-render", runRender());
 		}, 150);

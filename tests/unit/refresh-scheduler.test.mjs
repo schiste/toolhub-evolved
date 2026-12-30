@@ -67,3 +67,36 @@ test("failed refresh render is reported and the scheduler remains usable", async
 		vi.useRealTimers();
 	}
 });
+
+test("rapid submissions share ownership until settlement and block cosmetic remounts", async () => {
+	const { exclusiveAction, hasPendingActions } = await import("../../public_html/lib/core/failures.js");
+	const gate = Promise.withResolvers();
+	const render = vi.fn(async () => {});
+	const save = vi.fn(() => gate.promise);
+	const remove = vi.fn(async () => {});
+	const submit = exclusiveAction("save", save, "tool:one");
+	const discard = exclusiveAction("discard", remove, "tool:one");
+	vi.useFakeTimers();
+	try {
+		const scheduler = createRefreshScheduler(render);
+		scheduler.scheduleApiRefreshRender();
+		submit();
+		for (let i = 0; i < 9; i++) {
+			const e = new Event("submit", { cancelable: true });
+			discard(e);
+			assert.equal(e.defaultPrevented, true);
+		}
+		await vi.advanceTimersByTimeAsync(150);
+		assert.equal(render.mock.calls.length, 0);
+		assert.equal(remove.mock.calls.length, 0);
+		assert.equal(save.mock.calls.length, 1);
+		gate.resolve();
+		await vi.advanceTimersByTimeAsync(0);
+		assert.equal(hasPendingActions(), false);
+		discard();
+		assert.equal(remove.mock.calls.length, 1);
+	} finally {
+		gate.resolve();
+		vi.useRealTimers();
+	}
+});

@@ -20,7 +20,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 
 - [x] #1 Implicit state machines and lifecycle flags (Red)
 - [x] #7 Error swallowing and silent failures (Green)
-- [ ] #8 Races and concurrency hazards (Red)
+- [x] #8 Races and concurrency hazards (Red)
 - [ ] #9 Duplicate business logic and semantic drift (Red)
 
 ## Wave 4 — Latency, CPU and memory
@@ -1117,3 +1117,12 @@ Read-only review covered the proxy, browser and scheduled entry points. The dire
 - The shell guard publishes a nonempty directory with a distinct owner and heartbeat. Reclamation uses the observed generation. Summary, run and breaker updates use the owner path. The implementation uses GNU `mv -T` on Linux. Local filesystem tests cannot verify live Toolforge network storage behavior.
 - Account locks serialize first thanks and target submissions. Moderation reloads the current target under lock. A new URL still requires review. Recent changes polling claims a short lease and advances its marker with the eviction transaction. Scheduled cleanup purges abandoned reservations. Native upserts remove competing insert windows on both database engines, and late errors cannot erase resolved revision diffs.
 - Local runs passed 36 job guard cases, 10 focused repository checks, 51 census cases, 39 discovery cases, 58 cache and revision tests and 15 related API tests. Ten independent submissions produced one target. Ten watchers admitted one writer while another wiki stayed available. Tests use SQLite and compiled MySQL SQL. Live MariaDB and network storage remain unverified. Browser work remains open under #8.
+
+### Phases B–D — browser actions and stale responses
+
+- The browser concurrency gate reproduced 37 findings on the original code. It checks mutation handlers, async submissions, async effects and unguarded request cleanup. The browser has no React effects. Negative fixtures cover future additions. Duplicate scanning logic is shared with the failure gate.
+- Per-resource reservations begin before the first await. Repeated submissions prevent native form submission and share ownership across conflicting controls. Official writes and overlay replacements queue by session identity and collection. A changed identity rejects queued writes before dispatch and rejects earlier replies before applying them. The original owner cannot clear a newer draft.
+- Invalidation retires old request owners, delayed follow-ups and background indicators. Independent explorer requests abort on changed intent. Shared reads can finish for their original caller, but cannot populate a retired cache or remove its successor. Graph filters, quick views, account forms, owner editors and source analysis check their originating mount or revision. Cosmetic refreshes can be dropped while a write is active.
+- Diff review checked draft ownership, input changes during file reads, confirmation controls, navigation, old account responses and propagation of failed writes. Public paths and payloads are unchanged. Repeated requests from other clients still require the server-side controls in #789 and #790. Neither browser locks nor a server lease guarantee exactly-once delivery through an external service failure.
+- The final browser gate matched all 37 baseline findings and passed in 1.38 seconds after narrowing parsing to candidate sources. Earlier runs varied from 1.31 to 3.37 seconds. Timing remains sensitive to host load.
+- Full coverage passed 1,622 tests in 99 files with 94.76% lines and 83.98% branches. The first worktree run exceeded the existing ESLint setup and graph layout time limits. Both isolated suites and the full rerun passed with the Node compilation cache enabled. Neither limit changed. The 45 build tests, 42 source and 16 production browser tests passed. All 34 production modules linked. Type, lint, dependency, spelling, budget and duplication checks passed. Browser code measured 1,290 KB against 1,750 KB.
