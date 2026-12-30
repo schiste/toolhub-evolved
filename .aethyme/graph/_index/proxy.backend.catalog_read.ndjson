@@ -1,5 +1,4 @@
 {"module":"proxy.backend.catalog_read","symbol":"ARTIFACTS_PATH","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:w2lube4cusuyivtdytrao6iu7i","file":"proxy/backend/catalog_read.py"}
-{"module":"proxy.backend.catalog_read","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:terzmrr6vu6zkiovfvjbndd2ee","file":"proxy/backend/catalog_read.py"}
 {"module":"proxy.backend.catalog_read","symbol":"CanonicalToolCache","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xjrpal2w7yx45fhsfvi3jr4c5a","file":"proxy/backend/catalog_read.py"}
 {"module":"proxy.backend.catalog_read","symbol":"CanonicalToolCache.modified_at_sort.asc","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:33yi5dr6k2r26i7awxr4mwgqo4","file":"proxy/backend/catalog_read.py"}
 {"module":"proxy.backend.catalog_read","symbol":"CanonicalToolCache.modified_at_sort.desc","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:t655nu26v7jtyekym4qyvw25dm","file":"proxy/backend/catalog_read.py"}
