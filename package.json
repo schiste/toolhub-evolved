@@ -55,10 +55,10 @@
 		"js-yaml": "^5.4.1",
 		"smol-toml": "^1.8.0",
 		"@stryker-mutator/core": {
-			"minimatch": "11.0.10"
+			"minimatch": "11.0.31"
 		},
 		"eslint-plugin-import-x": {
-			"minimatch": "11.0.10"
+			"minimatch": "11.0.31"
 		},
 		"@stryker-mutator/instrumenter": {
 			"semver@7": "^7.8.6"
