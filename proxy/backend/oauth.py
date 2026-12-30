@@ -145,7 +145,7 @@ def oauth_dev_login() -> Response:
         user = login_repository.store_login(s, toolhub_user_id, username)
         people_index.link_user(s, user)
         uid, epoch = user.id, user.session_epoch or 0
-    toolhub.revoke_local_grant(uid)
+        toolhub.revoke_locked_grant(s, uid)
     _set_session(uid, epoch)
     return redirect(_safe_next())
 
@@ -296,9 +296,11 @@ def oauth_logout() -> Response:
         return redirect("/?logout=error")
     uid = session.get("uid")
     if isinstance(uid, int):
-        toolhub.revoke_local_grant(uid)
-        # Strand every cookie already issued to this user, not just this browser's.
         with db.session_scope() as s:
-            login_repository.invalidate_sessions(s, uid)
+            # A replayed logout must not revoke a subsequent login's grant.
+            owner = login_repository.lock_user(s, uid)
+            if owner is not None and owner.session_epoch == session.get("epoch"):
+                toolhub.revoke_locked_grant(s, uid)
+                login_repository.invalidate_sessions(s, uid)
     session.clear()
     return redirect("/")

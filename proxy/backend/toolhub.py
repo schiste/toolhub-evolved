@@ -16,10 +16,10 @@ from typing import NotRequired, TypeAlias, TypedDict, TypeGuard
 from urllib.parse import quote, urlencode
 
 import requests
-from sqlalchemy import select
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
-from backend import api_cache, cache_json, canonical_tools, config, db, outbound, token_crypto
+from backend import api_cache, cache_json, canonical_tools, config, db, login_repository, outbound, token_crypto
 from backend.models import ToolhubToken, utcnow
 
 DEFAULT_BASE_URL = "https://toolhub.wikimedia.org"
@@ -240,11 +240,17 @@ def _expires_at(token_payload: Mapping[str, object]) -> datetime | None:
         return None
 
 
+def _locked_grant(s: Session, user_id: int) -> ToolhubToken | None:
+    if login_repository.lock_user(s, user_id) is None:
+        raise ToolhubAuthError(TOOLHUB_REAUTH_MESSAGE)
+    return s.get(ToolhubToken, user_id, with_for_update=True, populate_existing=True)
+
+
 def store_grant(s: Session, user_id: int, token_payload: OAuthGrant) -> None:
     """Store or replace a grant inside the caller's account transaction."""
     access_token = token_crypto.encrypt(token_payload["access_token"])
     refresh = token_payload.get("refresh_token")
-    row = s.get(ToolhubToken, user_id)
+    row = _locked_grant(s, user_id)
     if row is None:
         row = ToolhubToken(user_id=user_id, access_token=access_token)
         s.add(row)
@@ -266,9 +272,13 @@ def save_grant(user_id: int, token_payload: OAuthGrant) -> None:
 def revoke_local_grant(user_id: int) -> None:
     """Forget a user's local copy of the official Toolhub grant."""
     with db.session_scope() as s:
-        row = s.get(ToolhubToken, user_id)
-        if row is not None:
-            s.delete(row)
+        login_repository.lock_user(s, user_id)
+        revoke_locked_grant(s, user_id)
+
+
+def revoke_locked_grant(s: Session, user_id: int) -> None:
+    """Remove a grant in the transaction already holding its owner's lock."""
+    s.execute(delete(ToolhubToken).where(ToolhubToken.user_id == user_id))
 
 
 def _needs_refresh(row: ToolhubToken) -> bool:
@@ -285,51 +295,50 @@ def _open_grant(row: ToolhubToken) -> tuple[str, str | None]:
 
 
 def _grant_for_user(user_id: int) -> ToolhubToken:
-    try:
-        return _load_grant(user_id)
-    except token_crypto.GrantDecryptionError as exc:
-        # The key rotated, or this row was written under a different one. There
-        # is nothing to recover, so fail closed: forget the unusable grant and
-        # ask for re-authorization rather than 500 on every future write. The
-        # delete needs its own transaction because session_scope() rolls back
-        # the one that raised.
-        revoke_local_grant(user_id)
-        msg = "Official Toolhub authorization must be renewed"
-        raise ToolhubAuthError(msg) from exc
-
-
-def _load_grant(user_id: int) -> ToolhubToken:
     with db.session_scope() as s:
-        row = s.execute(select(ToolhubToken).where(ToolhubToken.user_id == user_id)).scalar_one_or_none()
+        row = _locked_grant(s, user_id)
         if row is None:
-            msg = "Official Toolhub authorization is required"
+            raise ToolhubAuthError(TOOLHUB_REAUTH_MESSAGE)
+        try:
+            access, refresh = _open_grant(row)
+        except token_crypto.GrantDecryptionError as exc:
+            # Forget only this generation, before releasing the owner lock.
+            # Raise after commit so a later login cannot lose its replacement.
+            failure = exc
+            s.delete(row)
+        else:
+            return _usable_grant(s, row, access, refresh)
+    msg = "Official Toolhub authorization must be renewed"
+    raise ToolhubAuthError(msg) from failure
+
+
+def _usable_grant(s: Session, row: ToolhubToken, access: str, refresh: str | None) -> ToolhubToken:
+    """Rotate a single-use refresh token while the grant is locked."""
+    if _needs_refresh(row):
+        if not refresh:
+            msg = "Official Toolhub authorization expired"
             raise ToolhubAuthError(msg)
-        access, refresh = _open_grant(row)
-        if _needs_refresh(row):
-            if not refresh:
-                msg = "Official Toolhub authorization expired"
-                raise ToolhubAuthError(msg)
-            refreshed = refresh_grant(refresh)
-            access = refreshed["access_token"]
-            row.access_token = token_crypto.encrypt(access)
-            if rotated := refreshed.get("refresh_token"):
-                refresh = rotated
-                row.refresh_token = token_crypto.encrypt(refresh)
-            row.token_type = str(refreshed.get("token_type") or row.token_type or "Bearer")
-            row.scope = str(refreshed.get("scope") or row.scope or SCOPES)
-            row.expires_at = _expires_at(refreshed)
-            row.updated_at = utcnow()
-            s.flush()
-        # Detached copy carries plaintext: it is request-scoped and never persisted.
-        return ToolhubToken(
-            user_id=row.user_id,
-            access_token=access,
-            refresh_token=refresh,
-            token_type=row.token_type,
-            scope=row.scope,
-            expires_at=row.expires_at,
-            updated_at=row.updated_at,
-        )
+        refreshed = refresh_grant(refresh)
+        access = refreshed["access_token"]
+        row.access_token = token_crypto.encrypt(access)
+        if rotated := refreshed.get("refresh_token"):
+            refresh = rotated
+            row.refresh_token = token_crypto.encrypt(refresh)
+        row.token_type = str(refreshed.get("token_type") or row.token_type or "Bearer")
+        row.scope = str(refreshed.get("scope") or row.scope or SCOPES)
+        row.expires_at = _expires_at(refreshed)
+        row.updated_at = utcnow()
+        s.flush()
+    # Detached copy carries plaintext: it is request-scoped and never persisted.
+    return ToolhubToken(
+        user_id=row.user_id,
+        access_token=access,
+        refresh_token=refresh,
+        token_type=row.token_type,
+        scope=row.scope,
+        expires_at=row.expires_at,
+        updated_at=row.updated_at,
+    )
 
 
 def _json_or_text(resp: requests.Response) -> object:
