@@ -39,6 +39,7 @@
 {"module":"proxy.backend.mcp_server","symbol":"_TOOL_HANDLERS.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zkkjhrqr2trbbjxrjyyu6rqzbq","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_ToolError","kind":"class","node_id":"class:schiste/toolhub-evolved:rlojrkriac5smeg3x2kmz77eza","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_ToolError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4he6e733tyn2tkg7oqcwvrzla4","file":"proxy/backend/mcp_server.py"}
+{"module":"proxy.backend.mcp_server","symbol":"_ToolError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5m3l34erchzagkjsmqmeaoyepy","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_ToolError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hv2txvkh37bbvh2sr2addlb6g4","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_ToolError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:iozcq5ivkrfyckjz4wunedlqhu","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_ToolError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jvgmanl2xc36padkv2z6j3fn3u","file":"proxy/backend/mcp_server.py"}
@@ -82,6 +83,8 @@
 {"module":"proxy.backend.mcp_server","symbol":"_resources_read","kind":"function","node_id":"function:schiste/toolhub-evolved:4yy7kyryiiasw6n7e2m7hv6y6a","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_result","kind":"function","node_id":"function:schiste/toolhub-evolved:ji7gvfjq63jz64knb75i755hl4","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_result","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3gb4pafq74lq2qcp63mibgq4fa","file":"proxy/backend/mcp_server.py"}
+{"module":"proxy.backend.mcp_server","symbol":"_search_rows","kind":"function","node_id":"function:schiste/toolhub-evolved:mue4ny5dbvcndad4ptp4y7p4va","file":"proxy/backend/mcp_server.py"}
+{"module":"proxy.backend.mcp_server","symbol":"_search_rows","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2vx5a4ogzvk6a5heje663yvnpi","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_server_discover","kind":"function","node_id":"function:schiste/toolhub-evolved:4rcvhvroq7m6yjwkiugv3p24pm","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_skill_page","kind":"function","node_id":"function:schiste/toolhub-evolved:4vjzflv6bdxzqcacsyrlhx4f6q","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"_skill_page","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:u2n4dmcapzduu4ihvdbutd2xke","file":"proxy/backend/mcp_server.py"}
@@ -103,7 +106,6 @@
 {"module":"proxy.backend.mcp_server","symbol":"arguments.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ntf56xuidskgrnjz5kxy5go7em","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"arguments.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ot5237bow2xmbuvnw3ddnfzk34","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"arguments.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:uh2bx6fkj7rjj7ctumuqayjmqy","file":"proxy/backend/mcp_server.py"}
-{"module":"proxy.backend.mcp_server","symbol":"artifact.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6jfjtlkxcisfcx7hkjhnq6uvpe","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"base64","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2arhsiv6hnznbjgjpzgelwoebe","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"base64.b64decode","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yks37qwkwodxluo53wtolm23oe","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"base64.b64encode","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mbylt6fadmbypiux2lvfrzh3ne","file":"proxy/backend/mcp_server.py"}
@@ -139,11 +141,11 @@
 {"module":"proxy.backend.mcp_server","symbol":"int","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tjjtzqvtnbx3tyjduab47vkvwe","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"int","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yfzarkfkl5ac7edvnwlfvz7fpq","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2igowfzk6xuahr6wbxn2cmzffu","file":"proxy/backend/mcp_server.py"}
-{"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2mswnnkz54rdpa36lrh6c22qyy","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3yome6jvd72blcz62zbhgrjjye","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4su6w3g75psje7542qdrj7dsuy","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4wqiihxazstgvk4bqthw7vzsam","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:62pjjlvjvryizgwhekvudq32ym","file":"proxy/backend/mcp_server.py"}
+{"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:a6celj5z4mpk2izn2ihf6eelmm","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cariokj5zfl27p5k2pckktcipi","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fjxuaibkotoly27zjefxhcx6ra","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:i2do2rxycn42w5sxuwkjfnesuy","file":"proxy/backend/mcp_server.py"}
@@ -207,6 +209,7 @@
 {"module":"proxy.backend.mcp_server","symbol":"str","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:oe32pjzzhxnp5p63msdieusccu","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"str","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xej6skmcqivqwuvjccelmrjx4y","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"str","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xfmhgdmh63cjhqqo2kr6verr4i","file":"proxy/backend/mcp_server.py"}
+{"module":"proxy.backend.mcp_server","symbol":"tool.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:v5p3ddah23nff4np4wpq3h2xru","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"type","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2aiporj7krubof7h5jxmu2nbnq","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"v1_facets","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vv7w3o3erqulcu2nwnchuqy2pi","file":"proxy/backend/mcp_server.py"}
 {"module":"proxy.backend.mcp_server","symbol":"v1_facets.cached_coverage","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:feqj2fg6aviq4smd2fdvfpzqf4","file":"proxy/backend/mcp_server.py"}
