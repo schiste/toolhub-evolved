@@ -1,0 +1,6 @@
+{"module":"tools.check-browser-types","symbol":"count","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:pjzcqngx7mimnikdiglgrib4ve","file":"tools/check-browser-types.mjs"}
+{"module":"tools.check-browser-types","symbol":"join","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:eyv3bsfeovmf4xgzkija7gs6y4","file":"tools/check-browser-types.mjs"}
+{"module":"tools.check-browser-types","symbol":"paths","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:bdkaheb37grd7wfxasd6kkzed4","file":"tools/check-browser-types.mjs"}
+{"module":"tools.check-browser-types","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ag45fyxxg2kqouwrdi4twtfqeu","file":"tools/check-browser-types.mjs"}
+{"module":"tools.check-browser-types","symbol":"readdirSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:y7akas44vvo557gc47egej2ar4","file":"tools/check-browser-types.mjs"}
+{"module":"tools.check-browser-types","symbol":"ts","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5naxlxyl5ttih6mzkozccqvyaq","file":"tools/check-browser-types.mjs"}
