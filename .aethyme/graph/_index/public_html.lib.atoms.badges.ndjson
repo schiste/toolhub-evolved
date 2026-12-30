@@ -4,7 +4,7 @@
 {"module":"public_html.lib.atoms.badges","symbol":"Math.round","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2dl3i6r4vq6hmixjpfucdg7yl4","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"Number","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:piammdcguxz5ngpa7a3umhtrmy","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"Number","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:plntvfsfuwgadqtw73u74auc44","file":"public_html/lib/atoms/badges.js"}
-{"module":"public_html.lib.atoms.badges","symbol":"Object.prototype.hasOwnProperty.call","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pz7b4sqtkgbuzdeypcvxqxdgdq","file":"public_html/lib/atoms/badges.js"}
+{"module":"public_html.lib.atoms.badges","symbol":"Object.hasOwn","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mxtxfgg4r3adklfawdvy2tmjq4","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"STATUS_CLASSES","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:2rqb35ab4rywgaii6lmu44nfde","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"STATUS_CLASSES.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mi2ikszntuohlkxvtabwvhkdju","file":"public_html/lib/atoms/badges.js"}
 {"module":"public_html.lib.atoms.badges","symbol":"completeness","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:borqbe7dbbmeqzy5ctwyvkrvhi","file":"public_html/lib/atoms/badges.js"}
