@@ -1,6 +1,5 @@
 {"module":"proxy.backend.job_watchdog","symbol":"ALARMING","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:qnguwgyo6krgwfkupiok4updqm","file":"proxy/backend/job_watchdog.py"}
 {"module":"proxy.backend.job_watchdog","symbol":"ALERT_REMINDER_SECONDS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:u3f4xeuwty7gl2n4rreolomdt4","file":"proxy/backend/job_watchdog.py"}
-{"module":"proxy.backend.job_watchdog","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gowbw4xcbgikrxs3g7ujp2x36m","file":"proxy/backend/job_watchdog.py"}
 {"module":"proxy.backend.job_watchdog","symbol":"JobRun","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3kcovy6q4wwfbdu7x7irzg4yiy","file":"proxy/backend/job_watchdog.py"}
 {"module":"proxy.backend.job_watchdog","symbol":"JobRun.id.desc","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cuktss33t6fz4mdwaldrywjqji","file":"proxy/backend/job_watchdog.py"}
 {"module":"proxy.backend.job_watchdog","symbol":"JobRun.started_at.desc","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ife65gtcbl242phgi3hivvfs3q","file":"proxy/backend/job_watchdog.py"}

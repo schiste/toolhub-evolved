@@ -1,4 +1,3 @@
-{"module":"proxy.backend.identity_graph","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bgpqnntkxn2sfozbo3p26vvlku","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"ApiCacheMeta","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dlocqqub6y72sdcu2qe23iesza","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"ApiCacheMeta","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:l2b4orkanzfkzqtbse7rknjxsy","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"ApiCacheMeta","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zuagbfukl76f62uyeljngqd2t4","file":"proxy/backend/identity_graph.py"}
@@ -26,6 +25,7 @@
 {"module":"proxy.backend.identity_graph","symbol":"PersonIdentifier","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hpfla3u6u7iybtdqgpyku7gqna","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"PersonIdentifier.is_current.is_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:szjitio6s5wo2cjnq6gg6355yy","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"PersonIdentifier.is_current.is_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xnd2vyk5bumfwey266zazba7ty","file":"proxy/backend/identity_graph.py"}
+{"module":"proxy.backend.identity_graph","symbol":"Protocol","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:np6f4fdavkqnv3bppsanq25rsa","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"RELATIONSHIP_RULES_FINGERPRINT","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:tayltcatejz5j7nirehofrve2i","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"RELATIONSHIP_RULES_FINGERPRINT.encode","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qvnsdk6iqyf3mq45l2b75iz74u","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"SOURCE_TOOLFORGE_LDAP","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:hmjhg24ps3rydeigeen67hhhee","file":"proxy/backend/identity_graph.py"}
@@ -49,6 +49,7 @@
 {"module":"proxy.backend.identity_graph","symbol":"UnresolvedAttributionEvidence.expires_at.is_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:crg3islhbszvgmbvyjedwvut3a","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"UnresolvedAttributionEvidence.withdrawn_at.is_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7vwi6r5o6efcugjgrwqh6ykofy","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"User","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rnrpzkf2pglcvkcqww4avxiaqu","file":"proxy/backend/identity_graph.py"}
+{"module":"proxy.backend.identity_graph","symbol":"_Digest","kind":"class","node_id":"class:schiste/toolhub-evolved:zy2ffvzazelixuk5suqypdybgm","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"_binding","kind":"function","node_id":"function:schiste/toolhub-evolved:5jof7ycqwdjtwg6m2tqqht23wq","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"_binding","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:oomcqeje3xfexivdrysyd2ifdu","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"_binding","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xtqwyv6bvcmbn3wbwijyosgcwi","file":"proxy/backend/identity_graph.py"}
@@ -235,6 +236,7 @@
 {"module":"proxy.backend.identity_graph","symbol":"toolhub_handles.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cbaccrx53a5fvdzsgamyjvqtce","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"toolhub_handles.setdefault","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:g6syuwuqijt2ocywe66t7z4gcu","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"tuple","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:at32a35eovazncalafggmh6hra","file":"proxy/backend/identity_graph.py"}
+{"module":"proxy.backend.identity_graph","symbol":"update","kind":"method","node_id":"method:schiste/toolhub-evolved:o5w5cyt6xjhsdhzrsvv6v4egaq","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2afc7rh46gr6xjdzlletjsdlcu","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dd3aljihctk7st4zfr3w4av54u","file":"proxy/backend/identity_graph.py"}
 {"module":"proxy.backend.identity_graph","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:duymd2b6wk34ozfbibneijpirm","file":"proxy/backend/identity_graph.py"}
