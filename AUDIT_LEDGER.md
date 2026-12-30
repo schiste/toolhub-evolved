@@ -18,7 +18,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 
 ## Wave 3 — Domain correctness and concurrency
 
-- [ ] #1 Implicit state machines and lifecycle flags (Red)
+- [x] #1 Implicit state machines and lifecycle flags (Red)
 - [ ] #7 Error swallowing and silent failures (Green)
 - [ ] #8 Races and concurrency hazards (Red)
 - [ ] #9 Duplicate business logic and semantic drift (Red)
@@ -954,3 +954,17 @@ Excluded independent OAuth capabilities, native disabled attributes, distinct sy
 
 - Focused runs passed for 93 catalog tests, 17 subscription and migration cases, four final consent tests, 197 reconciliation and sweep tests, 227 proof and related cases plus 63 backend tests, and 121 digest tests plus 32 final focused cases. Counts overlap. An ad hoc module-name coverage run raised a SQLAlchemy internal traversal error. Directory coverage passed the catalog suite. The repository coverage command remains the authoritative whole-suite check.
 - All five type groups, 213 tooling tests, Ruff, dependency, controller, import cycle and lifecycle checks passed. Reviewed stale outcomes, transaction lifetimes, credentials, response fields and cancellation. The checks do not claim exactly-once external delivery. Multi-worker reservation belongs to audit #8. Browser verification follows separately.
+
+### Phases B and C — Browser state
+
+- Full Python CI passed for the backend changes on PR #785. The browser check was exercised in an isolated copy before remediation. It detected both conflicting personal panel types at `views/home.js:85` and `lib/core/home-data.js:7`. Tests reject three lifecycle flags in a scope and allow independent controls. Added the typed ESLint exhaustiveness rule.
+- Model pending, guest, hydrating and signed-in states with a per-request snapshot. An old response cannot install a guest configuration or an overlay after the session changes. Check the original identity before dispatching queued writes. Do not retry a write with another identity. Preserve early guest resolution and grant availability during hydration.
+- Gate issue publication on review and render only the current attempt. Returning to edit or closing invalidates late callbacks. A confirmation authorizes one matching synchronous submission. Home panels keep previous usable data independently. Tool and directory screens distinguish failed requests from successful empty responses.
+- The timer regression started two renders when only the auth render should have run. New renders defer pending refreshes. Final settlement releases at most one repaint, including after rejection. Navigation clears the previous timer and budget. Tests cover coalescing and the four-paint limit.
+- Reviewed the session, draft and render diffs for stale callbacks, changes to credentials, hidden failures, navigation and wire compatibility. Closing a drawer cannot cancel a request already accepted on the server. Idempotency and cache disposal remain separate audits.
+
+### Phase D — Browser verification
+
+- The architecture gate detected a type-only cycle through session, server payloads and store. Moved the identity contract to session and checked the decoder against it. Named the session update helper distinctly after the production bundler caught a shared-scope collision.
+- Both browser gates reported zero violations. The lifecycle gate took 0.32 seconds on the verification run. Lint, types, spelling, dead code, formatting, translation and production checks passed. Zero duplicate blocks. The JS budget reported 1,260 KB against 1,750 KB.
+- All 1,579 browser unit tests passed with 92.88% statement, 84.21% branch, 96.08% function and 95.10% line coverage. All 45 build and bundler tests passed. 41 of 42 source Chromium tests passed together. The home accessibility case timed out and then passed separately in 19.6 seconds with the same 30-second limit. Linked all 35 production modules and passed all 16 selected production smoke cases.

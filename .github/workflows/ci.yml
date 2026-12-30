@@ -62,6 +62,8 @@ jobs:
               run: npm run audit:js
             - name: Prettier
               run: npx prettier --check .
+            - name: Check browser lifecycle states
+              run: time node tools/check-browser-lifecycles.mjs
             - name: Check browser architecture
               run: time node tools/check-browser-layers.mjs
             - name: Reject repeated normalized array checks

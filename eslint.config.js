@@ -226,7 +226,10 @@ export default [
 			parser: tseslint.parser,
 			parserOptions: { project: "./jsconfig.json", tsconfigRootDir: import.meta.dirname }
 		},
-		rules: { "@typescript-eslint/no-unnecessary-condition": "error" }
+		rules: {
+			"@typescript-eslint/no-unnecessary-condition": "error",
+			"@typescript-eslint/switch-exhaustiveness-check": "error"
+		}
 	},
 	{
 		ignores: [
