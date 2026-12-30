@@ -62,6 +62,8 @@ jobs:
               run: npm run audit:js
             - name: Prettier
               run: npx prettier --check .
+            - name: Check browser architecture
+              run: time node tools/check-browser-layers.mjs
             - name: Reject repeated normalized array checks
               run: time node tools/check-normalized-arrays.mjs
             - name: ESLint

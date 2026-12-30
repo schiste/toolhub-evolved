@@ -284,7 +284,7 @@ export default [
 			...sharedRules,
 			...importRules,
 			"no-restricted-syntax": ["error", ...BROWSER_SYNTAX],
-			"import/no-cycle": ["error", { maxDepth: 8 }],
+			"import/no-cycle": "error",
 			"import/no-restricted-paths": ["error", { zones: LAYER_ZONES }],
 			"no-restricted-imports": [
 				"error",

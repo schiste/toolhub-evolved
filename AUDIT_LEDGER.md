@@ -14,7 +14,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 - [x] #11 Configuration hygiene and secret isolation (Green)
 - [x] #5 Type safety and boundary validation (Green)
 - [x] #12 Redundant defensive checks (Green)
-- [ ] #14 Architectural layer boundaries (Red)
+- [x] #14 Architectural layer boundaries (Red)
 
 ## Wave 3 — Domain correctness and concurrency
 
@@ -894,3 +894,16 @@ views/userscripts.js 63 fetchRead
 
 - The combined run caught a lost compatibility export for `SYNC_OFFICIAL` at `tests/proxy/test_v1_common.py:1074`. Restored the export and checked application and test references for removed bindings. All 113 helper tests then passed. Final combined run passed 1,435 proxy tests with two dependency deprecation warnings. All 211 tooling tests and the five type check groups passed, including whole-backend checks on 201 modules.
 - Ruff, formatting, spelling, dead code checks and diff checks passed. Controller and cycle gates returned zero findings in 0.27 and 0.55 seconds respectively on the final local run. Under concurrent test load an earlier controller run took 2.92 seconds. Actual CI time depends on runner contention. Browser layer enforcement remains open.
+
+### Phases B and C — Browser boundaries
+
+- Added `tools/check-browser-layers.mjs` to CI before moving request code. The initial gate found 51 violations. Tests cover renamed and namespace imports, type references and an eleven-module lazy cycle. Removed the eight-hop ESLint cutoff. The dependency check includes JSDoc edges for layering while the production bundle must omit type-only edges.
+- Moved requests into core readers and commands. Account, list, tool, digest and issue operations retain their destinations, credentials, retry and cache handling. The app entry remains a composition root. Form descriptors and sync labels no longer pull in state or rendering code. Favorite and save controls receive state and callbacks from a connector. Report panels receive a reader. The explorer remains lazy.
+- Reviewed the changed reads and writes for URL encoding, digest tokens, guest behavior, local fallback preservation, error propagation and asynchronous ordering. Skill cards accept name-only author credits. Invalid skill detail records enter the unavailable path. No public API or schema changes.
+- The production build exposed three name collisions in the shared scope. Renamed the two control renderers and the coverage reader. Chromium then exposed an invalid runtime export for a JSDoc type in a shared chunk. A failing dependency test reproduced the extra edge. The bundler now excludes JSDoc import tags and a second fixture checks emitted imports and exports across a lazy route.
+
+### Phase D — Browser verification
+
+- Zero layer diagnostics in 1.66 seconds on the final standalone run. Under parallel test load the same gate took 7.61 seconds. ESLint, types, dead code, browser type and normalization checks, production checks, formatting and translation checks passed. No duplicate blocks. The JS budget reported 1,254 KB across 132 modules against 1,750 KB.
+- All 45 build and bundler tests and all 42 source Chromium tests passed. An overlapping coverage run timed out during ESLint setup. The isolated run passed 1,559 tests in 95 files, with 92.60% statement, 83.80% branch, 95.89% function and 94.85% line coverage. These exceed the current floors and leave gaps to the full coverage target.
+- The first production smoke run omitted the deployment manifest, so the changelog route received HTML. Rebuilt with the release script option and the checked-in manifest. All 16 selected production Chromium smoke cases passed, including the skills fixture, changelog and route accessibility checks. The configured spelling check passed across 404 files. The extra spelling scan found three existing terms in the Python bundler outside that scope.
