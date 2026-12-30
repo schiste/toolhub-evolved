@@ -18,6 +18,7 @@ from sqlalchemy.orm.util import was_deleted
 from backend import db
 from backend.failure_reporting import report_failure
 from backend.models import ToolSummaryCache, utcnow
+from backend.refresh_queue import submit_refresh
 from backend.sync import SOURCE_LOCAL, SYNC_EVOLVED_REAL
 
 REFRESH_FAILED = "Summary refresh failed."
@@ -356,4 +357,4 @@ def queue_refresh(names: list[str], build_summary: SummaryBuilder) -> None:
         queued = tuple(name for name in dict.fromkeys(names) if name not in _REFRESHING)[:room]
         _REFRESHING.update(queued)
     if queued:
-        _EXECUTOR.submit(_refresh_worker, queued, build_summary)
+        submit_refresh(_EXECUTOR, _REFRESH_LOCK, _REFRESHING, queued, _refresh_worker, queued, build_summary)

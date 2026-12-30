@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, TypedDict
 from backend import api_cache, cache_json, canonical_tools, graph_enrichment
 from backend.failure_reporting import report_failure
 from backend.models import utcnow
+from backend.refresh_queue import submit_refresh
 from backend.sync import SOURCE_LOCAL, SYNC_EVOLVED_REAL
 
 if TYPE_CHECKING:
@@ -595,7 +596,7 @@ def _queue_refresh(limit: int, group_by: str, cache_key: str) -> None:
         if cache_key in _REFRESHING:
             return
         _REFRESHING.add(cache_key)
-    _EXECUTOR.submit(_refresh_worker, limit, group_by, cache_key)
+    submit_refresh(_EXECUTOR, _REFRESH_LOCK, _REFRESHING, (cache_key,), _refresh_worker, limit, group_by, cache_key)
 
 
 def payload(
