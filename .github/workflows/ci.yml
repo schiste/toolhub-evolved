@@ -136,6 +136,8 @@ jobs:
                       proxy/requirements.txt
                       tools/python-quality-requirements.txt
             - run: pip install -r tools/python-quality-requirements.txt
+            - name: Check worker lifecycle transitions
+              run: time python tools/check_lifecycles.py
             - name: Check controller query boundaries
               run: time python tools/check_controllers.py
             - name: Check backend import layers
