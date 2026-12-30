@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord, parseJson } from "../lib/core/json.js";
 import { $, $input, esc } from "../lib/core/dom.js";
 import { backendErrorExplanation, backendGetJson } from "../lib/core/api.js";
 import { t, tWithElements } from "../lib/core/i18n.js";
@@ -231,7 +232,11 @@ export function viewDeveloperSettings() {
 			const keyId = /** @type {HTMLSelectElement | null} */ ($("[data-sign-key]"))?.value || "";
 			let toolinfo;
 			try {
-				toolinfo = JSON.parse(textAreaValue("signature-toolinfo"));
+				toolinfo = parseJson(textAreaValue("signature-toolinfo"));
+				const record = typeof toolinfo === "string" ? parseJson(toolinfo) : toolinfo;
+				if (!isJsonRecord(record) || typeof record.name !== "string" || !record.name.trim()) {
+					throw new TypeError("Expected a named toolinfo object");
+				}
 			} catch {
 				setDeveloperResult(t("developerSettings.invalidToolinfoJson", "Toolinfo must be valid JSON."), "err");
 				return;

@@ -147,6 +147,12 @@ test("developer settings reports invalid signing JSON", async () => {
 	document.body.innerHTML = r.html;
 	r.mount();
 	await tick();
+	for (const raw of ["null", "[]", "true", '{"name":5}']) {
+		document.querySelector("#signature-toolinfo").value = raw;
+		document.querySelector("[data-signing-form]").dispatchEvent(new Event("submit", { bubbles: true }));
+		await tick();
+		assert.equal(h.serverWrite.mock.calls.length, 0);
+	}
 	document.querySelector("#signature-toolinfo").value = "{";
 	document.querySelector("[data-signing-form]").dispatchEvent(new Event("submit", { bubbles: true }));
 	await tick();

@@ -85,3 +85,21 @@ test("browser modules cannot consume deployment settings", async () => {
 		}
 	}
 });
+
+test("only the JSON adapter may decode untyped browser input", async () => {
+	for (const filePath of [
+		"public_html/main.js",
+		"public_html/lib/core/api.js",
+		"public_html/lib/atoms/view.js",
+		"public_html/lib/core/json.js"
+	]) {
+		for (const source of ["JSON.parse('{}')", "JSON['parse']('{}')", "const parse = JSON.parse"]) {
+			const [result] = await eslint.lintText(source, { filePath });
+			assert.equal(
+				result.messages.some(({ ruleId }) => ruleId === "no-restricted-syntax"),
+				filePath !== "public_html/lib/core/json.js",
+				`${filePath} ${source}`
+			);
+		}
+	}
+});

@@ -73,6 +73,12 @@ for (const check of CHECKS) {
 	for (const file of listFiles(check.path)) {
 		const rel = relative(ROOT, file);
 		const text = readFileSync(file, "utf8");
+		if (rel.endsWith(".js") && rel !== "public_html/lib/core/json.js") {
+			for (const match of text.matchAll(/\bJSON\s*(?:\??\.\s*parse\b|\[\s*["']parse["']\s*\])/g)) {
+				const line = text.slice(0, match.index).split("\n").length;
+				failures.push(`${rel}:${line}: raw JSON decoder`);
+			}
+		}
 		for (const [pattern, label] of check.patterns) {
 			pattern.lastIndex = 0;
 			if (pattern.test(text)) failures.push(`${rel}: ${label}`);

@@ -28,6 +28,13 @@ const ENVIRONMENT_SYNTAX = [
 		message: "Browser modules must use the public configuration API."
 	}
 ];
+const BROWSER_SYNTAX = [
+	...ENVIRONMENT_SYNTAX,
+	{
+		selector: "MemberExpression[object.name='JSON']:matches([property.name='parse'], [property.value='parse'])",
+		message: "Decode unknown input with lib/core/json.js and narrow its result."
+	}
+];
 const DOM_INJECTION_SYNTAX = [
 	{
 		selector: "AssignmentExpression[left.property.name='innerHTML']",
@@ -266,7 +273,7 @@ export default [
 		rules: {
 			...sharedRules,
 			...importRules,
-			"no-restricted-syntax": ["error", ...ENVIRONMENT_SYNTAX],
+			"no-restricted-syntax": ["error", ...BROWSER_SYNTAX],
 			"import/no-cycle": ["error", { maxDepth: 8 }],
 			"import/no-restricted-paths": ["error", { zones: LAYER_ZONES }],
 			"no-restricted-imports": [
@@ -308,9 +315,13 @@ export default [
 	// core + atoms must be DOM-free.
 	{
 		files: ["public_html/lib/core/**/*.js", "public_html/lib/atoms/**/*.js"],
-		rules: { "no-restricted-syntax": ["error", ...ENVIRONMENT_SYNTAX, ...DOM_INJECTION_SYNTAX] }
+		rules: { "no-restricted-syntax": ["error", ...BROWSER_SYNTAX, ...DOM_INJECTION_SYNTAX] }
 	},
 	// api.js is the sole network module (storage still banned).
+	{
+		files: ["public_html/lib/core/json.js"],
+		rules: { "no-restricted-syntax": ["error", ...ENVIRONMENT_SYNTAX, ...DOM_INJECTION_SYNTAX] }
+	},
 	{
 		files: ["public_html/lib/core/api.js"],
 		rules: { "no-restricted-globals": ["error", ...STORAGE_GLOBALS] }
