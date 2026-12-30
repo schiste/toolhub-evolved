@@ -17,6 +17,7 @@ import requests
 from backend import canonical_tools, catalog_facets, db, digests, graph_enrichment, job_runner, toolhub
 from backend.job_config import env_float as _env_float
 from backend.job_config import env_int as _env_int
+from backend.lifecycle import InvalidStateTransitionError
 from backend.models import ToolCatalogSyncState, utcnow
 from backend.sync import SOURCE_OFFICIAL, SYNC_OFFICIAL, clean_error
 
@@ -676,17 +677,32 @@ def _restart_snapshot() -> None:
     canonical_tools.discard_snapshot_stage(generation)
 
 
+def _running_snapshot(s: Session, generation: int) -> ToolCatalogSyncState:
+    """Only the current running generation may accept a page or publish."""
+    state = s.get(ToolCatalogSyncState, STATE_KEY, with_for_update=True)
+    if (
+        state is None
+        or state.snapshot_generation != generation
+        or state.snapshot_started_at is None
+        or state.status != STATUS_RUNNING
+    ):
+        message = "catalog snapshot is not the active generation"
+        raise InvalidStateTransitionError(message)
+    return state
+
+
 def _store_snapshot_page(
     rows: list[dict[str, object]], *, page: int, page_size: int, generation: int, expected_count: int
 ) -> int:
     """Persist one validated page and its resumable cursor."""
-    stored = canonical_tools.stage_snapshot_records(
-        rows,
-        source_url=listing_url(page, page_size),
-        generation=generation,
-    )
     with db.session_scope() as s:
-        state = _state(s)
+        state = _running_snapshot(s, generation)
+        if state.snapshot_next_page != page:
+            message = "unexpected catalog snapshot page"
+            raise InvalidStateTransitionError(message)
+        stored = canonical_tools.stage_snapshot_records(
+            rows, source_url=listing_url(page, page_size), generation=generation, session=s
+        )
         state.snapshot_expected_count = expected_count
         state.snapshot_next_page = page + 1
         state.pages_fetched += 1
@@ -700,12 +716,15 @@ def _publish_snapshot(generation: int, expected_count: int) -> list[str]:
     from backend.people_reconcile import enqueue_tool_names_in_session  # noqa: PLC0415
 
     with db.session_scope() as s:
+        state = _running_snapshot(s, generation)
+        if state.snapshot_expected_count != expected_count or state.snapshot_next_page <= 1:
+            message = "catalog snapshot not ready to publish"
+            raise InvalidStateTransitionError(message)
         try:
             retired = canonical_tools.publish_snapshot_stage(s, generation, expected_count)
         except ValueError as exc:
             raise SnapshotConsistencyError(str(exc)) from exc
         enqueue_tool_names_in_session(s, retired, reason="canonical_retired")
-        state = _state(s)
         state.snapshot_next_page = 1
         state.snapshot_expected_count = 0
         state.snapshot_started_at = None
@@ -779,7 +798,10 @@ def _recent_complete_snapshot(max_age_seconds: int) -> dict[str, int | bool | st
         state = _state(s)
         recent_cutoff = utcnow() - timedelta(seconds=max_age_seconds)
         if (
-            state.snapshot_started_at is not None
+            state.status != STATUS_IDLE
+            or not state.snapshot_generation
+            or state.recent_cursor_recovery_required
+            or state.snapshot_started_at is not None
             or state.last_completed_at is None
             or state.last_completed_at < recent_cutoff
         ):

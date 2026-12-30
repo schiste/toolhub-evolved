@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import nullcontext
 from datetime import timedelta
 from typing import TYPE_CHECKING, TypeGuard
 from urllib.parse import unquote, urlparse
@@ -570,7 +571,9 @@ def prune_completed_generation(s: Session, generation: int, expected_count: int)
     return _prune_superseded(s, generation)
 
 
-def stage_snapshot_records(records: list[dict[str, object]], *, source_url: str, generation: int) -> int:
+def stage_snapshot_records(
+    records: list[dict[str, object]], *, source_url: str, generation: int, session: Session | None = None
+) -> int:
     """Persist a full-snapshot page without mutating the published catalog."""
     clean: dict[str, dict[str, object]] = {}
     for record in records:
@@ -579,9 +582,9 @@ def stage_snapshot_records(records: list[dict[str, object]], *, source_url: str,
             clean[name] = record
     if not clean:
         return 0
-    with db.session_scope() as session:
+    with db.session_scope() if session is None else nullcontext(session) as transaction:
         for name, record in clean.items():
-            session.merge(
+            transaction.merge(
                 CatalogSnapshotStage(
                     generation=generation,
                     tool_name=name,

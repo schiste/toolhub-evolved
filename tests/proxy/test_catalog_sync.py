@@ -855,3 +855,43 @@ def test_a_cursor_the_scan_cannot_reach_is_declared_lost_not_hunted_forever(monk
 
     assert str(caught.value) == f"Toolhub recent cursor not found within {catalog_sync.MAX_RECENT_SCAN_PAGES} pages"
     assert max(seen) == catalog_sync.MAX_RECENT_SCAN_PAGES
+
+
+@pytest.mark.parametrize("overrides", [
+    {"status": "error"},
+    {"status": "running"},
+    {"snapshot_generation": 0},
+    {"recent_cursor_recovery_required": True},
+    {"snapshot_started_at": catalog_sync.utcnow()},
+])
+def test_previous_completion_does_not_make_an_unfinished_snapshot_reusable(overrides):
+    with db.session_scope() as session:
+        state = ToolCatalogSyncState(key=catalog_sync.STATE_KEY, snapshot_generation=7, last_completed_at=catalog_sync.utcnow())
+        for field, value in overrides.items():
+            setattr(state, field, value)
+        session.add(state)
+    assert catalog_sync._recent_complete_snapshot(3600) is None
+
+
+def test_stale_snapshot_events_cannot_advance_or_publish_a_new_generation():
+    from backend.models import CatalogSnapshotStage
+
+    _, generation, _ = catalog_sync._begin_snapshot()
+    catalog_sync._restart_snapshot()
+    _, current, _ = catalog_sync._begin_snapshot()
+    assert generation != current
+    for stale, page in [(generation, 1), (current, 2)]:
+        with pytest.raises(ValueError, match="snapshot"):
+            catalog_sync._store_snapshot_page(
+                [{"name": "obsolete"}], page=page, page_size=1, generation=stale, expected_count=1
+            )
+    with pytest.raises(ValueError, match="snapshot"):
+        catalog_sync._publish_snapshot(generation, 1)
+    with pytest.raises(ValueError, match="not ready"):
+        catalog_sync._publish_snapshot(current, 1)
+    with db.session_scope() as session:
+        assert not session.query(CatalogSnapshotStage).count()
+        state = session.get(ToolCatalogSyncState, catalog_sync.STATE_KEY)
+        assert state.snapshot_next_page == 1
+        assert state.snapshot_generation == current
+        assert state.status == "running"
