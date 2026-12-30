@@ -15,4 +15,5 @@
 {"module":"public_html.lib.core.list-catalog","symbol":"officialListSource","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xiizjjv4wxzhxpm3hmmw3omqda","file":"public_html/lib/core/list-catalog.js"}
 {"module":"public_html.lib.core.list-catalog","symbol":"publicList","kind":"function","node_id":"function:schiste/toolhub-evolved:5kkligqvsd5sjdwi5gkwaktaia","file":"public_html/lib/core/list-catalog.js"}
 {"module":"public_html.lib.core.list-catalog","symbol":"publicLists","kind":"function","node_id":"function:schiste/toolhub-evolved:tjlmj4lr4xiikxpbklzeiicwui","file":"public_html/lib/core/list-catalog.js"}
+{"module":"public_html.lib.core.list-catalog","symbol":"reportFailure","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2kat3e7qgnh5v5kl7mbgymarbm","file":"public_html/lib/core/list-catalog.js"}
 {"module":"public_html.lib.core.list-catalog","symbol":"searchListCandidates","kind":"function","node_id":"function:schiste/toolhub-evolved:gkyufcc36gym2c2zfva7jmlhqy","file":"public_html/lib/core/list-catalog.js"}

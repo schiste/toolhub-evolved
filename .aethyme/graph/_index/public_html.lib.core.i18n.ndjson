@@ -116,6 +116,8 @@
 {"module":"public_html.lib.core.i18n","symbol":"relativeTime","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lusitocqvveiwmebi7swxtrm2y","file":"public_html/lib/core/i18n.js"}
 {"module":"public_html.lib.core.i18n","symbol":"relativeTimeFmt","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:y4fpopgba6d5m3itmmvxil3eoq","file":"public_html/lib/core/i18n.js"}
 {"module":"public_html.lib.core.i18n","symbol":"relativeTimeFmt.format","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ai6yoedurvu4obssnpki6mf3cy","file":"public_html/lib/core/i18n.js"}
+{"module":"public_html.lib.core.i18n","symbol":"reportFailure","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3cojkznhyujphjxcquvlc76w5i","file":"public_html/lib/core/i18n.js"}
+{"module":"public_html.lib.core.i18n","symbol":"reportFailure","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:j5lg5jcdqyolkc2wrbndaucvfe","file":"public_html/lib/core/i18n.js"}
 {"module":"public_html.lib.core.i18n","symbol":"resetTranslationMetrics","kind":"function","node_id":"function:schiste/toolhub-evolved:dlubdcon3n6zgk22cv2etpjy2i","file":"public_html/lib/core/i18n.js"}
 {"module":"public_html.lib.core.i18n","symbol":"resetTranslationMetrics","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ollonh4me4o56igz74rqi32gfa","file":"public_html/lib/core/i18n.js"}
 {"module":"public_html.lib.core.i18n","symbol":"resolveMessage","kind":"function","node_id":"function:schiste/toolhub-evolved:awfqbycbkbb6uvsf4jh7uv2ub4","file":"public_html/lib/core/i18n.js"}
