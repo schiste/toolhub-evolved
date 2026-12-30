@@ -77,7 +77,6 @@
 {"module":"proxy.backend.account_linking","symbol":"expires_at.isoformat","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pqc7gje7kxaj424sdlrbvfdirm","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"func","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4jihjccs4md6rwdbsvjlaornfa","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"func.count","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hbx6cscaa5dpoxcfobb6nbv7zq","file":"proxy/backend/account_linking.py"}
-{"module":"proxy.backend.account_linking","symbol":"func.count","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tx2ynpiryhn6gephfaapxqqbfq","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"hashlib","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nwpkenujqzzxgg2rylqmq3cnwu","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"hashlib.sha256","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ezl36l4hv76nozvh2taloqn2pu","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"hashlib.sha256","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jdhwowojcgmxmf5miada6r3jae","file":"proxy/backend/account_linking.py"}
@@ -96,7 +95,6 @@
 {"module":"proxy.backend.account_linking","symbol":"len","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ku6vk5uutijy4577s5z26nkrlq","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"link_state","kind":"function","node_id":"function:schiste/toolhub-evolved:bqilcx4stcxyq3idtzces7zvpm","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"list","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bosz2mysob5bf2aqu5j3ubhekm","file":"proxy/backend/account_linking.py"}
-{"module":"proxy.backend.account_linking","symbol":"list","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:smmnylmuvgm3spyrgpojmr66cq","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"load_toolforge_ssh_keys","kind":"function","node_id":"function:schiste/toolhub-evolved:de5mp2byfokp7esbsybjhthfui","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"or_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7snubpzl76hxi5ffdbfhdlwgme","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"or_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rxclhsdkrmotq4p3va5dtxwnre","file":"proxy/backend/account_linking.py"}
@@ -120,7 +118,6 @@
 {"module":"proxy.backend.account_linking","symbol":"session.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:immt255yfsr77em4kedv67dpda","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"session.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pdo2hqy5sr7gmik5u7t3jpl64a","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"session.scalar","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yhk4gzhwjiyum3cuwiigkkbose","file":"proxy/backend/account_linking.py"}
-{"module":"proxy.backend.account_linking","symbol":"session.scalars","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:sp3hk25mtzo743t5efobupn2im","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"shlex","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:llmvyql7pdnkzjoet6h6rhcxma","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"shlex.quote","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:evihd46rqq2aksbzirr2gd46y4","file":"proxy/backend/account_linking.py"}
 {"module":"proxy.backend.account_linking","symbol":"signature.encode","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vg3tau2sbwseku4yv3qqyiyf24","file":"proxy/backend/account_linking.py"}
