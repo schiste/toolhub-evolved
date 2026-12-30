@@ -42,60 +42,57 @@ def account_links_get() -> Response:
         return response
 
 
-@v1_account_links_bp.route("/v1/me/account-links/toolforge/challenges/", methods=["POST"])
-@write_guard
-def account_link_challenge_create() -> Response:
-    """Start an SSH-signature proof for one Toolforge developer account."""
+def _run_proof(*, verify: bool) -> Response:
+    """Authenticate and commit one account-link proof step."""
     user_id, error = _user_or_response()
     if error is not None:
         return error
     payload = json_object()
     if payload is None:
         return _bad_link(account_linking.AccountLinkError("JSON object required"))
+    errors = (
+        (account_linking.AccountLinkError, identity_graph.IdentityBindingConflictError)
+        if verify
+        else (account_linking.AccountLinkError,)
+    )
     try:
         with db.session_scope() as session:
             user = login_repository.session_user(session, user_id)
             if user is None:
                 return _bad_link(account_linking.AccountLinkError("sign in required"))
             try:
-                result = account_linking.start_toolforge_challenge(session, user, str(payload.get("username") or ""))
-            except account_linking.AccountLinkError as exc:
-                return _bad_link(exc)
+                if verify:
+                    result = account_linking.complete_toolforge_challenge(
+                        session,
+                        user,
+                        challenge_id=str(payload.get("challengeId") or ""),
+                        challenge=str(payload.get("challenge") or ""),
+                        signature=str(payload.get("signature") or ""),
+                    )
+                else:
+                    result = account_linking.start_toolforge_challenge(
+                        session, user, str(payload.get("username") or "")
+                    )
+            except errors as exc:
+                # Reject inside the transaction so the challenge's failed attempt is committed.
+                return _bad_link(account_linking.AccountLinkError(str(exc)))
             response = jsonify(result)
-            response.status_code = 201
+            response.status_code = 200 if verify else 201
             response.headers["Cache-Control"] = "private, no-store"
             return response
-    except account_linking.AccountLinkError as exc:
-        return _bad_link(exc)
+    except errors as exc:
+        return _bad_link(account_linking.AccountLinkError(str(exc)))
+
+
+@v1_account_links_bp.route("/v1/me/account-links/toolforge/challenges/", methods=["POST"])
+@write_guard
+def account_link_challenge_create() -> Response:
+    """Start an SSH-signature proof for one Toolforge developer account."""
+    return _run_proof(verify=False)
 
 
 @v1_account_links_bp.route("/v1/me/account-links/toolforge/verify/", methods=["POST"])
 @write_guard
 def account_link_challenge_verify() -> Response:
     """Consume a Toolforge SSH-signature proof and create a durable binding."""
-    user_id, error = _user_or_response()
-    if error is not None:
-        return error
-    payload = json_object()
-    if payload is None:
-        return _bad_link(account_linking.AccountLinkError("JSON object required"))
-    try:
-        with db.session_scope() as session:
-            user = login_repository.session_user(session, user_id)
-            if user is None:
-                return _bad_link(account_linking.AccountLinkError("sign in required"))
-            try:
-                result = account_linking.complete_toolforge_challenge(
-                    session,
-                    user,
-                    challenge_id=str(payload.get("challengeId") or ""),
-                    challenge=str(payload.get("challenge") or ""),
-                    signature=str(payload.get("signature") or ""),
-                )
-            except (account_linking.AccountLinkError, identity_graph.IdentityBindingConflictError) as exc:
-                return _bad_link(account_linking.AccountLinkError(str(exc)))
-            response = jsonify(result)
-            response.headers["Cache-Control"] = "private, no-store"
-            return response
-    except (account_linking.AccountLinkError, identity_graph.IdentityBindingConflictError) as exc:
-        return _bad_link(account_linking.AccountLinkError(str(exc)))
+    return _run_proof(verify=True)

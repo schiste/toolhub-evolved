@@ -382,3 +382,28 @@ def test_account_link_challenge_verify_outer_except_catches_late_session_failure
     )
     assert resp.status_code == 409
     assert resp.get_json()["error"] == "boom-after-commit"
+
+
+def test_rejected_proof_commits_mismatch_attempt_without_binding(client):
+    from backend.models import AccountLinkChallenge
+
+    uid = seed_user()
+    seed_toolforge_account()
+    sign_in(client, uid)
+    headers = {"X-CSRF-Token": "tok"}
+    challenge = client.post(
+        "/v1/me/account-links/toolforge/challenges/", json={"username": "alice-dev"}, headers=headers
+    ).get_json()
+    challenge_id = challenge["challengeId"]
+    response = client.post(
+        "/v1/me/account-links/toolforge/verify/",
+        json={"challengeId": challenge_id, "challenge": "different", "signature": "ignored"},
+        headers=headers,
+    )
+    assert response.status_code == 409
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert response.get_json() == {"error": account_linking.ERROR_CHALLENGE_MISMATCH}
+    with db.session_scope() as session:
+        row = session.get(AccountLinkChallenge, challenge_id)
+        assert row.attempts == 1
+        assert row.last_error == "challenge_mismatch" and row.completed_at is None

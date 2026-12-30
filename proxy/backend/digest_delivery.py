@@ -9,7 +9,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
-from sqlalchemy import select, update
+from sqlalchemy import and_, select, update
 from sqlalchemy.exc import IntegrityError
 
 from backend import config, db
@@ -21,6 +21,7 @@ from backend.sync import clean_error
 from backend.wikimedia_delivery import WikimediaAPIError, WikimediaClient
 
 if TYPE_CHECKING:
+    from sqlalchemy import ColumnElement
     from sqlalchemy.orm import Session
 
 # Longer than the scheduled worker's five-minute lifetime. A crashed worker's
@@ -95,6 +96,18 @@ def max_publication_lateness_days() -> int:
     return days
 
 
+def _eligible_for(edition: DigestEdition) -> ColumnElement[bool]:
+    """Apply identical consent terms when queuing and rechecking before delivery."""
+    return and_(
+        DigestSubscription.active.is_(True),
+        DigestSubscription.confirmed_at.is_not(None),
+        DigestSubscription.cadence == edition.cadence,
+        DigestSubscription.language_code == edition.language_code,
+        # The period boundary, not the later publication date, determines consent.
+        DigestSubscription.confirmed_at <= edition.period_end,
+    )
+
+
 def _queue_deliveries_once(edition_id: int) -> int:
     created = 0
     with db.session_scope() as session:
@@ -106,21 +119,7 @@ def _queue_deliveries_once(edition_id: int) -> int:
             # Backfilled history rather than news. Recovering an edition missed a
             # day or two ago stays well inside the window and still delivers.
             return 0
-        subscriptions = list(
-            session.execute(
-                select(DigestSubscription).where(
-                    DigestSubscription.active.is_(True),
-                    DigestSubscription.confirmed_at.is_not(None),
-                    DigestSubscription.cadence == edition.cadence,
-                    DigestSubscription.language_code == edition.language_code,
-                    # Compared against the period, not against publication time. A
-                    # subscription must not receive an edition covering a period
-                    # that closed before it existed, and publication time only
-                    # stands in for that while publication is prompt.
-                    DigestSubscription.confirmed_at <= edition.period_end,
-                )
-            ).scalars()
-        )
+        subscriptions = list(session.scalars(select(DigestSubscription).where(_eligible_for(edition))))
         existing = set(
             session.execute(
                 select(DigestDelivery.subscription_id).where(DigestDelivery.edition_id == edition_id)
@@ -230,12 +229,19 @@ def _locked_recipient(
         return session.get(DigestSubscription, subscription_id, with_for_update=True), True
     expected = claim.subscription
     user = session.get(User, expected.user_id, with_for_update=True)
-    current = session.get(DigestSubscription, subscription_id, with_for_update=True)
+    # Project eligibility instead of filtering: a withdrawn consent still
+    # needs a locked row so a failed attempt can be cancelled, not retried.
+    recipient = session.execute(
+        select(DigestSubscription, _eligible_for(claim.edition))
+        .where(DigestSubscription.id == subscription_id)
+        .with_for_update()
+    ).one_or_none()
+    if recipient is None:
+        return None, False
+    current, eligible = recipient
     valid = (
-        current is not None
-        and current.active
-        and current.confirmed_at is not None
-        and current.confirmed_at <= claim.edition.period_end
+        eligible
+        and current.channel == expected.channel
         and current.confirmed_at == expected.confirmed_at
         and current.user_id == expected.user_id
         and current.wiki_domain == expected.wiki_domain

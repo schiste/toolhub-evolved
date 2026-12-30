@@ -2966,3 +2966,22 @@ def test_digest_claim_skips_orphaned_recipient(monkeypatch):
     with db.session_scope() as session:
         session.delete(session.get(DigestSubscription, subscription_id))
     assert digest_delivery._claim_delivery(delivery_id, datetime(2026, 8, 13)) is None
+
+
+@pytest.mark.parametrize(("field", "changed"), [("language_code", "de"), ("cadence", "weekly"), ("channel", "talk")])
+def test_digest_rechecks_edition_and_channel_after_lookup(monkeypatch, field, changed):
+    _, subscription_id, delivery_id = _delivery_subscription(monkeypatch)
+
+    class RacingWiki(FakeWiki):
+        def user_identity_matches(self, *_args):
+            with db.session_scope() as session:
+                setattr(session.get(DigestSubscription, subscription_id), field, changed)
+            return True
+
+    wiki = RacingWiki()
+    outcome = digest_delivery._deliver_one(delivery_id, wiki, _identity_provider(), {}, datetime(2026, 8, 13))
+    assert outcome == "cancelled"
+    assert not wiki.emails
+    with db.session_scope() as session:
+        assert session.get(DigestDelivery, delivery_id).status == "cancelled"
+        assert getattr(session.get(DigestSubscription, subscription_id), field) == changed
