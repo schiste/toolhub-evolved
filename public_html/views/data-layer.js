@@ -124,7 +124,7 @@ function bucketBlurb(bucket) {
  */
 function stackedBar(primary, total, filled) {
 	if (!total) return "";
-	const segments = BUCKETS.map((bucket) => ({ bucket, value: Number(primary?.[bucket]) || 0 }))
+	const segments = BUCKETS.map((bucket) => ({ bucket, value: Number(primary[bucket]) || 0 }))
 		.filter((segment) => segment.value > 0)
 		.map(
 			(segment) =>
@@ -141,7 +141,7 @@ function stackedBar(primary, total, filled) {
 
 /** @param {Record<string,unknown>} primary @param {number} missing */
 function barLabel(primary, missing) {
-	const parts = BUCKETS.filter((bucket) => (Number(primary?.[bucket]) || 0) > 0).map(
+	const parts = BUCKETS.filter((bucket) => (Number(primary[bucket]) || 0) > 0).map(
 		(bucket) => `${bucketLabel(bucket)} ${count(primary[bucket])}`
 	);
 	if (missing > 0) parts.push(`${t("dataLayer.missing", "Not filled")} ${count(missing)}`);
@@ -150,8 +150,8 @@ function barLabel(primary, missing) {
 
 /** @param {Record<string,unknown>} payload */
 function legendHTML(payload) {
-	const sources = isJsonRecord(payload?.sourcesByBucket) ? payload.sourcesByBucket : {};
-	const confidence = isJsonRecord(payload?.sourceConfidence) ? payload.sourceConfidence : {};
+	const sources = isJsonRecord(payload.sourcesByBucket) ? payload.sourcesByBucket : {};
+	const confidence = isJsonRecord(payload.sourceConfidence) ? payload.sourceConfidence : {};
 	return `<section class="data-layer-legend" aria-labelledby="data-layer-legend-title">
 		<h2 id="data-layer-legend-title">${esc(t("dataLayer.legendTitle", "Where a value can come from"))}</h2>
 		<p class="data-layer-legend__intro">${esc(t("dataLayer.legendIntro", "Each field is attributed to the single highest-confidence source that supplied its effective value."))}</p>
@@ -177,43 +177,43 @@ function legendHTML(payload) {
 
 /** @param {Record<string,unknown>} payload */
 function summaryHTML(payload) {
-	const overall = isJsonRecord(payload?.overall) ? payload.overall : {};
-	const tools = Number(payload?.tools) || 0;
+	const overall = isJsonRecord(payload.overall) ? payload.overall : {};
+	const tools = Number(payload.tools) || 0;
 	const primary = isJsonRecord(overall.primary) ? overall.primary : {};
-	const filled = Number(overall?.filled) || 0;
-	const slots = Number(overall?.slots) || 0;
+	const filled = Number(overall.filled) || 0;
+	const slots = Number(overall.slots) || 0;
 	return `<section class="data-layer-summary" aria-labelledby="data-layer-summary-title">
 		<h2 id="data-layer-summary-title">${esc(t("dataLayer.summaryTitle", "Overall filling"))}</h2>
 		<p class="data-layer-summary__lead">${esc(
 			t("dataLayer.summaryLead", "Across every projected field on every tool.")
 		)}</p>
-		<p class="data-layer-summary__figure"><strong>${esc(`${count(filled)} / ${count(slots)}`)}</strong><span>${esc(`${Number(overall?.percent) || 0}%`)}</span></p>
+		<p class="data-layer-summary__figure"><strong>${esc(`${count(filled)} / ${count(slots)}`)}</strong><span>${esc(`${Number(overall.percent) || 0}%`)}</span></p>
 		${stackedBar(primary, slots, filled)}
 		<dl class="data-layer-ledger">
 			${BUCKETS.map(
 				(bucket) =>
-					`<div class="data-layer-ledger__cell"><dt><span class="data-layer-swatch data-layer-swatch--${esc(bucket)}" aria-hidden="true"></span>${esc(bucketLabel(bucket))}</dt><dd>${esc(count(primary?.[bucket]))}</dd></div>`
+					`<div class="data-layer-ledger__cell"><dt><span class="data-layer-swatch data-layer-swatch--${esc(bucket)}" aria-hidden="true"></span>${esc(bucketLabel(bucket))}</dt><dd>${esc(count(primary[bucket]))}</dd></div>`
 			).join("")}
 			<div class="data-layer-ledger__cell"><dt>${esc(t("dataLayer.toolsCounted", "Tools counted"))}</dt><dd>${esc(count(tools))}</dd></div>
-			<div class="data-layer-ledger__cell"><dt>${esc(t("dataLayer.toolsPending", "Not yet projected"))}</dt><dd>${esc(count(payload?.pendingTools))}</dd></div>
+			<div class="data-layer-ledger__cell"><dt>${esc(t("dataLayer.toolsPending", "Not yet projected"))}</dt><dd>${esc(count(payload.pendingTools))}</dd></div>
 		</dl>
 	</section>`;
 }
 
 /** @param {Record<string,unknown>&{fields:Record<string,unknown>[]}} payload */
 function fieldsHTML(payload) {
-	const tools = Number(payload?.tools) || 0;
+	const tools = Number(payload.tools) || 0;
 	const fields = payload.fields;
 	const rows = fields
 		.map(
 			(entry) => `<tr>
 				<th scope="row">
-					<span class="data-layer-field">${esc(fieldLabel(String(entry?.field || "")))}</span>
-					<code>${esc(String(entry?.field || ""))}</code>
-					${entry?.kind === "list" ? `<span class="data-layer-tag">${esc(t("dataLayer.listField", "list"))}</span>` : ""}
+					<span class="data-layer-field">${esc(fieldLabel(String(entry.field || "")))}</span>
+					<code>${esc(String(entry.field || ""))}</code>
+					${entry.kind === "list" ? `<span class="data-layer-tag">${esc(t("dataLayer.listField", "list"))}</span>` : ""}
 				</th>
-				<td class="data-layer-cell--figure"><strong>${esc(`${Number(entry?.percent) || 0}%`)}</strong><span>${esc(`${count(entry?.filled)} / ${count(tools)}`)}</span></td>
-				<td class="data-layer-cell--bar">${stackedBar(isJsonRecord(entry.primary) ? entry.primary : {}, tools, Number(entry?.filled) || 0)}</td>
+				<td class="data-layer-cell--figure"><strong>${esc(`${Number(entry.percent) || 0}%`)}</strong><span>${esc(`${count(entry.filled)} / ${count(tools)}`)}</span></td>
+				<td class="data-layer-cell--bar">${stackedBar(isJsonRecord(entry.primary) ? entry.primary : {}, tools, Number(entry.filled) || 0)}</td>
 			</tr>`
 		)
 		.join("");
@@ -240,11 +240,11 @@ function fieldsHTML(payload) {
 
 /** @param {Record<string,unknown>} payload */
 export function dataLayerHTML(payload) {
-	const fields = isJsonArray(payload?.fields) ? payload.fields.filter((row) => isJsonRecord(row)) : [];
+	const fields = isJsonArray(payload.fields) ? payload.fields.filter((row) => isJsonRecord(row)) : [];
 	// Sorting here rather than in the snapshot: the payload is a stable
 	// document other clients read by field name, and the ordering is a
 	// presentation choice this page makes.
-	fields.sort((a, b) => (Number(b?.percent) || 0) - (Number(a?.percent) || 0));
+	fields.sort((a, b) => (Number(b.percent) || 0) - (Number(a.percent) || 0));
 	const ordered = { ...payload, fields };
 	return `<article class="data-layer-report">
 		<header class="data-layer-report__head">
@@ -258,7 +258,7 @@ export function dataLayerHTML(payload) {
 					)
 				)}</p>
 			</div>
-			<p class="data-layer-generated">${esc(t("dataLayer.generated", "Snapshot taken"))} ${esc(dateLabel(payload?.generatedAt))}</p>
+			<p class="data-layer-generated">${esc(t("dataLayer.generated", "Snapshot taken"))} ${esc(dateLabel(payload.generatedAt))}</p>
 		</header>
 		${summaryHTML(payload)}
 		${fieldsHTML(ordered)}

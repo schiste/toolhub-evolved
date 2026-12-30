@@ -185,7 +185,7 @@ function ownerFromRecentRow(r) {
 	if (r._recentOwner) return String(r._recentOwner);
 	if (r.maintainer) return String(r.maintainer);
 	if (r.owner) return String(r.owner);
-	if (r.created_by && r.created_by.username) return String(r.created_by.username);
+	if (r.created_by.username) return String(r.created_by.username);
 	return "";
 }
 /** @param {Activity} r */
@@ -252,7 +252,7 @@ function sortRecentRows(rows, sort, dir) {
 	/** @param {Activity} r */
 	const value = (r) => {
 		if (sort === "updated") return ts(r);
-		if (sort === "type") return recentTypeLabel(String(r.content_type || ""));
+		if (sort === "type") return recentTypeLabel(String(r.content_type));
 		if (sort === "owner") return ownerFromRecentRow(r);
 		if (sort === "updated_by") return recentUpdatedBy(r);
 		if (sort === "action") return recentActionLabel(r);
@@ -338,13 +338,13 @@ function recentTextFiltersMatch(r, state) {
 	return recentIncludes(
 		[
 			recentTitle(r),
-			r.content_id || "",
-			recentTypeLabel(String(r.content_type || "")),
+			r.content_id,
+			recentTypeLabel(String(r.content_type)),
 			owner,
 			updatedBy,
 			recentActionLabel(r),
 			recentReviewLabel(recentReviewState(r)),
-			r.comment || "",
+			r.comment,
 			// The tools a list row named. They are the only place those names are
 			// written, so without them a search for a tool finds the tool's own
 			// rows but not the list that just added it.

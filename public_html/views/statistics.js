@@ -22,9 +22,9 @@ function humanize(value) {
 
 /** @param {{ count?: number, missingCount?: number, percent?: number }} metric */
 function coverageMetric(metric) {
-	const percent = Math.max(0, Math.min(100, Number(metric?.percent) || 0));
+	const percent = Math.max(0, Math.min(100, Number(metric.percent) || 0));
 	return `<div class="statistics-coverage">
-		<div class="statistics-coverage__value"><strong>${esc(`${count(metric?.count)} / ${count((metric?.count || 0) + (metric?.missingCount || 0))}`)}</strong><span>${esc(`${percent}%`)}</span></div>
+		<div class="statistics-coverage__value"><strong>${esc(`${count(metric.count)} / ${count((metric.count || 0) + (metric.missingCount || 0))}`)}</strong><span>${esc(`${percent}%`)}</span></div>
 		<meter min="0" max="100" value="${esc(String(percent))}">${esc(`${percent}%`)}</meter>
 	</div>`;
 }
@@ -140,7 +140,7 @@ const LENS_PARAM = "lens";
  *
  * @param {string} [search]
  */
-function lensFromLocation(search = globalThis.location?.search || "") {
+function lensFromLocation(search = globalThis.location.search) {
 	const requested = new URLSearchParams(search).get(LENS_PARAM) || "";
 	return LENSES.some((entry) => entry.key === requested) ? requested : LENS_ALL;
 }
@@ -173,7 +173,7 @@ function rememberLens(lens) {
  * @param {Record<string,unknown>} data @param {string} lens
  */
 function lensDocument(data, lens) {
-	const lenses = fields(data?.lenses);
+	const lenses = fields(data.lenses);
 	const offered = LENSES.every((entry) => entry.key === LENS_ALL || isJsonRecord(lenses[entry.key]));
 	const report = lens === LENS_ALL || !offered ? data : lenses[lens];
 	return { report: fields(report), offered, lens: offered ? lens : LENS_ALL };
@@ -233,7 +233,7 @@ export function statisticsHTML(data, lens = LENS_ALL) {
 			<div><p class="statistics-report__eyebrow">${esc(t("statistics.eyebrow", "Catalog quality ledger"))}</p>
 			<h1>${esc(t("statistics.title", "Statistics"))}</h1>
 			<p>${esc(t("statistics.intro", "A transparent view of catalog coverage, identity resolution, and data freshness."))}</p></div>
-			<p class="statistics-report__as-of"><span>${esc(t("statistics.generated", "Snapshot generated"))}</span><time datetime="${esc(data?.generatedAt || "")}">${esc(dateLabel(data?.generatedAt))}</time></p>
+			<p class="statistics-report__as-of"><span>${esc(t("statistics.generated", "Snapshot generated"))}</span><time datetime="${esc(data.generatedAt || "")}">${esc(dateLabel(data.generatedAt))}</time></p>
 		</header>
 		${view.offered ? lensControl(view.lens) : ""}
 

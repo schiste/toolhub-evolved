@@ -31,6 +31,7 @@ const NOTE_CLAMP_CHARS = 140;
 
 // Anything not healthy sorts first: this page exists to make a stopped worker
 // impossible to miss, so it must never be buried below the working ones.
+/** @type {Readonly<Record<string, number>>} */
 const STATUS_ORDER = {
 	disabled: 0,
 	interrupted: 1,
@@ -45,7 +46,7 @@ const ATTENTION_STATUSES = new Set(["disabled", "interrupted", "stalled", "faili
 
 /** @param {string} status */
 function rank(status) {
-	return STATUS_ORDER[/** @type {keyof typeof STATUS_ORDER} */ (status)] ?? 9;
+	return STATUS_ORDER[status] ?? 9;
 }
 
 /** @param {string} status */
@@ -123,7 +124,7 @@ function duration(value) {
 
 /** @param {Record<string,unknown>[]} runs */
 function sparkline(runs) {
-	if (!Array.isArray(runs) || runs.length === 0) {
+	if (runs.length === 0) {
 		return `<p class="workers-runs__empty">${esc(t("workers.noRuns", "No runs recorded yet."))}</p>`;
 	}
 	// Oldest first reads left-to-right like a timeline.
@@ -193,9 +194,9 @@ function workerRow(worker) {
 
 /** @param {Record<string, unknown>} payload */
 function workersHTML(payload) {
-	const workers = workerRecords(payload?.workers);
-	const counts = isJsonRecord(payload?.counts) ? payload.counts : {};
-	const definitions = isJsonRecord(payload?.definitions) ? payload.definitions : {};
+	const workers = workerRecords(payload.workers);
+	const counts = isJsonRecord(payload.counts) ? payload.counts : {};
+	const definitions = isJsonRecord(payload.definitions) ? payload.definitions : {};
 	const sorted = [...workers].sort(
 		(a, b) => rank(String(a.status)) - rank(String(b.status)) || String(a.name).localeCompare(String(b.name))
 	);
@@ -509,20 +510,20 @@ function runsHTML(runs) {
 
 /** @param {Record<string, unknown>} payload */
 function workerHTML(payload) {
-	const worker = isJsonRecord(payload?.worker) ? payload.worker : {};
+	const worker = isJsonRecord(payload.worker) ? payload.worker : {};
 	const status = String(worker.status || "unknown");
-	const rawRuns = workerRecords(payload?.runs);
+	const rawRuns = workerRecords(payload.runs);
 	const runs = rawRuns.map((run) => ({
-		startedAt: String(run?.startedAt || ""),
-		durationSeconds: Number(run?.durationSeconds) || 0,
-		succeeded: run?.succeeded !== false,
-		exitCode: Number(run?.exitCode) || 0,
+		startedAt: String(run.startedAt || ""),
+		durationSeconds: Number(run.durationSeconds) || 0,
+		succeeded: run.succeeded !== false,
+		exitCode: Number(run.exitCode) || 0,
 		// Boolean of the payload's null, not of an empty object: the backend
 		// keeps "did not say" and "said nothing happened" apart, and so must this.
-		reported: Boolean(run?.summary),
-		...splitSummary(run?.summary)
+		reported: Boolean(run.summary),
+		...splitSummary(run.summary)
 	}));
-	const definitions = isJsonRecord(payload?.definitions) ? payload.definitions : {};
+	const definitions = isJsonRecord(payload.definitions) ? payload.definitions : {};
 	const explanation = definitions[status];
 	return `<div class="workers-page__inner worker-page__inner">
 	<nav class="worker-back"><a href="/workers">${esc(t("worker.backToAll", "← All workers"))}</a></nav>
@@ -539,7 +540,7 @@ function workerHTML(payload) {
 		${worker.currentRunStartedAt ? `<div><dt>${esc(status === "interrupted" ? t("workers.interruptedRun", "Interrupted run started") : t("workers.currentRun", "Current run started"))}</dt><dd>${esc(String(worker.currentRunStartedAt))}</dd></div>` : ""}
 		<div><dt>${esc(t("workers.lastDuration", "Took"))}</dt><dd>${esc(duration(worker.lastRunDurationSeconds) || "—")}</dd></div>
 		<div><dt>${esc(t("worker.lastSuccess", "Last success"))}</dt><dd>${esc(String(worker.lastSuccessAt || "") || "—")}</dd></div>
-		<div><dt>${esc(t("worker.retained", "Runs kept"))}</dt><dd>${esc(`${runs.length} / ${count(payload?.retainedRuns)}`)}</dd></div>
+		<div><dt>${esc(t("worker.retained", "Runs kept"))}</dt><dd>${esc(`${runs.length} / ${count(payload.retainedRuns)}`)}</dd></div>
 	</dl>
 	${trendHTML(runs)}
 	${runsHTML(runs)}
