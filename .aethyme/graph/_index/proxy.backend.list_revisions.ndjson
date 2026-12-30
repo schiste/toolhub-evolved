@@ -103,10 +103,11 @@
 {"module":"proxy.backend.list_revisions","symbol":"row.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vvfq6r7o5g5uzuhi4helzi42p4","file":"proxy/backend/list_revisions.py"}
 {"module":"proxy.backend.list_revisions","symbol":"row.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ytqm4nb6zrwah6jvgs67pzxfoy","file":"proxy/backend/list_revisions.py"}
 {"module":"proxy.backend.list_revisions","symbol":"row.items","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ar4nfomnp7xk7gqjd6qh4j3y6e","file":"proxy/backend/list_revisions.py"}
+{"module":"proxy.backend.list_revisions","symbol":"select","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2mst3slt77uvgron2v6fbriy7i","file":"proxy/backend/list_revisions.py"}
 {"module":"proxy.backend.list_revisions","symbol":"select","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p5obg4ll2cs3j7nx3mg22r4np4","file":"proxy/backend/list_revisions.py"}
 {"module":"proxy.backend.list_revisions","symbol":"select","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xvqpblni5fyhimn3tdunhsvu2a","file":"proxy/backend/list_revisions.py"}
+{"module":"proxy.backend.list_revisions","symbol":"session.execute","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bxv7vb5seowaaqs3wj5buecxoa","file":"proxy/backend/list_revisions.py"}
 {"module":"proxy.backend.list_revisions","symbol":"session.execute","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ofqzclaypvufnjhqmmyhzwzrxq","file":"proxy/backend/list_revisions.py"}
-{"module":"proxy.backend.list_revisions","symbol":"session.query","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7qgxpd3eqwen54zws555fz2zqy","file":"proxy/backend/list_revisions.py"}
 {"module":"proxy.backend.list_revisions","symbol":"sorted","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:emhnah2gggnpz7y6qq63mr44ci","file":"proxy/backend/list_revisions.py"}
 {"module":"proxy.backend.list_revisions","symbol":"store","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bhmkh2x5zrqg6tqz6bdt4edp6q","file":"proxy/backend/list_revisions.py"}
 {"module":"proxy.backend.list_revisions","symbol":"store","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:r2mmsnj4bvrtp6qcoo5s4yteoi","file":"proxy/backend/list_revisions.py"}
