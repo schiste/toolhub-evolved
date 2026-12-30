@@ -29,7 +29,7 @@ from backend.failure_reporting import report_failure
 from backend.models import ListRevisionChange, utcnow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterable
 
 # Upstream spells the list content type "toollist"; Evolved's own rows say
 # "list".  Only upstream rows are ever grouped -- an Evolved row describes this
@@ -139,8 +139,12 @@ def _changes_by_revision(revision_ids: list[int]) -> dict[int, tuple[list[str], 
         return {}
     try:
         with db.session_scope() as session:
-            stored = session.query(ListRevisionChange).filter(ListRevisionChange.revision_id.in_(revision_ids)).all()
-            return {row.revision_id: (list(row.added or []), list(row.removed or [])) for row in stored}
+            stored: Iterable[tuple[int, list[str], list[str]]] = session.execute(
+                select(ListRevisionChange.revision_id, ListRevisionChange.added, ListRevisionChange.removed).where(
+                    ListRevisionChange.revision_id.in_(revision_ids)
+                )
+            )
+            return {key: (list(added or []), list(removed or [])) for key, added, removed in stored}
     except SQLAlchemyError:
         report_failure("list_revisions.changes_by_revision")
         # An enrichment nobody can read costs the reader a tool name, not the

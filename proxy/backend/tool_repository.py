@@ -4,7 +4,7 @@
 from dataclasses import dataclass
 
 from sqlalchemy import case, func, literal, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 from sqlalchemy.sql import Select
 
 from backend.login_repository import lock_user
@@ -22,7 +22,20 @@ from backend.sync import REVIEW_APPROVED, REVIEW_PENDING, SOURCE_LOCAL, SYNC_EVO
 
 
 def latest_public_health_core_statement(tool_name: str) -> Select[SourceAnalysisReport]:
-    return approved_reports().where(SourceAnalysisReport.tool_name == tool_name).limit(1)
+    return (
+        approved_reports()
+        .options(
+            load_only(
+                SourceAnalysisReport.report,
+                SourceAnalysisReport.created_at,
+                SourceAnalysisReport.reviewed_at,
+                SourceAnalysisReport.sync_status,
+                raiseload=True,
+            )
+        )
+        .where(SourceAnalysisReport.tool_name == tool_name)
+        .limit(1)
+    )
 
 
 def relationships_for_person(s: Session, tool_name: str, person_id: int) -> list[ToolPersonRelationship]:
@@ -57,6 +70,16 @@ def signal_counts(s: Session, clean_name: str, uid: int | None, since: str) -> t
 def latest_public_health_target(s: Session, clean_name: str) -> ToolHealthTarget | None:
     return s.execute(
         select(ToolHealthTarget)
+        .options(
+            load_only(
+                ToolHealthTarget.last_status,
+                ToolHealthTarget.last_checked_at,
+                ToolHealthTarget.target_url,
+                ToolHealthTarget.last_error,
+                ToolHealthTarget.review_status,
+                raiseload=True,
+            )
+        )
         .where(ToolHealthTarget.tool_name == clean_name, ToolHealthTarget.enabled.is_(True))
         .where(ToolHealthTarget.deleted_at.is_(None))
         .where(ToolHealthTarget.review_status == REVIEW_APPROVED)
@@ -148,6 +171,19 @@ def public_media(s: Session, clean_name: str) -> list[ToolMedia]:
     return list(
         s.execute(
             select(ToolMedia)
+            .options(
+                load_only(
+                    ToolMedia.tool_name,
+                    ToolMedia.url,
+                    ToolMedia.title,
+                    ToolMedia.license,
+                    ToolMedia.source,
+                    ToolMedia.review_status,
+                    ToolMedia.created_at,
+                    ToolMedia.sync_status,
+                    raiseload=True,
+                )
+            )
             .where(
                 ToolMedia.tool_name == clean_name,
                 ToolMedia.deleted_at.is_(None),

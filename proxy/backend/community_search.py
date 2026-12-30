@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.orm import load_only
 
 from backend import account_directory, paging, people_index
 from backend.models import CanonicalToolCache, Person, ToolPersonRelationship, ToolRelationshipEvidence
@@ -171,6 +172,9 @@ def _tool_match(record: dict[str, object], tool_name: str, query: str) -> tuple[
     return None
 
 
+_TOOL_FIELDS = load_only(CanonicalToolCache.tool_name, CanonicalToolCache.record, raiseload=True)
+
+
 def _compact_tool(row: CanonicalToolCache | None, tool_name: str) -> dict[str, object]:
     record = row.record if row is not None and isinstance(row.record, dict) else {}
     tool = {field: record[field] for field in TOOL_RESULT_FIELDS if field in record}
@@ -190,6 +194,7 @@ def _text_tool_results(s: Session, query: str) -> _ToolMatches:
     rows = list(
         s.execute(
             select(CanonicalToolCache)
+            .options(_TOOL_FIELDS)
             .where(predicate)
             .order_by(func.lower(CanonicalToolCache.tool_name))
             .limit(MAX_CANDIDATES)
@@ -261,6 +266,18 @@ def _relationship_tool_results(s: Session, person_items: list[_Hit]) -> list[_Hi
     rows = list(
         s.execute(
             select(Person, ToolPersonRelationship)
+            .options(
+                load_only(Person.id, Person.public_id, Person.display_name, Person.identity_quality, raiseload=True),
+                load_only(
+                    ToolPersonRelationship.tool_name,
+                    ToolPersonRelationship.relationship_type,
+                    ToolPersonRelationship.verification_status,
+                    ToolPersonRelationship.confidence,
+                    ToolPersonRelationship.evidence_count,
+                    ToolPersonRelationship.toolhub_canonical,
+                    raiseload=True,
+                ),
+            )
             .join(ToolPersonRelationship, ToolPersonRelationship.person_id == Person.id)
             .where(
                 Person.public_id.in_(public_ids),
@@ -273,7 +290,9 @@ def _relationship_tool_results(s: Session, person_items: list[_Hit]) -> list[_Hi
     person_ids = {person.id for person, _relationship in rows}
     cache_by_name = {
         row.tool_name: row
-        for row in s.execute(select(CanonicalToolCache).where(CanonicalToolCache.tool_name.in_(tool_names or {""})))
+        for row in s.execute(
+            select(CanonicalToolCache).options(_TOOL_FIELDS).where(CanonicalToolCache.tool_name.in_(tool_names or {""}))
+        )
         .scalars()
         .all()
     }
@@ -281,6 +300,22 @@ def _relationship_tool_results(s: Session, person_items: list[_Hit]) -> list[_Hi
     evidence_rows = (
         s.execute(
             select(ToolRelationshipEvidence)
+            .options(
+                load_only(
+                    ToolRelationshipEvidence.tool_name,
+                    ToolRelationshipEvidence.person_id,
+                    ToolRelationshipEvidence.relationship_type,
+                    ToolRelationshipEvidence.source,
+                    ToolRelationshipEvidence.method,
+                    ToolRelationshipEvidence.observed_name,
+                    ToolRelationshipEvidence.verification_status,
+                    ToolRelationshipEvidence.confidence,
+                    ToolRelationshipEvidence.evidence_url,
+                    ToolRelationshipEvidence.checked_at,
+                    ToolRelationshipEvidence.expires_at,
+                    raiseload=True,
+                )
+            )
             .where(
                 ToolRelationshipEvidence.tool_name.in_(tool_names or {""}),
                 ToolRelationshipEvidence.person_id.in_(person_ids or {-1}),
