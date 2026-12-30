@@ -6,6 +6,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
 
@@ -106,3 +108,12 @@ def test_the_manifest_asks_for_no_more_tools_than_the_timeout_can_pay_for():
 
     assert limit <= job.MAX_LIMIT
     assert limit * SECONDS_PER_TOOL < timeout
+
+
+@pytest.mark.parametrize("key, value", [("nodes", {}), ("groupMeta", [None]), ("groupingMeta", "bad")])
+def test_graph_audit_rejects_malformed_collections(monkeypatch, key, value):
+    graph = {**_graph_payload(), key: value}
+    monkeypatch.setattr(job.graph_payload, "build", lambda **_: graph)
+    monkeypatch.setattr(job.enrichment, "status_summary", lambda: {})
+    with pytest.raises(TypeError, match=key):
+        job.audit_payload({})

@@ -84,7 +84,11 @@ def cover(client: WikimediaClient, entry: wiki_schedule.Due, connect: wiki_repli
     """
     wiki = entry.wiki
     known = wiki_schedule.addresses([entry])
-    read = gadget_inventory.ingest(client.request, wiki)
+
+    def request(domain: str, method: str, params: dict[str, str]) -> dict[str, object]:
+        return client.request(domain, method, {**params})
+
+    read = gadget_inventory.ingest(request, wiki)
     # `described` is the only count that can be absent rather than zero: the
     # descriptions come from a second request, so a wiki whose definition page
     # answered and whose messages did not knows its gadgets and not their
