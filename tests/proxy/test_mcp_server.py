@@ -466,6 +466,21 @@ def test_facet_tools_call_includes_coverage(client):
     assert payload["coverage"] == {"scannedTools": 2, "totalTools": 2}
 
 
+def test_mixed_dependency_filters_match_literal_packages_on_both_surfaces(client):
+    with db.session_scope() as s:
+        _seed(s)
+        _facet(s, "sfedits", "dependency", "pypi:my_lib", "my_lib", 9000)
+        _facet(s, "cite-checker", "dependency", "pypi:myxlib", "myxlib", 9000)
+        _facet(s, "cite-checker", "technology", "pypi:missing", "missing", 9000)
+    values = ["my_lib", "%", "npm:absent", "MY_LIB", "missing"]
+    rest = client.get("/v1/facets/tools/", query_string={"dependency": values}).get_json()
+    result = _call_tool(client, "facet_tools", {"dependency": values})["result"]
+    mcp = json.loads(result["content"][0]["text"])
+    assert [tool["name"] for tool in rest["tools"]] == ["sfedits"]
+    assert mcp["tools"] == rest["tools"]
+    assert rest["appliedFilters"]["dependency"] == ["npm:absent", "pypi:my_lib"]
+
+
 def test_list_facet_values_and_get_tool(client):
     with db.session_scope() as s:
         _seed(s)

@@ -7,11 +7,12 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from sqlalchemy import event
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
 
-from backend import api_cache, db, home_payload  # noqa: E402
+from backend import api_cache, db, home_payload, tool_summaries  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -78,22 +79,15 @@ def test_tool_names_dedupes_preserves_order_and_skips_blank():
 # --- _featured_lists ------------------------------------------------------------
 
 
-def test_featured_lists_requests_the_featured_page_and_filters_rows(monkeypatch):
-    captured = {}
-
-    def fake(path, params, *, include_replica):
-        captured["path"] = path
-        captured["params"] = params
-        captured["include_replica"] = include_replica
-        return {"results": [{"id": "1"}, "bad"]}
-
-    monkeypatch.setattr(home_payload.catalog_read, "collection_payload", fake)
-    result = home_payload._featured_lists()
-
-    assert result == [{"id": "1"}]
-    assert captured["path"] == "/api/lists/"
-    assert captured["params"] == {"featured": "true", "page_size": home_payload.FEATURED_LIST_COUNT}
-    assert captured["include_replica"] is False
+def test_featured_lists_filter_before_limit_and_compact_tools():
+    rows = [{"id": 0, "featured": "true"}] + [
+        {"id": i, "featured": True, "extra": 1, "tools": [{"name": "Alpha", "extra": 2}, 1]}
+        for i in range(1, home_payload.FEATURED_LIST_COUNT + 2)
+    ]
+    lists = home_payload._featured_lists(rows)
+    assert [row["id"] for row in lists] == list(range(1, home_payload.FEATURED_LIST_COUNT + 1))
+    assert "extra" not in lists[0]
+    assert lists[0]["tools"] == [{"name": "Alpha"}]
 
 
 # --- _recent_tools --------------------------------------------------------------
@@ -121,85 +115,57 @@ def test_recent_tools_requests_the_modified_ordering(monkeypatch):
 # --- _memberships -----------------------------------------------------------------
 
 
-def test_memberships_walks_pages_filters_rows_and_stops_without_next(monkeypatch):
-    pages = {
-        1: {
-            "results": [
-                {
-                    "id": 1,
-                    "title": "Public List",
-                    "published": True,
-                    "tools": [
-                        {"name": "Alpha"},
-                        {"name": ""},
-                        "not-a-dict",
-                        None,
-                    ],
-                },
-                {
-                    "published": False,
-                    "tools": [{"name": "Alpha"}],
-                },
-                {
-                    # no "id" and no "title" -> default fallbacks
-                    "published": True,
-                    "tools": [{"name": "Beta"}],
-                },
-            ],
-            "next": "https://example/page2",
-        },
-        2: {"results": [], "next": None},
-    }
-
-    def fake(_path, params, *, include_replica):
-        assert include_replica is False
-        page = params["page"]
-        return pages.get(page, {"results": [], "next": None})
-
-    monkeypatch.setattr(home_payload.catalog_read, "collection_payload", fake)
-    result = home_payload._memberships()
-
-    assert result == {
+def test_memberships_filter_unpublished_rows_and_handle_missing_titles():
+    rows = [
+        {"id": 1, "title": "Public List", "published": True, "tools": [{"name": "Alpha"}, {"name": ""}, 1]},
+        {"published": False, "tools": [{"name": "Alpha"}]},
+        {"published": True, "tools": [{"name": "Beta"}]},
+    ]
+    assert home_payload._memberships(rows) == {
         "Alpha": [{"id": "1", "title": "Public List"}],
         "Beta": [{"id": "", "title": "Untitled list"}],
     }
 
 
-def test_memberships_stops_when_a_page_returns_no_rows_immediately(monkeypatch):
-    monkeypatch.setattr(
-        home_payload.catalog_read,
-        "collection_payload",
-        lambda *_a, **_k: {"results": [], "next": True},
+@pytest.mark.parametrize("size", [0, 1, 201])
+def test_one_list_read_per_build_preserves_membership_window_and_featured_order(monkeypatch, size):
+    rows = [
+        {"id": i, "title": str(i), "featured": i == size, "published": i != 2, "tools": [{"name": "A"}]}
+        for i in range(1, size + 1)
+    ]
+    api_cache.put_success(
+        "https://toolhub.wikimedia.org/api/lists/",
+        api_cache.CacheableResponse(200, "application/json", json.dumps({"results": rows + rows[:1]}).encode()),
     )
-    assert home_payload._memberships() == {}
+    monkeypatch.setattr(home_payload, "_recent_tools", lambda: [{"name": "A"}])
+    monkeypatch.setattr(home_payload.catalog_read, "replica_status", lambda: {"recordCount": 1})
+    statements = []
 
+    def record(_conn, _cursor, statement, params, *_args):
+        if statement.startswith("SELECT") and "/api/lists/" in params:
+            statements.append(statement)
 
-def test_memberships_exhausts_the_page_budget_without_a_next_marker(monkeypatch):
-    calls = []
-
-    def fake(_path, params, *, include_replica):
-        assert include_replica is False
-        page = params["page"]
-        calls.append(page)
-        return {
-            "results": [{"id": page, "title": f"List {page}", "published": True, "tools": [{"name": "Alpha"}]}],
-            "next": "more",
-        }
-
-    monkeypatch.setattr(home_payload.catalog_read, "collection_payload", fake)
-    result = home_payload._memberships()
-
-    assert calls == list(range(1, home_payload.MEMBERSHIP_MAX_PAGES + 1))
-    assert len(result["Alpha"]) == home_payload.MEMBERSHIP_MAX_PAGES
+    engine = db.engine()
+    event.listen(engine, "before_cursor_execute", record)
+    try:
+        result = home_payload.build(lambda _: tool_summaries.SummaryRead(results={}, cache_meta={}))
+    finally:
+        event.remove(engine, "before_cursor_execute", record)
+    assert len(statements) == 1
+    assert [row["id"] for row in result["lists"]] == ([size] if size else [])
+    assert [row["id"] for row in result["endorsements"]["A"]] == [
+        str(i) for i in range(1, min(size, 200) + 1) if i != 2
+    ]
 
 
 # --- build --------------------------------------------------------------------------
 
 
 def test_build_composes_payload_from_its_helpers(monkeypatch):
-    monkeypatch.setattr(home_payload, "_featured_lists", lambda: [{"tools": [{"name": "Alpha"}, "bad"]}])
+    monkeypatch.setattr(home_payload.catalog_read, "replica_rows", lambda _path: [])
+    monkeypatch.setattr(home_payload, "_featured_lists", lambda _rows: [{"tools": [{"name": "Alpha"}, "bad"]}])
     monkeypatch.setattr(home_payload, "_recent_tools", lambda: [{"name": "Beta"}])
-    monkeypatch.setattr(home_payload, "_memberships", lambda: {"Alpha": [{"id": "1", "title": "L"}]})
+    monkeypatch.setattr(home_payload, "_memberships", lambda _rows: {"Alpha": [{"id": "1", "title": "L"}]})
     monkeypatch.setattr(home_payload.catalog_read, "replica_status", lambda: {"recordCount": 99})
 
     class FakeRead:

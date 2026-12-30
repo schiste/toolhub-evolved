@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 from datetime import timedelta
+from itertools import islice
 from threading import Lock
 from typing import TYPE_CHECKING, TypedDict
 
@@ -88,18 +89,16 @@ def _listed_tools(row: dict[str, object]) -> list[dict[str, object]]:
     return [tool for tool in tools if isinstance(tool, dict)] if isinstance(tools, list) else []
 
 
-def _featured_lists() -> list[dict[str, object]]:
+def _featured_lists(rows: list[dict[str, object]]) -> list[dict[str, object]]:
     """Return the administrator-featured lists, with their embedded tools."""
-    payload = catalog_read.collection_payload(
-        "/api/lists/", {"featured": "true", "page_size": FEATURED_LIST_COUNT}, include_replica=False
-    )
+    featured = (row for row in rows if row.get("featured") is True)
     return [
         {
             key: ([canonical_tools.compact_record(tool) for tool in _listed_tools(row)] if key == "tools" else value)
             for key, value in row.items()
             if key in {"id", "title", "description", "featured", "published", "tools"}
         }
-        for row in _results(payload)
+        for row in islice(featured, FEATURED_LIST_COUNT)
     ]
 
 
@@ -116,40 +115,28 @@ def _recent_tools() -> list[dict[str, object]]:
     return _results(payload)
 
 
-def _memberships() -> dict[str, list[dict[str, str]]]:
-    """Map each tool name to the public lists containing it.
-
-    This is what the browser used to compute by crawling every page of
-    the locally persisted list collection on a cold visit. Keeping this merge
-    server-side prevents list membership expansion from blocking first paint.
-    the most-listed ordering. Server side each page is a cache hit.
-    """
+def _memberships(rows: list[dict[str, object]]) -> dict[str, list[dict[str, str]]]:
+    """Map each tool name to public lists within the original page window."""
     memberships: dict[str, list[dict[str, str]]] = {}
-    for page in range(1, MEMBERSHIP_MAX_PAGES + 1):
-        payload = catalog_read.collection_payload(
-            "/api/lists/", {"page_size": MEMBERSHIP_PAGE_SIZE, "page": page}, include_replica=False
-        )
-        rows = _results(payload)
-        for row in rows:
-            if row.get("published") is False:
-                continue  # count only public/curated lists
-            entry = {"id": str(row.get("id") or ""), "title": str(row.get("title") or "Untitled list")}
-            for tool in _listed_tools(row):
-                name = str(tool.get("name") or "").strip()
-                if name:
-                    memberships.setdefault(name, []).append(entry)
-        if not rows or not (isinstance(payload, dict) and payload.get("next")):
-            break
+    for row in rows[: MEMBERSHIP_PAGE_SIZE * MEMBERSHIP_MAX_PAGES]:
+        if row.get("published") is False:
+            continue
+        entry = {"id": str(row.get("id") or ""), "title": str(row.get("title") or "Untitled list")}
+        for tool in _listed_tools(row):
+            name = str(tool.get("name") or "").strip()
+            if name:
+                memberships.setdefault(name, []).append(entry)
     return memberships
 
 
 def build(summaries_for: Callable[[list[str]], SummaryRead]) -> dict[str, object]:
     """Compose the landing-page payload from data the server already holds."""
-    lists = _featured_lists()
+    rows = catalog_read.replica_rows("/api/lists/")
+    lists = _featured_lists(rows)
     recent = _recent_tools()
     featured_tools = [tool for row in lists for tool in _listed_tools(row)]
     names = _tool_names([*featured_tools, *recent])
-    memberships = _memberships()
+    memberships = _memberships(rows)
     read = summaries_for(names)
     replica = catalog_read.replica_status()
     return {
