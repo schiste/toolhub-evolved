@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Shared provenance and sync-state vocabulary for Evolved-owned records."""
 
-from typing import Any
-
 SOURCE_OFFICIAL = "official"
 SOURCE_LOCAL = "local"
 SOURCE_REPOSITORY_SCAN = "repository_scan"
@@ -19,7 +17,7 @@ CURATION_KIND_WIKI_USERSCRIPT_OWNER = "wiki_userscript_owner"
 OWNER_PROOF_PUBLIC_FIELDS = ("wiki", "username", "sourceUrl", "proofMethod", "verifiedAt")
 
 
-def public_owner_proof(value: Any) -> dict[str, str]:  # noqa: ANN401 - JSON proof payload
+def public_owner_proof(value: object) -> dict[str, str]:
     """Expose owner provenance without disclosing a stable Wikimedia id."""
     proof = value if isinstance(value, dict) else {}
     return {key: str(proof.get(key) or "") for key in OWNER_PROOF_PUBLIC_FIELDS if proof.get(key)}
@@ -90,32 +88,32 @@ AUTHOR_CLAIM_METHOD_VALUES = {
 }
 
 
-def clean_source(value: Any, default: str = SOURCE_LOCAL) -> str:  # noqa: ANN401 - untrusted JSON
+def clean_source(value: object, default: str = SOURCE_LOCAL) -> str:
     """Return a known source value."""
     return value if isinstance(value, str) and value in SOURCE_VALUES else default
 
 
-def clean_sync_status(value: Any, default: str = SYNC_LOCAL_DRAFT) -> str:  # noqa: ANN401 - untrusted JSON
+def clean_sync_status(value: object, default: str = SYNC_LOCAL_DRAFT) -> str:
     """Return a known sync-state value."""
     return value if isinstance(value, str) and value in SYNC_VALUES else default
 
 
-def clean_review_status(value: Any, default: str = REVIEW_PENDING) -> str:  # noqa: ANN401 - untrusted JSON
+def clean_review_status(value: object, default: str = REVIEW_PENDING) -> str:
     """Return a known local review-state value."""
     return value if isinstance(value, str) and value in REVIEW_VALUES else default
 
 
-def clean_author_claim_status(value: Any, default: str = AUTHOR_CLAIM_UNVERIFIED) -> str:  # noqa: ANN401 - untrusted JSON
+def clean_author_claim_status(value: object, default: str = AUTHOR_CLAIM_UNVERIFIED) -> str:
     """Return a known author-claim verification state."""
     return value if isinstance(value, str) and value in AUTHOR_CLAIM_STATUS_VALUES else default
 
 
-def clean_author_claim_method(value: Any, default: str = AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME) -> str:  # noqa: ANN401 - untrusted JSON
+def clean_author_claim_method(value: object, default: str = AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME) -> str:
     """Return a known author-claim verification method."""
     return value if isinstance(value, str) and value in AUTHOR_CLAIM_METHOD_VALUES else default
 
 
-def clean_error(value: Any) -> str | None:  # noqa: ANN401 - untrusted JSON
+def clean_error(value: object) -> str | None:
     """Normalize a user-visible sync error string."""
     if not isinstance(value, str):
         return None
@@ -123,13 +121,13 @@ def clean_error(value: Any) -> str | None:  # noqa: ANN401 - untrusted JSON
     return value[:2000] if value else None
 
 
-def clean_int(value: Any) -> int | None:  # noqa: ANN401 - untrusted JSON
+def clean_int(value: object) -> int | None:
     """Normalize optional official ids coming back from Toolhub."""
-    if value is None or value == "":
+    if not isinstance(value, (str, bytes, int, float)):
         return None
     try:
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 

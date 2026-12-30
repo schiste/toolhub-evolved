@@ -598,7 +598,7 @@ def _queue_refresh(limit: int, group_by: str, cache_key: str) -> None:
 
 
 def payload(
-    *, limit: int = DEFAULT_NODE_LIMIT, group_by: str = "similarity", force_refresh: bool = False
+    *, limit: str | float | None = DEFAULT_NODE_LIMIT, group_by: str | None = "similarity", force_refresh: bool = False
 ) -> dict[str, object]:
     """Return an L1/shared cached graph, refreshing stale payloads asynchronously."""
     limit = _normalize_limit(limit)

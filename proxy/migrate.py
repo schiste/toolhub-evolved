@@ -19,12 +19,13 @@ import sys
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import func, inspect, or_, select, text
 from sqlalchemy.dialects.mysql import LONGTEXT, MEDIUMTEXT
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql import ColumnElement
 
 from backend import (
     DEFAULT_DB_URL,
@@ -250,11 +251,20 @@ def _ensure_catalog_read_indexes() -> int:
     inspector = inspect(engine)
     existing_tables = set(inspector.get_table_names())
     targets = (
-        (CanonicalToolCache.__table__, "ix_canonical_tool_cache_modified_at_sort"),
-        (CatalogFacetValue.__table__, "ix_catalog_facet_values_field_value_tool"),
-        (UserScriptImport.__table__, "ix_user_script_imports_target_page"),
-        (UserScriptDirectoryEntry.__table__, "ix_user_script_directory_demand"),
-        (UserScriptPage.__table__, "ix_user_script_pages_wiki_deleted"),
+        (
+            CanonicalToolCache.metadata.tables[CanonicalToolCache.__tablename__],
+            "ix_canonical_tool_cache_modified_at_sort",
+        ),
+        (
+            CatalogFacetValue.metadata.tables[CatalogFacetValue.__tablename__],
+            "ix_catalog_facet_values_field_value_tool",
+        ),
+        (UserScriptImport.metadata.tables[UserScriptImport.__tablename__], "ix_user_script_imports_target_page"),
+        (
+            UserScriptDirectoryEntry.metadata.tables[UserScriptDirectoryEntry.__tablename__],
+            "ix_user_script_directory_demand",
+        ),
+        (UserScriptPage.metadata.tables[UserScriptPage.__tablename__], "ix_user_script_pages_wiki_deleted"),
     )
     created = 0
     for table, name in targets:
@@ -323,7 +333,7 @@ def _widen_userscript_import_key() -> int:
     table = UserScriptImport.__tablename__
     if table not in set(inspector.get_table_names()):
         return 0
-    unique = {item["name"] for item in inspector.get_indexes(table) if item.get("unique")}
+    unique = {item["name"] for item in inspector.get_indexes(table) if item.get("unique") and item["name"] is not None}
     if WIDENED_IMPORT_KEY in unique or not unique:
         return 0
     columns = ", ".join(f"`{name}`" for name in WIDENED_IMPORT_KEY_COLUMNS)
@@ -600,7 +610,7 @@ def _retire_out_of_scope_digest_editions() -> int:
     """
     horizon = utcnow() - timedelta(days=digests.backfill_days())
 
-    def absent(column: Any) -> Any:  # noqa: ANN401 - SQLAlchemy column expression
+    def absent(column: InstrumentedAttribute[str]) -> ColumnElement[bool]:
         # These columns default to "" rather than NULL, so emptiness is the marker.
         return or_(column.is_(None), column == "")
 
@@ -624,7 +634,6 @@ def _retire_out_of_scope_digest_editions() -> int:
         retired = [row for row in rows if row.id not in delivered]
         for row in retired:
             row.status = digests.OUT_OF_SCOPE_STATUS
-            row.updated_at = utcnow()
         return len(retired)
 
 
@@ -679,7 +688,8 @@ def _clean_resolver_identity_claims() -> int:
             )
             for tool_name, username in affected_pairs:
                 legacy_edge_count += int(
-                    s.execute(
+                    s.connection()
+                    .execute(
                         statement,
                         {
                             "tool_name": tool_name,
@@ -688,13 +698,14 @@ def _clean_resolver_identity_claims() -> int:
                             "toolforge_method": AUTHOR_CLAIM_TOOLFORGE_MAINTAINER,
                             "display_method": AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME,
                         },
-                    ).rowcount
+                    )
+                    .rowcount
                     or 0
                 )
         maintainer_index.sync_author_claim_edges(s, tool_names=sorted(affected_tools))
         cache_count = 0
         if "user_tool_resolver_cache" in inspect(db.engine()).get_table_names():
-            cache_count = int(s.execute(text("DELETE FROM user_tool_resolver_cache")).rowcount or 0)
+            cache_count = int(s.connection().execute(text("DELETE FROM user_tool_resolver_cache")).rowcount or 0)
         return len(rows) + legacy_edge_count + int(cache_count or 0)
 
 
@@ -754,7 +765,7 @@ def _retire_legacy_toolforge_proofs() -> int:
 
 def _is_lock_contention(error: OperationalError) -> bool:
     """Report whether the database refused because another writer held the row."""
-    args = getattr(getattr(error, "orig", None), "args", ())
+    args: tuple[object, ...] = getattr(error.orig, "args", ())
     return bool(args) and args[0] in LOCK_CONTENTION_ERRNOS
 
 

@@ -639,7 +639,7 @@ SCHEMA_CREATE_ATTEMPTS = 2
 def _is_table_exists_error(error: BaseException) -> bool:
     """Say whether the database refused a CREATE because the table is there."""
     original = getattr(error, "orig", None)
-    args = getattr(original, "args", ()) if original is not None else ()
+    args: tuple[object, ...] = getattr(original, "args", ()) if original is not None else ()
     return bool(args) and args[0] == TABLE_EXISTS_ERRNO
 
 
@@ -771,7 +771,7 @@ def lock_contention_report(limit: int = 4) -> str:
 def is_transient_lock_error(error: BaseException) -> bool:
     """Return True when the database undid the work and inviting a retry."""
     original = getattr(error, "orig", None)
-    args = getattr(original, "args", ()) if original is not None else ()
+    args: tuple[object, ...] = getattr(original, "args", ()) if original is not None else ()
     return bool(args) and args[0] in TRANSIENT_LOCK_ERRNOS
 
 
@@ -787,18 +787,15 @@ def run_with_lock_retry(
     wraps a whole session_scope() rather than living inside one: by the time
     the error surfaces the transaction is already gone.
     """
-    last: BaseException | None = None
-    for attempt in range(max(1, attempts)):
+    attempt = 0
+    while True:
+        attempt += 1
         try:
             return work()
         except SQLAlchemyError as error:
-            if not is_transient_lock_error(error):
+            if not is_transient_lock_error(error) or attempt >= attempts:
                 raise
-            last = error
-            if attempt < attempts - 1:
-                sleep(LOCK_RETRY_BACKOFF_SECONDS * (attempt + 1))
-    # Every attempt lost the same race; surface the database's own error.
-    raise last
+            sleep(LOCK_RETRY_BACKOFF_SECONDS * attempt)
 
 
 @contextmanager
