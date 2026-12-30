@@ -323,6 +323,7 @@ def test_claim_create_signed_toolinfo_fetch_failure(client, monkeypatch):
     )
     assert resp.status_code == 400
     assert "Could not read signed toolinfo" in resp.get_json()["error"]
+    assert "fetch exploded" not in resp.get_data(as_text=True)
 
 
 def test_claim_create_signed_toolinfo_no_rows(client, monkeypatch):

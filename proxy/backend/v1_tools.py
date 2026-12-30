@@ -32,6 +32,7 @@ from backend.author_claims import (
     record_author_claim,
     toolforge_names_from_toolhub_tool,
 )
+from backend.failure_reporting import report_failure
 from backend.models import (
     ToolAuthorClaim,
     User,
@@ -52,7 +53,6 @@ from backend.sync import (
     SOURCE_LOCAL,
     SOURCE_OFFICIAL,
     SYNC_EVOLVED_REAL,
-    clean_error,
     clean_review_status,
 )
 from backend.toolinfo_control import (
@@ -289,8 +289,9 @@ def v1_tool_claim_create(name: str) -> Response:  # noqa: C901, PLR0911, PLR0912
                 return common.url_validation_bad("toolinfoUrl", url_error)
             try:
                 item = fetch_matching_item(toolinfo_url, tool_name)
-            except Exception as exc:  # noqa: BLE001 - normalize bounded external proof failures
-                return common.bad(f"Could not read signed toolinfo: {clean_error(str(exc)) or 'fetch failed'}")
+            except Exception:  # noqa: BLE001 - normalize bounded external proof failures
+                report_failure("fetch_signed_toolinfo")
+                return common.bad("Could not read signed toolinfo. Check the URL and tool name, then retry.")
             rows = compat.value("SIGNED_TOOLINFO_PROVIDER").verify(
                 s, stored_user, toolinfo=item, evidence_url=toolinfo_url
             )

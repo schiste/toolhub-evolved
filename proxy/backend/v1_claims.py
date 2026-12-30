@@ -16,6 +16,7 @@ from backend import (
 )
 from backend import v1_common as common
 from backend import v1_compat as compat
+from backend.failure_reporting import report_failure
 from backend.models import (
     utcnow,
 )
@@ -26,7 +27,6 @@ from backend.sync import (
     AUTHOR_CLAIM_TOOLFORGE_MAINTAINER,
     AUTHOR_CLAIM_TOOLHUB_WRITE_ACCESS,
     AUTHOR_CLAIM_TOOLINFO_URL_CONTROL,
-    clean_error,
     clean_int,
 )
 from backend.toolinfo_control import (
@@ -87,8 +87,9 @@ def v1_claim_verify(claim_id: int) -> Response:  # noqa: C901, PLR0911
         elif method == AUTHOR_CLAIM_SIGNED_TOOLINFO:
             try:
                 item = fetch_matching_item(row.evidence_url or "", row.tool_name)
-            except Exception as exc:  # noqa: BLE001 - normalize bounded external proof failures
-                return common.bad(f"Could not read signed toolinfo: {clean_error(str(exc)) or 'fetch failed'}")
+            except Exception:  # noqa: BLE001 - normalize bounded external proof failures
+                report_failure("fetch_signed_toolinfo")
+                return common.bad("Could not read signed toolinfo. Check the URL and tool name, then retry.")
             rows = compat.value("SIGNED_TOOLINFO_PROVIDER").verify(
                 s, stored_user, toolinfo=item, evidence_url=row.evidence_url
             )
