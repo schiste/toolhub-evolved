@@ -1,5 +1,5 @@
 {
-	"entry": ["public_html/main.js", "tools/smoke-server.mjs", "tests/e2e/*.spec.mjs"],
+	"entry": ["public_html/main.js", "tools/smoke-server.mjs", "tools/fail-listener-leaks.mjs", "tests/e2e/*.spec.mjs"],
 	"project": ["public_html/**/*.js", "tools/**/*.mjs", "tests/**/*.mjs", "*.js", "*.mjs"],
 	"ignore": ["tools/chau7-marketing-provider.mjs"],
 	"ignoreBinaries": ["coverage", "gitleaks"],

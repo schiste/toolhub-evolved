@@ -68,6 +68,10 @@ jobs:
               run: time node tools/check-browser-concurrency.mjs
             - name: Browser policy consistency
               run: time node tools/check-browser-policies.mjs
+            - name: Browser resource lifetime
+              run: |
+                  time node tools/check-browser-resources.mjs
+                  time node tools/check-transport-lifetime.mjs
             - name: Check browser lifecycle states
               run: time node tools/check-browser-lifecycles.mjs
             - name: Check browser architecture
@@ -116,6 +120,8 @@ jobs:
             - name: Feature docs in sync (docs/FEATURES.md generated from experiments list)
               run: node tools/feature-docs.mjs --check
             - name: Unit tests + coverage gate
+              env:
+                  NODE_OPTIONS: --import="${{ github.workspace }}/tools/fail-listener-leaks.mjs"
               run: npm run coverage
             # Mutation testing (Stryker) runs in its own workflow (.github/
             # workflows/mutation.yml) on a schedule + manual dispatch: a full-scope
