@@ -122,7 +122,7 @@ function isOfficialWikiTarget(value) {
  */
 function validateWikiTargets(id) {
 	clearFieldError(id);
-	const bad = fromCsv(fieldValue(id)).find((value) => !isOfficialWikiTarget(value));
+	const bad = fromCsv(fieldValue(id)).some((value) => !isOfficialWikiTarget(value));
 	if (bad) {
 		setFieldError(
 			id,
@@ -141,7 +141,7 @@ function clearWikiErrorWhenValid(id) {
 	const el = $input(`#${id}`);
 	if (!el) return;
 	el.addEventListener("input", () => {
-		const bad = fromCsv(fieldValue(id)).find((value) => !isOfficialWikiTarget(value));
+		const bad = fromCsv(fieldValue(id)).some((value) => !isOfficialWikiTarget(value));
 		if (!bad) clearFieldError(id);
 	});
 }
@@ -529,11 +529,10 @@ function duplicateRegion() {
 	</section>`;
 }
 
-/** @param {Tool} tool */
+/** @param {Pick<Tool, "name" | "title" | "maintainer" | "titleLanguage"> & Partial<Pick<Tool, "authors">>} tool */
 function renderDuplicateItem(tool) {
 	const title = tool.title || tool.name;
-	const maintainer =
-		tool.maintainer || (tool.authors && tool.authors[0]) || t("toolforms.unknownMaintainer", "Unknown maintainer");
+	const maintainer = tool.maintainer || tool.authors?.[0] || t("toolforms.unknownMaintainer", "Unknown maintainer");
 	return `<li class="dupes__item">
 		<a href="${esc(toolHref(tool.name))}">
 			<span class="dupes__name"${textAttrs(title, tool.titleLanguage)}>${esc(title)}</span>
@@ -605,8 +604,7 @@ function setupDuplicateSuggestions() {
 		/** @type {Tool[]} */
 		const candidates = [];
 		const add = (/** @type {Tool} */ tool) => {
-			// Stryker disable next-line ConditionalExpression,LogicalOperator: candidates come from the similarity index / nearestNeighbors, which only yield real tools with names — defensive guard.
-			if (!tool || !tool.name) return;
+			if (!tool.name) return;
 			if (typedName && normStr(tool.name) === typedName) return;
 			if (seen.has(tool.name)) return;
 			seen.add(tool.name);
@@ -615,6 +613,7 @@ function setupDuplicateSuggestions() {
 		const titleNeedle = normStr(typedTitle);
 		if (titleNeedle) {
 			for (const tool of index.tools) {
+				if (!tool) continue;
 				const titleText = normStr(tool.title);
 				const nameText = normStr(tool.name);
 				if (titleText.includes(titleNeedle) || nameText.includes(titleNeedle)) add(tool);
@@ -721,9 +720,9 @@ function setupToolCoreSubmit(form, { editing, name, current, changeReview }) {
 
 // Create/edit a tool's CORE fields. With a Toolhub session this publishes to
 // official Toolhub first; a rejected write is kept as an Evolved-local draft.
-/** @param {string | null} name */
-export async function viewToolForm(name) {
-	const editing = name !== null && name !== undefined;
+/** @param {string | null} [name] */
+export async function viewToolForm(name = null) {
+	const editing = name !== null;
 	/** @type {FormTool} */
 	let cur =
 		// Stryker disable next-line ObjectLiteral: this blank draft is only used in create mode, where every field renders as an empty control, so `{}` yields an identical form — equivalent.
@@ -1024,7 +1023,7 @@ async function addToolRegisterCrawlerUrl(url, out) {
 		const local = res?.local || {};
 		const officialId =
 			local.officialId ??
-			(res?.result === SYNC_STATUS.official && typeof res?.toolhub?.id === "number" ? res.toolhub.id : undefined);
+			(res?.result === SYNC_STATUS.official && typeof res.toolhub?.id === "number" ? res.toolhub.id : undefined);
 		const meta = lifecycleMeta(res);
 		if (typeof local.localId === "number") meta.localId = local.localId;
 		crawlerUrlAdd(local.url || url, officialId, meta);
@@ -1121,7 +1120,7 @@ function toolinfoControlWorkspace() {
 					toolinfoUrl
 				});
 				const challenge = response?.challenge;
-				if (!challenge?.id || !challenge?.token) {
+				if (!challenge?.id || !challenge.token) {
 					throw new Error(
 						t("toolforms.controlChallengeMissing", "The server did not return a usable challenge.")
 					);
@@ -1280,7 +1279,7 @@ export function toolRegistrationWorkspace() {
 					const local = res?.local || {};
 					const officialId =
 						local.officialId ??
-						(res?.result === SYNC_STATUS.official && typeof res?.toolhub?.id === "number"
+						(res?.result === SYNC_STATUS.official && typeof res.toolhub?.id === "number"
 							? res.toolhub.id
 							: undefined);
 					const meta = lifecycleMeta(res);

@@ -98,7 +98,7 @@ function setupListRetry(work) {
 		try {
 			const res = await officialWrite("POST", `/v1/write/lists/${encodeURIComponent(work.id)}/retry/`);
 			if (res?.result === SYNC_STATUS.localFallback) {
-				const local = res?.local && typeof res.local === "object" ? res.local : null;
+				const local = res.local && typeof res.local === "object" ? res.local : null;
 				demoListSave(
 					{
 						id: String(local?.id || work.id),
@@ -333,11 +333,11 @@ export async function viewFavorites() {
 // Create/edit a list. Official lists write to Toolhub; Evolved draft lists keep
 // using the overlay store as a local fallback.
 /**
- * @param {string | null} id
+ * @param {string | null} [id]
  * @returns {{ title: string, html: string, mount: () => void } | { title: string, html: string } | Promise<{ title: string, html: string, mount: () => void } | { title: string, html: string }>}
  */
-export function viewListEdit(id) {
-	const editing = id !== null && id !== undefined;
+export function viewListEdit(id = null) {
+	const editing = id !== null;
 	const localList = editing ? demoListGet(id) : null;
 	const src = localList || (editing ? null : demoListNew());
 	if (src) return renderListEdit(src, { editing, officialEditing: false });

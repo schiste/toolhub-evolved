@@ -1215,7 +1215,11 @@ test("mount create: clearing the URL field also clears the error", async () => {
 test("mount create: duplicate suggestions render from title match + neighbors", async () => {
 	vi.useFakeTimers();
 	h.getSimilarityIndex.mockResolvedValue({
-		tools: [toolFixture("citation-helper", { title: "Citation Helper" }), toolFixture("other", { title: "Other" })]
+		tools: [
+			null,
+			toolFixture("citation-helper", { title: "Citation Helper" }),
+			toolFixture("other", { title: "Other" })
+		]
 	});
 	h.nearestNeighbors.mockReturnValue([{ tool: toolFixture("near-tool", { title: "Near Tool" }) }]);
 	await mountToolForm(null);

@@ -97,7 +97,7 @@ function accountRelationshipCell(tool) {
 	/** @type {Set<"author" | "maintainer">} */
 	const roles = new Set();
 	for (const relationship of tool.accountRelationships || []) {
-		const role = relationship?.requestedRelationship || relationship?.type || "";
+		const role = relationship.requestedRelationship || relationship.type || "";
 		if (role === "author" || role === "maintainer") roles.add(role);
 	}
 	const ordered = /** @type {const} */ (["maintainer", "author"]).filter((role) => roles.has(role));

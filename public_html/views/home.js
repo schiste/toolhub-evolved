@@ -128,9 +128,13 @@ function writePersonalToolsCache(username, tools) {
 function intentAxisItems() {
 	return Object.entries(INTENT_AXES).map(([value, cfg]) => [value, cfg.label]);
 }
+/** @param {string} axis */
+function intentAxis(axis) {
+	return axis === "tasks" ? INTENT_AXES.tasks : INTENT_AXES.audiences;
+}
 /** @param {string} axis @returns {IntentOption[]} */
 function intentTermItems(axis) {
-	const cfg = INTENT_AXES[/** @type {keyof typeof INTENT_AXES} */ (axis)] || INTENT_AXES.audiences;
+	const cfg = intentAxis(axis);
 	return [["", cfg.anyLabel], ...cfg.options];
 }
 /** @returns {IntentOption[]} */
@@ -142,8 +146,7 @@ function projectItems() {
  * @param {string} value
  */
 function itemLabel(items, value) {
-	// Stryker disable next-line StringLiteral: every caller passes a value present in items; when value is falsy the matching row is items[0] (the empty-string option), so the `|| ""` fallback selects the same row — equivalent.
-	const hit = items.find(([v]) => v === (value || ""));
+	const hit = items.find(([v]) => v === value);
 	// Stryker disable next-line ConditionalExpression,LogicalOperator,StringLiteral: callers only pass values that exist in items, so `hit` is always found and this defensive fallback is unreachable.
 	return hit ? hit[1] : (items[0] && items[0][1]) || "";
 }
@@ -183,7 +186,7 @@ function intentStateFromContext(ctx) {
 /** @param {IntentState} state */
 function homeFilterParams(state) {
 	const params = new URLSearchParams();
-	const cfg = INTENT_AXES[/** @type {keyof typeof INTENT_AXES} */ (state.axis)] || INTENT_AXES.audiences;
+	const cfg = intentAxis(state.axis);
 	if (state.term) params.set(cfg.param, state.term);
 	if (state.wiki) params.set("wiki__term", state.wiki);
 	return params;
@@ -204,8 +207,7 @@ function searchHrefForState(state) {
 function toolMatchesIntent(t, state) {
 	if (state.term) {
 		const values = state.axis === "tasks" ? t.tasks : t.audiences;
-		// Stryker disable next-line ArrayDeclaration: normalizeTool always yields arrays for tasks/audiences, so the `|| []` fallback is never taken — equivalent.
-		if (!(values || []).includes(state.term)) return false;
+		if (!values.includes(state.term)) return false;
 	}
 	if (state.wiki && !wikiMatches(t.forWikis, state.wiki)) return false;
 	return true;
@@ -220,7 +222,7 @@ function dedupeTools(tools) {
 	/** @type {Tool[]} */
 	const out = [];
 	for (const t of tools) {
-		if (!t || !t.name || seen.has(t.name)) continue;
+		if (!t.name || seen.has(t.name)) continue;
 		seen.add(t.name);
 		out.push(t);
 	}
@@ -451,7 +453,7 @@ function renderHomeMain(model, state) {
 export async function viewFeaturedTools() {
 	const rawLists = await paginate("/lists/", { featured: "true" }, { pageSize: 30, maxPages: 10 });
 	const lists = rawLists.map((list) => normalizeList(list));
-	const tools = dedupeTools(lists.flatMap((list) => list.tools || []));
+	const tools = dedupeTools(lists.flatMap((list) => list.tools));
 	await Promise.all([
 		attachEndorsements(tools, { defer: true }),
 		attachEvolvedSummaries(tools, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
@@ -482,7 +484,7 @@ async function composedHomeModel() {
 	const recentTools = (isJsonArray(data.recentTools) ? data.recentTools : [])
 		.filter((tool) => isJsonRecord(tool))
 		.map((tool) => normalizeTool(tool));
-	const featured = dedupeTools(lists.flatMap((l) => l.tools || []));
+	const featured = dedupeTools(lists.flatMap((l) => l.tools));
 	if (featured.length === 0 && recentTools.length === 0) return null;
 	// Seed before attaching, so neither call needs the network.
 	seedEvolvedSummaries(data.summaries || {});
@@ -545,13 +547,9 @@ async function homeSectionsModel(state) {
 			attachEvolvedSummaries(featured, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
 		]);
 		const matchingNames = new Set(featured.map((t) => t.name));
-		lists = lists.filter((l) =>
-			// Stryker disable next-line ArrayDeclaration: normalizeList always sets `tools` to an array, so the `|| []` fallback is never taken — equivalent.
-			(l.tools || []).some((t) => matchingNames.has(t.name) || toolMatchesIntent(t, state))
-		);
+		lists = lists.filter((l) => l.tools.some((t) => matchingNames.has(t.name) || toolMatchesIntent(t, state)));
 	} else {
-		// Stryker disable next-line ArrayDeclaration: normalizeList always sets `tools` to an array, so the `|| []` fallback is never taken — equivalent.
-		featured = dedupeTools(lists.flatMap((l) => l.tools || []));
+		featured = dedupeTools(lists.flatMap((l) => l.tools));
 		if (featured.length === 0 && fallbackTools.length > 0) featured = fallbackTools.slice(0, 8);
 		await Promise.all([
 			attachEndorsements(featured, { defer: true }),
