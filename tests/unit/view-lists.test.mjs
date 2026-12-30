@@ -1492,3 +1492,17 @@ test("list race: retry owns the list until completion and cannot redirect a new 
 	assert.equal(h.officialWrite.mock.calls.length, 1);
 	assert.equal(h.navigateTo.mock.calls.length, 0);
 });
+
+test.each(["save", "retry"])("list %s invalidates official reads without deleting newer drafts", async (action) => {
+	const { publishList, retryListPublication } = await import("../../public_html/lib/core/list-publishing.js");
+	const draft = { id: "demo-1", title: "Submitted", description: "", tools: [] };
+	const publish = () => (action === "save" ? publishList(draft, false) : retryListPublication(draft));
+	for (const result of [localFallbackResponse("busy"), { result: "official" }]) {
+		h.demoListGet.mockReturnValueOnce(draft).mockReturnValueOnce({ ...draft, title: "Newer" });
+		h.officialWrite.mockResolvedValueOnce(result);
+		assert.equal(await publish(), result);
+		assert.equal(h.demoListDelete.mock.calls.length, 0);
+		assert.equal(h.demoListSave.mock.calls.length, 0);
+		assert.equal(h.clearApiCache.mock.calls.length, result.result === "official" ? 1 : 0);
+	}
+});

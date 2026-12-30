@@ -24,19 +24,31 @@ function storeListResult(work, res) {
 	);
 }
 
+/** Invalidate successful writes even when a newer draft now owns local storage.
+ * @param {ListDraft} submitted
+ * @param {string} version
+ * @param {Awaited<ReturnType<typeof officialWrite>>} res
+ * @param {"retry"|"create"|"edit"} action
+ */
+function finishListPublication(submitted, version, res, action) {
+	const fallback = res?.result === SYNC_STATUS.localFallback;
+	if (!fallback) clearApiCache();
+	if (version === JSON.stringify(demoListGet(submitted.id))) {
+		if (fallback || (action !== "retry" && res?.local && typeof res.local === "object")) {
+			storeListResult(submitted, res);
+		} else if (action !== "edit") {
+			demoListDelete(submitted.id);
+		}
+	}
+	return res;
+}
+
 /** @param {ListDraft} work */
 export async function retryListPublication(work) {
 	const submitted = structuredClone(work);
 	const version = JSON.stringify(demoListGet(submitted.id));
 	const res = await officialWrite("POST", `${listPath(work.id)}retry/`);
-	if (version !== JSON.stringify(demoListGet(submitted.id))) return res;
-	if (res?.result === SYNC_STATUS.localFallback) {
-		storeListResult(submitted, res);
-	} else {
-		demoListDelete(submitted.id);
-		clearApiCache();
-	}
-	return res;
+	return finishListPublication(submitted, version, res, "retry");
 }
 
 /** @param {ListDraft} work @param {boolean} editing */
@@ -51,11 +63,7 @@ export async function publishList(work, editing) {
 		tools: work.tools,
 		comment: "Published from Toolhub Evolved"
 	});
-	if (version !== JSON.stringify(demoListGet(submitted.id))) return res;
-	if (res?.local && typeof res.local === "object") storeListResult(submitted, res);
-	else if (!editing) demoListDelete(submitted.id);
-	if (res?.result !== SYNC_STATUS.localFallback) clearApiCache();
-	return res;
+	return finishListPublication(submitted, version, res, editing ? "edit" : "create");
 }
 
 /** @param {string} id */

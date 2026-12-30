@@ -21,7 +21,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 - [x] #1 Implicit state machines and lifecycle flags (Red)
 - [x] #7 Error swallowing and silent failures (Green)
 - [x] #8 Races and concurrency hazards (Red)
-- [ ] #9 Duplicate business logic and semantic drift (Red)
+- [x] #9 Duplicate business logic and semantic drift (Red)
 
 ## Wave 4 — Latency, CPU and memory
 
@@ -1199,3 +1199,10 @@ Approved narrow policies only. Use pure field and visibility functions for histo
 - Three tests reproduced changes to delivery language, cadence or channel during recipient lookup. The locked recipient now meets the same terms as the queued subscription. Invalid proof attempts still commit before returning an error. Directory links preserve the people limit alias. Shared grade labels retain the existing 85, 70 and 50 thresholds.
 - Gadget and user script jobs share ownership, retirement and ordered ID traversal. Public relationship evidence now uses the same expiry, role and verification policy on tool and person pages. Source parsers and private reconciliation remain independent.
 - Local runs passed 78 publication cases, 29 Toolinfo cases, 166 directory and common helper cases, 43 consent and account proof cases and 122 wiki and evidence cases. The wiki changes covered 106 changed statements and 22 changed branches. All five typecheck groups passed. The browser remains open in #9.
+
+#### Phases B–D — browser policy consistency
+
+- The gate detected 15 initial browser policy violations and 12 presentation sites. Synthetic tests include direct formatter calls, ad hoc page sizes, field indexing, stale publication returns and deletion without the shared viewer policy. The final gate passed in 1.02 seconds. Timings vary with host load.
+- Tool detail and edit views require the same manager audience to display and bind official deletion. Missing viewer context hides the action. Server authorization remains authoritative. Successful list writes invalidate reads even when newer local edits must survive. Both directory forms apply the same page sizes as their routes. Catalog labels only use own keys.
+- Numbers, dates and title sorting use the selected application locale. Digest dates remain UTC. Editor and generator share URL parsing, wiki target matching and the 255-character bound. The existing wiki schema pattern permits domains with extra prefix text. It is preserved for compatibility and is not an outbound network permission check.
+- Local runs passed 45 build tests, 42 source and 16 production browser cases. All 34 production modules linked. JavaScript measured 1,292 KB against 1,750 KB. Lint, types, spelling, budgets and duplication checks passed. Both local coverage runs passed 1,640 tests but exceeded the existing 30-second ESLint setup timeout for the remaining six. Those six passed in isolation. No timeout or coverage threshold was relaxed. Require the complete CI suite before merging.
