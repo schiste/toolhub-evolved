@@ -10,6 +10,7 @@
 {"module":"public_html.views.search-people","symbol":"personHref","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wg4xwddqhkprvdwlscw6ofiisq","file":"public_html/views/search-people.js"}
 {"module":"public_html.views.search-people","symbol":"profiles.join","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:52rjru6lhfbb5eaw7s2ppootwy","file":"public_html/views/search-people.js"}
 {"module":"public_html.views.search-people","symbol":"query.trim","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ih7tnf6yresrwbhus6itnuyucq","file":"public_html/views/search-people.js"}
+{"module":"public_html.views.search-people","symbol":"reportFailure","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qq7pgudyy57vaxwufwrgtk4zba","file":"public_html/views/search-people.js"}
 {"module":"public_html.views.search-people","symbol":"searchCommunity","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:f72itaimuvonvciz4aytcn4zea","file":"public_html/views/search-people.js"}
 {"module":"public_html.views.search-people","symbol":"searchCommunity","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:okhodovgxp2q4bgvoy52e7oldq","file":"public_html/views/search-people.js"}
 {"module":"public_html.views.search-people","symbol":"searchPeoplePreview","kind":"function","node_id":"function:schiste/toolhub-evolved:xfts73flkhefxjqtllhhhhhavm","file":"public_html/views/search-people.js"}
