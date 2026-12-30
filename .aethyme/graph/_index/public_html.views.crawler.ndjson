@@ -10,7 +10,6 @@
 {"module":"public_html.views.crawler","symbol":"Number","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ievg6fc3qlv5wdxw4rvr2qet34","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"Number.isFinite","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jrfcoc5hhlkiculxipiybv7nnu","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"Number.isNaN","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wv5sdebgc2rrafv7ffo6bfw6g4","file":"public_html/views/crawler.js"}
-{"module":"public_html.views.crawler","symbol":"apiGet","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dc6ak7o22ibdrm2hrvvmtspwhq","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"crawlerContent","kind":"function","node_id":"function:schiste/toolhub-evolved:v6nvutfz7sxrkeeexa46m7gdrm","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"crawlerDateLabel","kind":"function","node_id":"function:schiste/toolhub-evolved:okb3cld46na3zknbf3cvuikh2y","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"crawlerDateLabel","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hadugdb3lf5brep57o64soifze","file":"public_html/views/crawler.js"}
@@ -31,12 +30,12 @@
 {"module":"public_html.views.crawler","symbol":"fmt","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4xabnuvmjh3x3jrrr25garcia4","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"fmt","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jivrsf5uzzf5zmjxvdvonwf3ja","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"fmt","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:y3yxkldtcnwsh6szyzkddlt6hu","file":"public_html/views/crawler.js"}
-{"module":"public_html.views.crawler","symbol":"isJsonRecord","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cen6nuobssklc2xicrrkjfa2v4","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"metaItem","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2gg4n354ybahaufopa5na4rgcy","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"metaItem","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:m2ukws5txsl6vugsujb2nskyxy","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"metaItem","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xmzy6hqf7enbp4oycgvjihq2ke","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"points.at","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ac3hzwxpl2kovinbzfog2p3e3e","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"points.map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:v2n5bexf42p2i7jbcrq2kpprwu","file":"public_html/views/crawler.js"}
+{"module":"public_html.views.crawler","symbol":"recentCrawls","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mdsdrdrvlz4q5k2pjpyit6qg3m","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"runs.filter","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5i4clyc6ynou5iit4ktzo5yyju","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"runs.map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:krix6htrt34xcmc6lvkpfdppce","file":"public_html/views/crawler.js"}
 {"module":"public_html.views.crawler","symbol":"skeletonLine","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:m43nn4waq4vvfzp2uaksdaljxy","file":"public_html/views/crawler.js"}
