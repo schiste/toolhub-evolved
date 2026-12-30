@@ -11,14 +11,13 @@ import hashlib
 import json
 import re
 from datetime import UTC, datetime
-from typing import Any
 from urllib.parse import quote, unquote, urlparse
 from uuid import uuid4
 
 from flask import Response, abort, jsonify, request, session
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
-from sqlalchemy.sql import Select
+from sqlalchemy.sql import ColumnElement, Select
 
 from backend import (
     activity_privacy,
@@ -209,7 +208,7 @@ PUBLIC_JSON_CACHE_SECONDS = 5 * 60
 PUBLIC_JSON_STALE_IF_ERROR_SECONDS = 24 * 60 * 60
 
 
-def parse_iso(value: Any) -> datetime:  # noqa: ANN401 — untrusted JSON in
+def parse_iso(value: object) -> datetime:
     """Client ISO timestamp → naive UTC datetime (now() when absent/invalid)."""
     try:
         parsed = datetime.fromisoformat(str(value))
@@ -218,14 +217,14 @@ def parse_iso(value: Any) -> datetime:  # noqa: ANN401 — untrusted JSON in
     return parsed if parsed.tzinfo is None else parsed.astimezone(UTC).replace(tzinfo=None)
 
 
-def parse_optional_iso(value: Any) -> datetime | None:  # noqa: ANN401 — untrusted JSON in
+def parse_optional_iso(value: object) -> datetime | None:
     """Client ISO timestamp → naive UTC datetime, preserving absence."""
     if value in (None, ""):
         return None
     return parse_iso(value)
 
 
-def payload_value(payload: dict, camel: str, snake: str | None = None) -> Any:  # noqa: ANN401
+def payload_value(payload: dict, camel: str, snake: str | None = None) -> object:
     """Read either frontend camelCase or backend snake_case metadata keys."""
     if camel in payload:
         return payload.get(camel)
@@ -237,7 +236,7 @@ def clean_name(value: object) -> str | None:
     return value[:MAX_NAME] if value else None
 
 
-def public_json_response(payload: dict[str, Any], *, max_age: int = PUBLIC_JSON_CACHE_SECONDS) -> Response:
+def public_json_response(payload: dict[str, object], *, max_age: int = PUBLIC_JSON_CACHE_SECONDS) -> Response:
     """Return cacheable JSON with an ETag validator for public local-data endpoints."""
     body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     etag = f'"{hashlib.sha256(body).hexdigest()}"'
@@ -251,7 +250,7 @@ def public_json_response(payload: dict[str, Any], *, max_age: int = PUBLIC_JSON_
 
 
 def bad(error: str, validation_errors: list | None = None) -> Response:
-    payload: dict[str, Any] = {"error": error}
+    payload: dict[str, object] = {"error": error}
     if validation_errors:
         payload["lastError"] = error
         payload["validationErrors"] = validation_errors
@@ -260,7 +259,7 @@ def bad(error: str, validation_errors: list | None = None) -> Response:
     return resp
 
 
-def author_claim_owned_by(user: User) -> object:
+def author_claim_owned_by(user: User) -> ColumnElement[bool]:
     """Match stable account ownership, with a narrow legacy username fallback."""
     return or_(
         ToolAuthorClaim.user_id == user.id,
@@ -268,7 +267,7 @@ def author_claim_owned_by(user: User) -> object:
     )
 
 
-def author_key_owned_by(user: User) -> object:
+def author_key_owned_by(user: User) -> ColumnElement[bool]:
     """Match stable account ownership, with a narrow legacy username fallback."""
     return or_(
         ToolAuthorKey.user_id == user.id,
@@ -276,7 +275,7 @@ def author_key_owned_by(user: User) -> object:
     )
 
 
-def url_validation_message(value: Any, *, label: str, https_only: bool = True) -> str | None:  # noqa: ANN401
+def url_validation_message(value: object, *, label: str, https_only: bool = True) -> str | None:
     """Validate URL-shaped write inputs before they reach Toolhub or crawler code."""
     message = None
     if not isinstance(value, str) or not value.strip():
@@ -348,7 +347,7 @@ def summary_dimension(  # noqa: PLR0913, PLR0917 - explicit fields keep scoring 
     *,
     confidence: float = 0.5,
     source: str = SOURCE_LOCAL,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     bounded = bounded_score(score) if score is not None else None
     return {
         "key": key,
@@ -364,7 +363,7 @@ def summary_dimension(  # noqa: PLR0913, PLR0917 - explicit fields keep scoring 
     }
 
 
-def latest_public_health_core_statement(tool_name: str) -> Select[tuple[SourceAnalysisReport]]:
+def latest_public_health_core_statement(tool_name: str) -> Select[SourceAnalysisReport]:
     return (
         select(SourceAnalysisReport)
         .where(
@@ -381,7 +380,7 @@ def latest_public_health_core_statement(tool_name: str) -> Select[tuple[SourceAn
     )
 
 
-def source_repository_summary(report: dict[str, Any]) -> dict[str, Any] | None:
+def source_repository_summary(report: dict[str, object]) -> dict[str, object] | None:
     context = report.get("repositoryContext")
     context = context if isinstance(context, dict) else {}
     repository = context.get("repository")
@@ -389,7 +388,7 @@ def source_repository_summary(report: dict[str, Any]) -> dict[str, Any] | None:
     if not repository:
         return None
 
-    summary: dict[str, Any] = {}
+    summary: dict[str, object] = {}
     for key in (
         "url",
         "branch",
@@ -424,7 +423,7 @@ def source_repository_summary(report: dict[str, Any]) -> dict[str, Any] | None:
 MAX_PUBLIC_TECHNOLOGIES = 20
 
 
-def source_technology_summary(report: dict[str, Any]) -> list[dict[str, Any]]:
+def source_technology_summary(report: dict[str, object]) -> list[dict[str, object]]:
     """Collect the declared version behind each detected technology.
 
     A technology the manifests say nothing about is left out rather than
@@ -443,7 +442,7 @@ def source_technology_summary(report: dict[str, Any]) -> list[dict[str, Any]]:
     """
     rows = report.get("technology")
     rows = rows if isinstance(rows, list) else []
-    summary: list[dict[str, Any]] = []
+    summary: list[dict[str, object]] = []
     for row in rows:
         if not isinstance(row, dict):
             continue
@@ -453,7 +452,7 @@ def source_technology_summary(report: dict[str, Any]) -> list[dict[str, Any]]:
         spec = str(specs[0]) if len(specs) == 1 else ""
         if not version and not spec:
             continue
-        entry: dict[str, Any] = {"value": str(row.get("value") or ""), "label": str(row.get("label") or "")}
+        entry: dict[str, object] = {"value": str(row.get("value") or ""), "label": str(row.get("label") or "")}
         if version:
             entry["version"] = version
         if spec:
@@ -464,11 +463,11 @@ def source_technology_summary(report: dict[str, Any]) -> list[dict[str, Any]]:
     return summary
 
 
-def latest_public_health_core(s: Any, tool_name: str) -> dict[str, Any] | None:  # noqa: ANN401 - SQLAlchemy session
+def latest_public_health_core(s: Session, tool_name: str) -> dict[str, object] | None:
     row = s.execute(latest_public_health_core_statement(tool_name)).scalars().first()
     report = row.report if row is not None and isinstance(row.report, dict) else {}
     health_core = report.get("healthCore") if isinstance(report.get("healthCore"), dict) else None
-    if not health_core:
+    if row is None or not health_core:
         return None
     return {
         "score": clean_int(health_core.get("score")),
@@ -488,7 +487,7 @@ def latest_public_health_core(s: Any, tool_name: str) -> dict[str, Any] | None: 
     }
 
 
-def health_target_dimension(health: ToolHealthTarget | None) -> dict[str, Any] | None:
+def health_target_dimension(health: ToolHealthTarget | None) -> dict[str, object] | None:
     if health is None:
         return None
     status = str(health.last_status or "unknown")
@@ -521,7 +520,7 @@ def maintainer_activity_label(activity_status: str, summary_status: str) -> str:
     return "unknown"
 
 
-def maintainer_dimension(summary: dict[str, Any]) -> dict[str, Any]:
+def maintainer_dimension(summary: dict[str, object]) -> dict[str, object]:
     counts = summary.get("healthCounts")
     counts = counts if isinstance(counts, dict) else {}
     people = summary.get("people")
@@ -563,16 +562,25 @@ def maintainer_dimension(summary: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _health_number(value: object) -> float:
+    if not isinstance(value, (int, float, str)):
+        msg = "expected a numeric health component"
+        raise TypeError(msg)
+    return float(value)
+
+
 def health_summary_from_dimensions(
     tool_name: str,
-    dimensions: list[dict[str, Any]],
+    dimensions: list[dict[str, object]],
     *,
-    source_health: dict[str, Any] | None,
-) -> dict[str, Any]:
+    source_health: dict[str, object] | None,
+) -> dict[str, object]:
     included = [item for item in dimensions if item.get("includedInScore") and item.get("score") is not None]
-    weight = sum(float(item.get("weight") or 0) for item in included)
+    weight = sum(_health_number(item.get("weight") or 0) for item in included)
     score = (
-        round(sum(float(item["score"]) * float(item.get("weight") or 0) for item in included) / weight)
+        round(
+            sum(_health_number(item["score"]) * _health_number(item.get("weight") or 0) for item in included) / weight
+        )
         if weight
         else None
     )
@@ -582,7 +590,7 @@ def health_summary_from_dimensions(
         "grade": score_grade(score),
         "status": health_status(score),
         "confidence": (
-            round(weight / sum(float(item.get("weight") or 0) for item in dimensions), 2) if dimensions else 0
+            round(weight / sum(_health_number(item.get("weight") or 0) for item in dimensions), 2) if dimensions else 0
         ),
         "dimensions": dimensions,
         "sourceHealth": source_health,
@@ -610,7 +618,7 @@ def tool_names_from_request() -> list[str]:
     return out[:TOOL_SUMMARY_MAX_NAMES]
 
 
-def build_local_tool_summary(s: Any, tool_name: str) -> dict[str, Any]:  # noqa: ANN401 - SQLAlchemy session
+def build_local_tool_summary(s: Session, tool_name: str) -> dict[str, object]:
     maintainer_index.sync_author_claim_edges(s, tool_names=[tool_name])
     person_ids = {
         row[0]
@@ -621,7 +629,7 @@ def build_local_tool_summary(s: Any, tool_name: str) -> dict[str, Any]:  # noqa:
     people_index.refresh_activity_summaries(s, person_ids=person_ids)
     maintainer_summary = maintainer_index.public_tool_summary(s, tool_name)
     source_health = latest_public_health_core(s, tool_name)
-    dimensions: list[dict[str, Any]] = []
+    dimensions: list[dict[str, object]] = []
     if source_health:
         dimensions.append(
             summary_dimension(
@@ -631,7 +639,7 @@ def build_local_tool_summary(s: Any, tool_name: str) -> dict[str, Any]:  # noqa:
                 1.5,
                 str(source_health.get("stewardshipStatus") or source_health.get("grade") or "unknown"),
                 "Latest approved deterministic source-analysis health core.",
-                confidence=float(source_health.get("confidence") or 0.1),
+                confidence=_health_number(source_health.get("confidence") or 0.1),
                 source=SOURCE_LOCAL,
             )
         )
@@ -660,7 +668,7 @@ def build_local_tool_summary(s: Any, tool_name: str) -> dict[str, Any]:  # noqa:
     }
 
 
-def clean_author_key_id(value: Any) -> str | None:  # noqa: ANN401 - untrusted JSON
+def clean_author_key_id(value: object) -> str | None:
     """Return a valid author-key id for signed toolinfo metadata."""
     text_value = str(value or "").strip()
     return text_value if AUTHOR_KEY_ID_RE.fullmatch(text_value) else None
@@ -813,7 +821,7 @@ def safe_failure_activity_payload(payload: dict) -> dict:
 
 
 def emit_structured_activity(  # noqa: PLR0913 - activity rows need explicit queryable fields
-    s: Any,  # noqa: ANN401 - SQLAlchemy Session
+    s: Session,
     user: User,
     *,
     action: str,
@@ -998,7 +1006,7 @@ def verify_control_challenge_record(
 ME_TOOLS_SUMMARY_LIMIT = 50
 
 
-def profile_payload(profile: PersonProfile | None, person: Person) -> dict[str, Any]:
+def profile_payload(profile: PersonProfile | None, person: Person) -> dict[str, object]:
     return {
         "personId": person.public_id,
         "displayName": person.display_name,
@@ -1014,7 +1022,7 @@ def profile_payload(profile: PersonProfile | None, person: Person) -> dict[str, 
     }
 
 
-def merged_maps(kind_rows: list[Any], viewer_uid: int | None = None) -> dict[str, dict]:
+def merged_maps(kind_rows: list[ToolOverlay], viewer_uid: int | None = None) -> dict[str, dict]:
     """Merge rows (any user) into {tool_name: payload}.
 
     Rows arrive oldest first, so the most recently modified contribution wins
@@ -1042,7 +1050,7 @@ def merged_maps(kind_rows: list[Any], viewer_uid: int | None = None) -> dict[str
     return out
 
 
-def assemble_overlay(uid: int) -> dict[str, Any]:
+def assemble_overlay(uid: int) -> dict[str, object]:
     with db.session_scope() as s:
         favorites = [
             f.tool_name

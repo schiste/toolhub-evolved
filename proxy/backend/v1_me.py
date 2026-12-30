@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-from typing import Any
 from urllib.parse import urlparse
 
 from flask import Blueprint, Response, jsonify
@@ -71,7 +70,7 @@ def v1_me_claims() -> Response:
         return jsonify({"claims": [common.claim_payload(row) for row in rows]})
 
 
-def _relationship_claim(relationship: ToolPersonRelationship) -> dict[str, Any]:
+def _relationship_claim(relationship: ToolPersonRelationship) -> dict[str, object]:
     """Adapt one resolved graph edge to the account-workbench claim contract."""
     method = (
         AUTHOR_CLAIM_TOOLFORGE_MAINTAINER
@@ -89,7 +88,7 @@ def _relationship_claim(relationship: ToolPersonRelationship) -> dict[str, Any]:
     }
 
 
-def _canonical_account_tools(user: User) -> dict[str, Any]:
+def _canonical_account_tools(user: User) -> dict[str, object]:
     """Return exactly the relationship graph used by public person profiles."""
     with db.session_scope() as session:
         stored_user = session.get(User, user.id)
@@ -131,7 +130,7 @@ def _canonical_account_tools(user: User) -> dict[str, Any]:
                 )
             ).scalars()
         )
-        claims_by_tool: dict[str, list[dict[str, Any]]] = {}
+        claims_by_tool: dict[str, list[dict[str, object]]] = {}
         for claim in stored_claims:
             claims_by_tool.setdefault(claim.tool_name, []).append(common.claim_payload(claim))
         relationships_by_tool: dict[str, list[ToolPersonRelationship]] = {}
@@ -140,8 +139,8 @@ def _canonical_account_tools(user: User) -> dict[str, Any]:
         candidates = {name: {"tool": records[name]} for name in names if name in records}
         discoveries = toolinfo_discovery.ensure_pending_for_candidates(candidates)
         sources = toolinfo_sources.sources_for_tools(names)
-        verified: list[dict[str, Any]] = []
-        possible: list[dict[str, Any]] = []
+        verified: list[dict[str, object]] = []
+        possible: list[dict[str, object]] = []
         bindings = list(
             session.execute(
                 select(PersonAccountBinding)
@@ -179,7 +178,7 @@ def _canonical_account_tools(user: User) -> dict[str, Any]:
                 continue
             edges = relationships_by_tool[name]
             edge_claims = [_relationship_claim(edge) for edge in edges]
-            item = {
+            item: dict[str, object] = {
                 "tool": record,
                 "matchedAuthorNames": [person.display_name],
                 "searchTerms": ["canonical-relationship-graph"],
@@ -215,11 +214,13 @@ def _canonical_account_tools(user: User) -> dict[str, Any]:
         }
 
 
-def _tool_summaries(payload: dict[str, Any]) -> dict[str, Any]:
+def _tool_summaries(payload: dict[str, object]) -> dict[str, dict[str, object]]:
     names = [
         item["tool"]["name"]
         for bucket in ("verified", "possible")
-        for item in payload.get(bucket, [])
+        for rows in [payload.get(bucket)]
+        if isinstance(rows, list)
+        for item in rows
         if isinstance(item, dict) and isinstance(item.get("tool"), dict) and item["tool"].get("name")
     ][: common.ME_TOOLS_SUMMARY_LIMIT]
     if not names:
@@ -315,7 +316,7 @@ def v1_me_wiki_user_scripts() -> Response:
                 select(CatalogToolProjection).where(CatalogToolProjection.tool_name.in_(names or {""}))
             ).scalars()
         }
-        entries: list[dict[str, Any]] = []
+        entries: list[dict[str, object]] = []
         for name in names:
             canonical = canonical_by_name.get(name)
             if canonical is None or not isinstance(canonical.record, dict):
@@ -387,7 +388,7 @@ def v1_me_wiki_user_scripts() -> Response:
     return response
 
 
-def _profile_url(value: Any) -> str:  # noqa: ANN401 - JSON input
+def _profile_url(value: object) -> str:
     clean = str(value or "").strip()[:2000]
     if not clean:
         return ""

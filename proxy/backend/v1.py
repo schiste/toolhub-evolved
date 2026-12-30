@@ -16,7 +16,6 @@ import json
 import re
 from datetime import UTC, datetime
 from email.utils import format_datetime
-from typing import Any
 from urllib.parse import quote, unquote, urlencode
 from xml.sax.saxutils import escape as xml_escape
 
@@ -133,7 +132,7 @@ def _site_url(path: str) -> str:
     return f"{_public_base_url()}{path if path.startswith('/') else '/' + path}"
 
 
-def _feed_text(value: Any, fallback: str = "") -> str:  # noqa: ANN401 - Toolhub payloads are heterogeneous JSON
+def _feed_text(value: object, fallback: str = "") -> str:
     if isinstance(value, dict):
         for key in ("en", "mul"):
             candidate = value.get(key)
@@ -149,7 +148,7 @@ def _feed_text(value: Any, fallback: str = "") -> str:  # noqa: ANN401 - Toolhub
     return text_value or fallback
 
 
-def _rss_date(value: Any) -> str:  # noqa: ANN401 - accepts ISO strings and datetime values
+def _rss_date(value: object) -> str:
     dt = value if isinstance(value, datetime) else common.parse_optional_iso(value)
     if dt is None:
         dt = utcnow()
@@ -157,7 +156,7 @@ def _rss_date(value: Any) -> str:  # noqa: ANN401 - accepts ISO strings and date
     return format_datetime(dt, usegmt=True)
 
 
-def _rss_item(title: str, link: str, description: str, published: Any, guid: str) -> dict[str, str]:  # noqa: ANN401
+def _rss_item(title: str, link: str, description: str, published: object, guid: str) -> dict[str, str]:
     return {
         "title": title,
         "link": link,
@@ -198,7 +197,8 @@ def _rss_response(title: str, description: str, link_path: str, items: list[dict
     return resp
 
 
-def _feed_payload(path: str, params: dict[str, object] | None = None) -> list[dict[str, Any]]:
+def _feed_payload(path: str, params: dict[str, str | int] | None = None) -> list[dict[str, object]]:
+    payload: object
     if path.rstrip("/") == "/api/recent":
         payload = catalog_read.collection_payload("/api/recent/", params or {})
     elif path.rstrip("/") == "/api/lists":
@@ -222,12 +222,12 @@ def _upstream_feed_error(exc: Exception) -> Response:
     return resp
 
 
-def _recent_feed_item(row: dict[str, Any]) -> dict[str, str]:
+def _recent_feed_item(row: dict[str, object]) -> dict[str, str]:
     content_type = _feed_text(row.get("content_type"), "item")
     content_id = _feed_text(row.get("content_id"))
     title = _feed_text(row.get("content_title"), content_id or "Toolhub item")
     action = "Updated" if row.get("parent_id") else "Created"
-    username = _feed_text(row.get("user", {}).get("username") if isinstance(row.get("user"), dict) else "", "system")
+    username = _feed_text(user.get("username") if isinstance(user := row.get("user"), dict) else "", "system")
     comment = _feed_text(row.get("comment"))
     path = (
         f"/tools/{quote(content_id, safe='')}"
@@ -244,7 +244,7 @@ def _recent_feed_item(row: dict[str, Any]) -> dict[str, str]:
     return _rss_item(f"{action} {content_type}: {title}", _site_url(path), detail, row.get("timestamp"), guid)
 
 
-def _tool_feed_item(row: dict[str, Any]) -> dict[str, str]:
+def _tool_feed_item(row: dict[str, object]) -> dict[str, str]:
     name = _feed_text(row.get("name"))
     title = _feed_text(row.get("title"), name or "Toolhub tool")
     description = _feed_text(row.get("description"), f"Toolhub tool {name or title}.")
@@ -254,7 +254,7 @@ def _tool_feed_item(row: dict[str, Any]) -> dict[str, str]:
     return _rss_item(title, link, description, modified, guid)
 
 
-def _list_feed_item(row: dict[str, Any]) -> dict[str, str]:
+def _list_feed_item(row: dict[str, object]) -> dict[str, str]:
     list_id = _feed_text(row.get("id"))
     title = _feed_text(row.get("title"), f"Toolhub list {list_id}")
     description = _feed_text(row.get("description"), f"Toolhub list {title}.")
@@ -263,9 +263,9 @@ def _list_feed_item(row: dict[str, Any]) -> dict[str, str]:
     return _rss_item(title, link, description, modified, f"toolhub-list:{list_id or title}")
 
 
-def _revision_feed_item(row: dict[str, Any], *, label: str, history_path: str, kind: str) -> dict[str, str]:
+def _revision_feed_item(row: dict[str, object], *, label: str, history_path: str, kind: str) -> dict[str, str]:
     revision_id = _feed_text(row.get("id"), _feed_text(row.get("timestamp"), "revision"))
-    username = _feed_text(row.get("user", {}).get("username") if isinstance(row.get("user"), dict) else "", "system")
+    username = _feed_text(user.get("username") if isinstance(user := row.get("user"), dict) else "", "system")
     comment = _feed_text(row.get("comment"))
     description = f"Revision by {username}."
     if comment:
@@ -460,7 +460,7 @@ def v1_debug_forwarded() -> Response:
 
 @v1_bp.route("/v1/issue-reports/", methods=["POST"])
 @write_guard
-def v1_issue_report() -> Response:  # noqa: C901, PLR0911 - validation exits keep publication guard explicit
+def v1_issue_report() -> Response | tuple[Response, int]:  # noqa: C901, PLR0911 - validation exits keep publication guard explicit
     """Publish an explicitly approved, authenticated report to GitHub."""
     uid = current_user_id()
     assert uid is not None  # noqa: S101 — write_guard guarantees this

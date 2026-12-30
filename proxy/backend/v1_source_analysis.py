@@ -6,8 +6,6 @@ own blueprint. Shared policy has an explicit owner, while the compatibility
 adapter preserves provider patch points for existing integrations.
 """
 
-from typing import Any
-
 from flask import Blueprint, Response, jsonify, request
 from sqlalchemy import select
 
@@ -60,7 +58,7 @@ def _maintainer_context_from_summary(summary: dict) -> dict:
         if age is not None:
             ages.append(max(0, age))
         recent_activity_count += clean_int(activity.get("recentContributionCount")) or 0
-    context: dict[str, Any] = {
+    context: dict[str, object] = {
         "maintainerCount": clean_int(counts.get("maintainers")) or 0,
         "activeMaintainerCount": clean_int(counts.get("activePeople")) or 0,
         "recentActivityCount": recent_activity_count,
