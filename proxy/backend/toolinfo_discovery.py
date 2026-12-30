@@ -2,7 +2,9 @@
 """Automated discovery of toolinfo.json locations for official Toolhub tools."""
 
 import json
+from collections.abc import Mapping
 from datetime import datetime, timedelta
+from typing import NotRequired, TypedDict
 from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import requests
@@ -169,10 +171,18 @@ def _sitemap_toolinfo_urls(xml_text: str, *, sitemap_url: str, origin: str) -> l
     return dedupe_strings(urls)
 
 
+class _Attempt(TypedDict):
+    url: str
+    method: str
+    ok: bool
+    status: NotRequired[int | None]
+    error: NotRequired[str | None]
+
+
 def _discovery_attempt(
     url: str,
     method: str,
-    attempts: list[dict],
+    attempts: list[_Attempt],
     session: requests.Session,
 ) -> tuple[object | None, bool]:
     """Try one candidate URL, recording a normalized discovery attempt."""
@@ -191,12 +201,12 @@ def discover_toolinfo_url(
     session: requests.Session | None = None,
     *,
     tool_name: str = "",
-) -> dict:
+) -> dict[str, object]:
     """Discover a concrete toolinfo.json URL by checking root first, then sitemap after root 404."""
     url = raw_url.strip()
     with outbound.managed_session(session) as active_session:
         root_url = _root_toolinfo_url(url)
-        attempts: list[dict] = []
+        attempts: list[_Attempt] = []
         data, root_not_found = _discovery_attempt(root_url, "root", attempts, active_session)
         if data is not None:
             return _found_payload(url, root_url, "root", data, attempts, tool_name=tool_name)
@@ -244,7 +254,7 @@ def discover_toolinfo_url(
         }
 
 
-def _matching_record(data: object, tool_name: str) -> dict | None:
+def _matching_record(data: object, tool_name: str) -> dict[str, object] | None:
     if not tool_name:
         return None
     items = [data] if isinstance(data, dict) else data[:MAX_ITEMS_PER_TOOLINFO] if isinstance(data, list) else []
@@ -264,10 +274,10 @@ def _found_payload(  # noqa: PLR0913 - URL, method, document, attempts, and targ
     toolinfo_url: str,
     method: str,
     data: object,
-    attempts: list[dict],
+    attempts: list[_Attempt],
     *,
     tool_name: str = "",
-) -> dict:
+) -> dict[str, object]:
     payload = {
         "ok": True,
         "status": STATUS_FOUND,
@@ -283,7 +293,7 @@ def _found_payload(  # noqa: PLR0913 - URL, method, document, attempts, and targ
     return payload
 
 
-def tool_discovery_candidate_url(tool: dict) -> str:
+def tool_discovery_candidate_url(tool: Mapping[str, object]) -> str:
     """Return the best URL to probe for one official Toolhub tool."""
     for key in ("toolinfo_url", "toolinfoUrl"):
         value = tool.get(key)
@@ -293,7 +303,7 @@ def tool_discovery_candidate_url(tool: dict) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def discovery_payload(row: ToolinfoDiscovery | None) -> dict:
+def discovery_payload(row: ToolinfoDiscovery | None) -> dict[str, object]:
     """Serialize one stored discovery row for owner-facing APIs."""
     if row is None:
         return {"status": STATUS_PENDING, "source": SOURCE_LOCAL, "syncStatus": SYNC_EVOLVED_REAL}
@@ -313,7 +323,7 @@ def discovery_payload(row: ToolinfoDiscovery | None) -> dict:
     }
 
 
-def _iso(value) -> str:  # noqa: ANN001 - accepts nullable datetimes from SQLAlchemy rows.
+def _iso(value: datetime | None) -> str:
     return value.isoformat() + "Z" if value is not None else ""
 
 
@@ -365,16 +375,19 @@ def upsert_no_url(s: Session, *, tool_name: str, last_error: str) -> ToolinfoDis
     return row
 
 
-def upsert_result(s: Session, *, tool_name: str, tool_url: str, result: dict) -> ToolinfoDiscovery:
+def upsert_result(s: Session, *, tool_name: str, tool_url: str, result: dict[str, object]) -> ToolinfoDiscovery:
     """Persist one automated discovery result."""
     row = upsert_pending(s, tool_name=tool_name, tool_url=tool_url)
     status = str(result.get("status") or (STATUS_FOUND if result.get("ok") else STATUS_ERROR))
     row.status = status
     row.method = str(result.get("method") or "") or None
     row.toolinfo_url = str(result.get("toolinfoUrl") or "")[:MAX_URL] or None
-    row.tool_names = result.get("toolNames") if isinstance(result.get("toolNames"), list) else []
-    row.payload = result.get("toolRecord") if isinstance(result.get("toolRecord"), dict) else None
-    row.attempts = result.get("attempts") if isinstance(result.get("attempts"), list) else []
+    tool_names = result.get("toolNames")
+    row.tool_names = tool_names if isinstance(tool_names, list) else []
+    payload = result.get("toolRecord")
+    row.payload = payload if isinstance(payload, dict) else None
+    attempts = result.get("attempts")
+    row.attempts = attempts if isinstance(attempts, list) else []
     row.checked_at = utcnow()
     row.expires_at = _expiry_for_status(status)
     row.last_error = clean_error(str(result.get("lastError") or "")) or None
@@ -383,7 +396,7 @@ def upsert_result(s: Session, *, tool_name: str, tool_url: str, result: dict) ->
     return row
 
 
-def ensure_pending_for_candidates(candidates: dict[str, dict]) -> dict[str, dict]:
+def ensure_pending_for_candidates(candidates: Mapping[str, Mapping[str, object]]) -> dict[str, dict[str, object]]:
     """Create pending discovery rows for resolver candidates and return stored payloads."""
     tool_names = list(candidates)
     with db.session_scope() as s:
@@ -401,7 +414,7 @@ def ensure_pending_for_candidates(candidates: dict[str, dict]) -> dict[str, dict
     return {name: rows.get(name, discovery_payload(None)) for name in tool_names}
 
 
-def _toolhub_detail_for_name(tool_name: str) -> dict:
+def _toolhub_detail_for_name(tool_name: str) -> dict[str, object]:
     payload = toolhub.public_api_get(f"/api/tools/{quote(tool_name, safe='')}/")
     if not isinstance(payload, dict):
         message = "official Toolhub detail must be an object"
@@ -424,7 +437,9 @@ def _clean_tool_name(value: object) -> str:
     return value.strip() if isinstance(value, str) and value.strip() else ""
 
 
-def _toolhub_tool_listing_page(page: int, *, page_size: int = TOOLHUB_LIST_PAGE_SIZE) -> tuple[list[dict], bool]:
+def _toolhub_tool_listing_page(
+    page: int, *, page_size: int = TOOLHUB_LIST_PAGE_SIZE
+) -> tuple[list[dict[str, object]], bool]:
     """Fetch one page from official Toolhub's canonical tool list."""
     payload = toolhub.public_api_get("/api/tools/", params={"page": page, "page_size": page_size})
     if isinstance(payload, list):
@@ -456,7 +471,7 @@ def _set_meta_int(s: Session, key: str, value: int) -> None:
     row.updated_at = utcnow()
 
 
-def _tool_url_from_listing_row(row: dict) -> str:
+def _tool_url_from_listing_row(row: Mapping[str, object]) -> str:
     tool_url = tool_discovery_candidate_url(row)
     if tool_url:
         return tool_url
@@ -465,7 +480,7 @@ def _tool_url_from_listing_row(row: dict) -> str:
     return tool_discovery_candidate_url(detail)
 
 
-def _seed_listing_row(row: dict) -> dict[str, int]:
+def _seed_listing_row(row: Mapping[str, object]) -> dict[str, int]:
     """Create or update discovery state from one official Toolhub listing row."""
     tool_name = _clean_tool_name(row.get("name"))
     if not tool_name:

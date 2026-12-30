@@ -583,8 +583,8 @@ def _resolve(verb: str, argument: str, wiki: str, prefixes: Prefixes) -> Resolve
     # and one that names no page names nothing at all. A truncated
     # `/w/index.php?title=` is not a title just because it is a leftover.
     if raw.startswith("/"):
-        title = page_named_by(urlparse(raw), prefixes(wiki).namespaces)
-        return Resolved(wiki=wiki, title=title) if title else Resolved()
+        local_title = page_named_by(urlparse(raw), prefixes(wiki).namespaces)
+        return Resolved(wiki=wiki, title=local_title) if local_title else Resolved()
     return _named_without_a_url(verb, raw, wiki, prefixes)
 
 

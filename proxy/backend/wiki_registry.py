@@ -21,7 +21,7 @@ thousand wikis correctly; one that raised would take the census down with it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import select
 
@@ -30,6 +30,7 @@ from backend.models import WikiProject, utcnow
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from datetime import datetime
 
     from sqlalchemy.orm import Session
 
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
 BATCH: int = 250
 
 
-def _apply(row: WikiProject, entry: wiki_replica.WikiRow, seen_at: object) -> bool:
+def _apply(row: WikiProject, entry: wiki_replica.WikiRow, seen_at: datetime) -> bool:
     """Copy one roster entry onto its stored row. Returns whether anything moved.
 
     `last_seen_at` moves on every pass because it is what dates the roster, but
@@ -67,7 +68,7 @@ def _apply(row: WikiProject, entry: wiki_replica.WikiRow, seen_at: object) -> bo
     return changed
 
 
-def _store(session: Session, entries: Sequence[wiki_replica.WikiRow], seen_at: object) -> tuple[int, int]:
+def _store(session: Session, entries: Sequence[wiki_replica.WikiRow], seen_at: datetime) -> tuple[int, int]:
     """Upsert one batch of roster entries. Returns (added, updated)."""
     existing = {
         row.wiki: row
@@ -87,7 +88,7 @@ def _store(session: Session, entries: Sequence[wiki_replica.WikiRow], seen_at: o
     return added, updated
 
 
-def _retire(session: Session, present: set[str], seen_at: object) -> int:
+def _retire(session: Session, present: set[str], seen_at: datetime) -> int:
     """Mark the wikis this pass did not see. Returns how many were newly retired.
 
     Marked, never deleted: their pages are still in the census and their
@@ -102,7 +103,15 @@ def _retire(session: Session, present: set[str], seen_at: object) -> int:
     return len(stale)
 
 
-def refresh(*, connect: wiki_replica.Connect = wiki_replica.open_connection) -> dict:
+class _RefreshSummary(TypedDict):
+    read: int
+    added: int
+    updated: int
+    retired: int
+    reason: str
+
+
+def refresh(*, connect: wiki_replica.Connect = wiki_replica.open_connection) -> _RefreshSummary:
     """Read the roster from `meta_p` and bring the local table into line.
 
     Reports `read=0` when there was no replica to ask, which a caller reads as
@@ -111,7 +120,7 @@ def refresh(*, connect: wiki_replica.Connect = wiki_replica.open_connection) -> 
     wiki in the world closed at once, and treating it as one would retire the
     whole registry on a single unreachable replica.
     """
-    summary = {"read": 0, "added": 0, "updated": 0, "retired": 0, "reason": ""}
+    summary: _RefreshSummary = {"read": 0, "added": 0, "updated": 0, "retired": 0, "reason": ""}
     user = wiki_replica.credentials()
     if user is None:
         summary["reason"] = "no-credentials"

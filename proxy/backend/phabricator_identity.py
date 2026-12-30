@@ -19,6 +19,10 @@ so a common name cannot pull in a stranger who happens to share it.
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 from dataclasses import dataclass
 from html import unescape
 from urllib.parse import quote
@@ -88,7 +92,9 @@ def parse_profile(html: str) -> PhabricatorProfile | None:
 class PhabricatorProfileProvider:
     """Fetch one public profile at a time from the bounded candidate set."""
 
-    def __init__(self, *, base_url: str = PHABRICATOR_BASE_URL, fetcher: object | None = None) -> None:
+    def __init__(
+        self, *, base_url: str = PHABRICATOR_BASE_URL, fetcher: Callable[[str], tuple[int, str]] | None = None
+    ) -> None:
         """Store the public Phabricator base URL and optional test fetcher."""
         self.base_url = base_url.rstrip("/")
         self.fetcher = fetcher or self._fetch
