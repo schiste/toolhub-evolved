@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { $, esc } from "../lib/core/dom.js";
-import { isJsonRecord } from "../lib/core/json.js";
-import { readWikis, readCoverage, readDirectory, readScript } from "../lib/core/user-script-data.js";
+import { wikiRoster, scriptPage, directoryPage, USER_SCRIPT_PAGE_SIZE } from "../lib/core/user-script-directory.js";
+/** @import {readDirectory, readScript} from "../lib/core/user-script-data.js" */
 /** @typedef {import("../lib/core/user-script-data.js").Coverage} Coverage */
 /** @typedef {import("../lib/core/user-script-data.js").ScriptRow} ScriptRow */
-import { fetchRead } from "../lib/core/api.js";
 import { fmt, t, timeTag } from "../lib/core/i18n.js";
 import { navigateTo } from "../lib/core/routing.js";
 import { metaItem } from "../lib/atoms/labels.js";
 import { renderPager } from "../lib/molecules/pager.js";
 
 export const STYLESHEET = "/styles/userscripts.css";
-const USER_SCRIPT_PAGE_SIZE = 25;
 const TIERS = ["active", "archive"];
 
 /** @param {string | null} value @param {number} max */
@@ -49,24 +47,6 @@ export function userScriptHref(state, changes = {}) {
 	if (next.page > 1) params.set("page", String(next.page));
 	if (next.script) params.set("script", next.script);
 	return `/userscripts${params.size > 0 ? `?${params}` : ""}`;
-}
-
-/**
- * Read a directory endpoint keeping the failure body.
- *
- * A folded page answers 404 with the entry it was filed under, which is the
- * most useful thing this view can say about it — so a reader that discards
- * non-2xx bodies would throw away the answer along with the status.
- * @param {string} path
- */
-async function readJson(path) {
-	const response = await fetchRead(path, { headers: { Accept: "application/json" } });
-	/** @type {unknown} */
-	const data = await response.json();
-	if (!isJsonRecord(data) || (!response.ok && response.status && response.status !== 404)) {
-		throw new TypeError("Invalid userscript response");
-	}
-	return { ok: response.ok, data };
 }
 
 /**
@@ -331,9 +311,8 @@ function scriptDetail(script, state) {
 	</section>`;
 }
 
-/** @param {Record<string,unknown>} body @param {ReturnType<typeof userScriptState>} state */
-function scriptMiss(body, state) {
-	const filedUnder = typeof body.filedUnder === "string" ? body.filedUnder : "";
+/** @param {string} filedUnder @param {ReturnType<typeof userScriptState>} state */
+function scriptMiss(filedUnder, state) {
 	if (!filedUnder) {
 		return `<p class="empty" role="status">${esc(t("userscripts.unknownScript", "This wiki's directory has no such script."))}</p>`;
 	}
@@ -355,9 +334,7 @@ export async function viewUserScripts() {
 	let wikis = [];
 	let failed = false;
 	try {
-		const listing = await readJson("/v1/userscripts/wikis/");
-		if (!listing.ok) throw new TypeError("Wiki roster unavailable");
-		wikis = readWikis(listing.data);
+		wikis = await wikiRoster();
 	} catch {
 		failed = true;
 	}
@@ -378,27 +355,19 @@ export async function viewUserScripts() {
 		// `?wiki=` cannot be answered; every link this view writes carries both,
 		// and a hand-edited URL that drops the wiki falls back to the directory.
 		try {
-			const response = await readJson(
-				`/v1/userscripts/script/?wiki=${encodeURIComponent(state.wiki)}&title=${encodeURIComponent(state.script)}`
-			);
-			coverage = readCoverage(response.data) || coverage;
-			body = response.ok ? scriptDetail(readScript(response.data), state) : scriptMiss(response.data, state);
+			const page = await scriptPage(state);
+			coverage = page.coverage || coverage;
+			body = page.script ? scriptDetail(page.script, state) : scriptMiss(page.filedUnder, state);
 		} catch {
 			body = requestError();
 		}
 	} else {
 		try {
-			const offset = (state.page - 1) * USER_SCRIPT_PAGE_SIZE;
-			const wikiParam = state.wiki ? `wiki=${encodeURIComponent(state.wiki)}&` : "";
-			const response = await readJson(
-				`/v1/userscripts/directory/?${wikiParam}tier=${encodeURIComponent(state.tier)}&owner=${encodeURIComponent(state.owner)}&limit=${USER_SCRIPT_PAGE_SIZE}&offset=${offset}`
-			);
+			const page = await directoryPage(state);
 			// A cross-wiki read discloses no coverage of its own -- there is no one
 			// sweep to describe -- so the roster summary computed above stands.
-			coverage = readCoverage(response.data) || coverage;
-			body = response.ok
-				? `${tierTabs(state, coverage)}${directoryTable(readDirectory(response.data), state)}`
-				: requestError();
+			coverage = page.coverage || coverage;
+			body = page.listing ? `${tierTabs(state, coverage)}${directoryTable(page.listing, state)}` : requestError();
 		} catch {
 			body = requestError();
 		}
