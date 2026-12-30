@@ -1,4 +1,3 @@
-{"module":"proxy.backend.gadget_inventory","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p2hudoxog3vuflsijcqzsdxyre","file":"proxy/backend/gadget_inventory.py"}
 {"module":"proxy.backend.gadget_inventory","symbol":"COUNT_FIELDS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:p572wdnin4j6ecroffoat4kjfa","file":"proxy/backend/gadget_inventory.py"}
 {"module":"proxy.backend.gadget_inventory","symbol":"MAX_DESCRIPTION_CHARS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:nbhkcc7jtr6zuky2deebgxrgum","file":"proxy/backend/gadget_inventory.py"}
 {"module":"proxy.backend.gadget_inventory","symbol":"MAX_GADGETS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:w57kkv6m2qvm6ecn7mq4nvnl4m","file":"proxy/backend/gadget_inventory.py"}
