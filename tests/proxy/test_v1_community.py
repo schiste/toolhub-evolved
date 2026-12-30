@@ -107,3 +107,12 @@ def test_community_search_ok_response_shape(client):
         "catalog": "toolhub",
         "profiles": "toolhub-evolved",
     }
+
+
+@pytest.mark.parametrize("page", [True, "2", []])
+def test_community_urls_reject_non_integer_page_values(client, monkeypatch, page):
+    from backend import community_search
+
+    monkeypatch.setattr(community_search, "search_community", lambda *args: {"nextPage": page, "previousPage": None})
+    with pytest.raises(TypeError, match="community page"):
+        client.get("/v1/community/")

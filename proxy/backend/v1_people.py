@@ -66,9 +66,12 @@ def _page_url(page: int | None) -> str | None:
     return f"{request.path}?{urlencode(args)}"
 
 
-def _person_tool_page_url(page: int | None) -> str | None:
+def _person_tool_page_url(page: object) -> str | None:
     if page is None:
         return None
+    if isinstance(page, bool) or not isinstance(page, int):
+        message = "Expected an integer person tool page"
+        raise TypeError(message)
     args = request.args.to_dict(flat=True)
     args["tool_page"] = str(page)
     return f"{request.path}?{urlencode(args)}"
@@ -214,6 +217,10 @@ def v1_person(person_reference: str) -> Response:
         )
     if payload is None:
         return common.deny(common.HTTP_NOT_FOUND, "person not found")
-    payload["tools"]["next"] = _person_tool_page_url(payload["tools"]["nextPage"])
-    payload["tools"]["previous"] = _person_tool_page_url(payload["tools"]["previousPage"])
+    tools = payload["tools"]
+    if not isinstance(tools, dict):
+        message = "Expected a person tool page object"
+        raise TypeError(message)
+    tools["next"] = _person_tool_page_url(tools["nextPage"])
+    tools["previous"] = _person_tool_page_url(tools["previousPage"])
     return jsonify(payload)

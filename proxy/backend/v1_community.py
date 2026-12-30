@@ -40,9 +40,12 @@ def _choice(name: str, allowed: set[str], default: str = "") -> str:
     return value
 
 
-def _page_url(page: int | None) -> str | None:
+def _page_url(page: object) -> str | None:
     if page is None:
         return None
+    if isinstance(page, bool) or not isinstance(page, int):
+        message = "Expected an integer community page"
+        raise TypeError(message)
     args = request.args.to_dict(flat=True)
     args["page"] = str(page)
     return f"{request.path}?{urlencode(args)}"

@@ -205,3 +205,12 @@ def test_person_detail_ok_response_includes_tool_pagination_urls(client):
     assert body["id"] == public_id
     assert body["tools"]["next"] is None
     assert body["tools"]["previous"] is None
+
+
+@pytest.mark.parametrize("tools", [None, [], {"nextPage": True, "previousPage": None}])
+def test_person_detail_rejects_malformed_tool_pagination(client, monkeypatch, tools):
+    from backend import people_index
+
+    monkeypatch.setattr(people_index, "person_detail", lambda *args: {"tools": tools})
+    with pytest.raises(TypeError, match="person tool"):
+        client.get("/v1/people/example/")
