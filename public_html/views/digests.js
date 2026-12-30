@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { isJsonRecord } from "../lib/core/json.js";
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { backendErrorMessage, backendGetJson, backendWriteJson } from "../lib/core/api.js";
-import { esc } from "../lib/core/dom.js";
+import { esc, safeUrl } from "../lib/core/dom.js";
 import { t } from "../lib/core/i18n.js";
 import { serverWrite } from "../lib/core/serversync.js";
 import { signedIn } from "../lib/core/session.js";
@@ -27,12 +27,43 @@ function dateLabel(value) {
 		: new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" }).format(date);
 }
 
-/** @param {any} edition */
+/** @param {unknown} value @returns {value is Cadence} */
+function isCadence(value) {
+	return value === "daily" || value === "weekly" || value === "monthly";
+}
+
+/** @typedef {{cadence:Cadence,editionKey:string,title:string,introduction?:unknown,periodStart?:string|null,toolCount?:unknown}} Edition */
+/** @param {unknown} value @returns {value is Edition} */
+function isEdition(value) {
+	return (
+		isJsonRecord(value) &&
+		isCadence(value.cadence) &&
+		typeof value.editionKey === "string" &&
+		value.editionKey !== "" &&
+		typeof value.title === "string" &&
+		(value.periodStart === undefined || value.periodStart === null || typeof value.periodStart === "string")
+	);
+}
+
+/** @typedef {{cadence:Cadence,id:string|number,channel:"email"|"talk",active:boolean,wikiDomain?:string}} Subscription */
+/** @param {unknown} value @returns {value is Subscription} */
+function isSubscription(value) {
+	return (
+		isJsonRecord(value) &&
+		isCadence(value.cadence) &&
+		(typeof value.id === "string" || typeof value.id === "number") &&
+		(value.channel === "email" || value.channel === "talk") &&
+		typeof value.active === "boolean" &&
+		(value.wikiDomain === undefined || typeof value.wikiDomain === "string")
+	);
+}
+
+/** @param {Edition} edition */
 function editionRow(edition) {
 	const href = `/digests/${encodeURIComponent(edition.cadence)}/${encodeURIComponent(edition.editionKey)}`;
 	const count = Number.isFinite(Number(edition.toolCount)) ? Number(edition.toolCount) : 0;
 	return `<article class="digest-list__entry">
-		<div class="digest-list__meta"><time class="digest-list__date" datetime="${esc(edition.periodStart || "")}">${esc(dateLabel(edition.periodStart))}</time>
+		<div class="digest-list__meta"><time class="digest-list__date" datetime="${esc(edition.periodStart || "")}">${esc(dateLabel(edition.periodStart || undefined))}</time>
 		<span>${esc(t("digests.toolsAdded", "$1 {{PLURAL:$1|tool|tools}} added", count))}</span></div>
 		<div class="digest-list__story">
 		<h2><a href="${href}">${esc(edition.title)}</a></h2><p>${esc(edition.introduction)}</p>
@@ -40,21 +71,21 @@ function editionRow(edition) {
 	</article>`;
 }
 
-/** @param {any} subscription */
+/** @param {Subscription} subscription */
 function subscriptionRow(subscription) {
 	const destination =
 		subscription.channel === "email"
 			? t("digests.subscription.wikimediaEmail", "Wikimedia email")
-			: t("digests.subscription.talkDestination", "Talk page on $1", subscription.wikiDomain);
+			: t("digests.subscription.talkDestination", "Talk page on $1", subscription.wikiDomain || "");
 	const state = subscription.active
 		? t("digests.subscription.active", "Active")
 		: t("digests.subscription.paused", "Paused");
-	return `<li class="digest-subscriptions__item" data-subscription-row="${subscription.id}"><div>
+	return `<li class="digest-subscriptions__item" data-subscription-row="${esc(subscription.id)}"><div>
 		<strong>${esc(label(subscription.cadence))} · ${esc(destination)}</strong><span>${esc(state)}</span></div>
-		<button class="digest-text-button" type="button" data-delete-subscription="${subscription.id}">${esc(t("digests.subscription.stop", "Stop"))}</button></li>`;
+		<button class="digest-text-button" type="button" data-delete-subscription="${esc(subscription.id)}">${esc(t("digests.subscription.stop", "Stop"))}</button></li>`;
 }
 
-/** @param {any[]} subscriptions @param {Cadence} cadence */
+/** @param {Subscription[]} subscriptions @param {Cadence} cadence */
 function subscriptionSection(subscriptions, cadence) {
 	if (!signedIn()) {
 		return `<section class="digest-subscribe digest-subscribe--signed-out"><div><p class="digest-kicker">${esc(t("digests.subscribe.kicker", "Get the digest"))}</p>
@@ -84,9 +115,11 @@ async function archiveView(cadence) {
 		backendGetJson(`/v1/digests/?cadence=${encodeURIComponent(cadence)}`),
 		signedIn() ? backendGetJson("/v1/digests/subscriptions/") : null
 	]);
-	const editions = Array.isArray(archive?.editions) ? archive.editions : [];
+	const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
 	const hasMore = isJsonRecord(archive?.pagination) && archive.pagination.hasMore === true;
-	const subscriptions = Array.isArray(subscriptionData?.subscriptions) ? subscriptionData.subscriptions : [];
+	const subscriptions = isJsonArray(subscriptionData?.subscriptions)
+		? subscriptionData.subscriptions.filter((row) => isSubscription(row))
+		: [];
 	return {
 		title: `${label(cadence)} ${t("digests.title", "Toolhub Digest")}`,
 		styles: [STYLESHEET],
@@ -96,7 +129,7 @@ async function archiveView(cadence) {
 		<nav class="digest-cadences" aria-label="${esc(t("digests.cadence.label", "Digest cadence"))}">${CADENCES.map((item) => `<a href="/digests/${item}" class="digest-cadences__link${item === cadence ? " is-active" : ""}"${item === cadence ? ' aria-current="page"' : ""}>${esc(label(item))}</a>`).join("")}</nav>
 		</div></header><main class="digest-layout"><div class="digest-layout__heading"><div><p class="digest-kicker">${esc(t("digests.archive.kicker", "Latest editions"))}</p><h2>${esc(label(cadence))}</h2></div>
 		<a class="digest-rss" href="/feeds/digests/${cadence}.xml" target="_blank" rel="noopener">RSS <span aria-hidden="true">↗</span></a></div>
-		<div class="digest-list" data-digest-list>${editions.map((/** @type {any} */ edition) => editionRow(edition)).join("") || `<p class="digest-empty">${esc(t("digests.archive.empty", "No edition has been published for this cadence yet."))}</p>`}</div>
+		<div class="digest-list" data-digest-list>${editions.map((edition) => editionRow(edition)).join("") || `<p class="digest-empty">${esc(t("digests.archive.empty", "No edition has been published for this cadence yet."))}</p>`}</div>
 		${hasMore ? `<button class="btn btn--outline btn--md digest-load-more" type="button" data-digest-load-more>${esc(t("digests.archive.more", "Load older editions"))}</button>` : ""}
 		${subscriptionSection(subscriptions, cadence)}</main></div>`,
 		mount: () => mountArchive(cadence)
@@ -108,12 +141,13 @@ async function detailView(cadence, editionKey) {
 	const edition = await backendGetJson(
 		`/v1/digests/${encodeURIComponent(cadence)}/${encodeURIComponent(editionKey)}/`
 	);
-	if (!edition || typeof edition.title !== "string") {
+	if (!edition || typeof edition.title !== "string" || typeof edition.html !== "string") {
 		throw new Error(t("digests.notFound", "Digest edition not found"));
 	}
-	const publicationFooter = edition.metaPageUrl
+	const metaUrl = typeof edition.metaPageUrl === "string" ? safeUrl(edition.metaPageUrl) : "";
+	const publicationFooter = metaUrl
 		? `<footer class="digest-edition-canonical"><p>${esc(t("digests.canonical", "This edition is permanently published on Meta-Wiki."))}</p>
-		<a class="btn btn--outline btn--md" href="${esc(edition.metaPageUrl)}" target="_blank" rel="noopener">${esc(t("digests.readOnMeta", "Read on Meta-Wiki"))} ↗</a></footer>`
+		<a class="btn btn--outline btn--md" href="${metaUrl}" target="_blank" rel="noopener">${esc(t("digests.readOnMeta", "Read on Meta-Wiki"))} ↗</a></footer>`
 		: "";
 	return {
 		title: edition.title,
@@ -208,11 +242,8 @@ function mountArchive(cadence) {
 		button.textContent = t("digests.archive.loading", "Loading…");
 		try {
 			const archive = await backendGetJson(`/v1/digests/?cadence=${encodeURIComponent(cadence)}&page=${page}`);
-			const editions = Array.isArray(archive?.editions) ? archive.editions : [];
-			list.insertAdjacentHTML(
-				"beforeend",
-				editions.map((/** @type {any} */ edition) => editionRow(edition)).join("")
-			);
+			const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
+			list.insertAdjacentHTML("beforeend", editions.map((edition) => editionRow(edition)).join(""));
 			page += 1;
 			if (!isJsonRecord(archive?.pagination) || archive.pagination.hasMore !== true) {
 				button.remove();
@@ -230,6 +261,6 @@ function mountArchive(cadence) {
 /** @param {string | undefined} cadence @param {string | undefined} editionKey @param {string | undefined} action */
 export function viewDigests(cadence, editionKey, action) {
 	if (action === "confirm" || action === "unsubscribe") return actionView(action);
-	const selected = /** @type {Cadence} */ (CADENCES.includes(/** @type {Cadence} */ (cadence)) ? cadence : "weekly");
+	const selected = isCadence(cadence) ? cadence : "weekly";
 	return editionKey ? detailView(selected, editionKey) : archiveView(selected);
 }

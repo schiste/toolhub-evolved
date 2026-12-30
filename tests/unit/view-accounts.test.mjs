@@ -187,3 +187,13 @@ test("accountDirectoryHref retains account filters while adding and removing det
 		"/people?q=Ada&group=admin&ordering=recent&page_size=55"
 	);
 });
+
+test("malformed accounts cannot create empty profile links", async () => {
+	h.backendGetJson.mockResolvedValue({
+		...readyDirectory,
+		results: [null, { id: {}, username: "Invalid" }, ...readyDirectory.results]
+	});
+	const view = await viewAccounts();
+	assert.match(view.html, /A very long official account/);
+	assert.doesNotMatch(view.html, /Invalid|\[object Object\]/);
+});

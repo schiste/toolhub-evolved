@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { isJsonRecord } from "../lib/core/json.js";
+import { readRelationships } from "../lib/core/tool-records.js";
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc, safeHttpUrl, textAttrs } from "../lib/core/dom.js";
 import { backendGetJson, normalizeTool } from "../lib/core/api.js";
 import { relationshipLabel } from "../lib/core/claims.js";
@@ -21,10 +22,11 @@ const AUTHOR_CLAIM_SIGNED_TOOLINFO = "signed_toolinfo";
 const AUTHOR_CLAIM_TOOLINFO_URL_CONTROL = "toolinfo_url_control";
 const AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME = "author_display_name";
 
-/** @param {any} claim */
+/** @param {unknown} claim */
 function authorClaimBadge(claim) {
-	const method = claim?.verificationMethod || "";
-	const isVerified = Boolean(claim?.isVerified || claim?.verificationStatus === "verified");
+	if (!isJsonRecord(claim)) return null;
+	const method = claim.verificationMethod || "";
+	const isVerified = claim.isVerified === true || claim.verificationStatus === "verified";
 	if (isVerified && method === AUTHOR_CLAIM_TOOLFORGE_MAINTAINER) {
 		return {
 			label: t("accountTools.verifiedToolforgeMaintainer", "Verified: Toolforge maintainer"),
@@ -53,17 +55,17 @@ function authorClaimBadge(claim) {
 }
 
 /**
- * @param {any[]} claims
+ * @param {unknown} claims
  * @param {boolean} verified
  * @returns {AuthorVerificationBadge}
  */
 function strongestAuthorClaimBadge(claims, verified) {
-	for (const claim of Array.isArray(claims) ? claims : []) {
+	for (const claim of isJsonArray(claims) ? claims : []) {
 		const badge = authorClaimBadge(claim);
 		if (badge?.className === "review-approved") return badge;
 	}
 	if (verified) return { label: t("accountTools.verified", "Verified"), className: "review-approved" };
-	for (const claim of Array.isArray(claims) ? claims : []) {
+	for (const claim of isJsonArray(claims) ? claims : []) {
 		const badge = authorClaimBadge(claim);
 		if (badge) return badge;
 	}
@@ -72,16 +74,18 @@ function strongestAuthorClaimBadge(claims, verified) {
 
 /** @param {unknown} items @param {boolean} verified @param {Record<string, ToolinfoSource>} [sourcesByTool] */
 function resolvedTools(items, verified, sourcesByTool = {}) {
-	return (Array.isArray(items) ? items : [])
+	return (isJsonArray(items) ? items : [])
 		.map((item) => {
-			if (!item || !item.tool) return null;
+			if (!isJsonRecord(item) || !isJsonRecord(item.tool)) return null;
 			const tool = normalizeTool(item.tool);
 			tool.authorVerified = verified;
 			tool.authorVerificationBadges = [strongestAuthorClaimBadge(item.claims, verified)];
-			tool.accountRelationships = Array.isArray(item.relationships) ? item.relationships : [];
-			tool.toolinfoDiscovery = item.toolinfoDiscovery || { status: "pending" };
-			tool.toolinfoSource = item.toolinfoSource || sourcesByTool[tool.name];
-			tool.toolforgeProjects = Array.isArray(item.toolforgeProjects) ? item.toolforgeProjects : [];
+			tool.accountRelationships = readRelationships(item.relationships);
+			tool.toolinfoDiscovery = readDiscovery(item.toolinfoDiscovery);
+			tool.toolinfoSource = readSource(tool.name, item.toolinfoSource) || sourcesByTool[tool.name];
+			tool.toolforgeProjects = isJsonArray(item.toolforgeProjects)
+				? item.toolforgeProjects.filter((project) => typeof project === "string")
+				: [];
 			tool.canonicalRecord = structuredClone(item.tool);
 			return tool;
 		})
@@ -271,6 +275,31 @@ function toolsTable(tools, generatorKeys = new Map(), actions = "") {
 	</div>`;
 }
 
+/** @param {string} name @param {unknown} source @returns {ToolinfoSource|undefined} */
+function readSource(name, source) {
+	if (!isJsonRecord(source) || typeof source.sourceUrl !== "string") return undefined;
+	return {
+		toolName: name,
+		sourceUrl: source.sourceUrl,
+		sourceLabel: typeof source.sourceLabel === "string" ? source.sourceLabel : "",
+		sourceKind: typeof source.sourceKind === "string" ? source.sourceKind : "",
+		lastFetchedAt: typeof source.lastFetchedAt === "string" ? source.lastFetchedAt : undefined,
+		itemCount: typeof source.itemCount === "number" ? source.itemCount : undefined
+	};
+}
+/** @param {unknown} value @returns {ToolinfoDiscovery} */
+function readDiscovery(value) {
+	if (!isJsonRecord(value) || typeof value.status !== "string") return { status: "pending" };
+	return {
+		status: value.status,
+		method: typeof value.method === "string" ? value.method : undefined,
+		toolUrl: typeof value.toolUrl === "string" ? value.toolUrl : undefined,
+		toolinfoUrl: typeof value.toolinfoUrl === "string" ? value.toolinfoUrl : undefined,
+		checkedAt: typeof value.checkedAt === "string" ? value.checkedAt : undefined,
+		lastError: typeof value.lastError === "string" ? value.lastError : undefined
+	};
+}
+
 async function myTools() {
 	const data = await backendGetJson("/v1/me/tools/");
 	if (!data) throw new Error("resolver unavailable");
@@ -278,15 +307,8 @@ async function myTools() {
 	const sourcesByTool = Object.create(null);
 	if (isJsonRecord(data.toolinfoSources)) {
 		for (const [name, source] of Object.entries(data.toolinfoSources)) {
-			if (!isJsonRecord(source) || typeof source.sourceUrl !== "string") continue;
-			sourcesByTool[name] = {
-				toolName: name,
-				sourceUrl: source.sourceUrl,
-				sourceLabel: typeof source.sourceLabel === "string" ? source.sourceLabel : "",
-				sourceKind: typeof source.sourceKind === "string" ? source.sourceKind : "",
-				lastFetchedAt: typeof source.lastFetchedAt === "string" ? source.lastFetchedAt : undefined,
-				itemCount: typeof source.itemCount === "number" ? source.itemCount : undefined
-			};
+			const record = readSource(name, source);
+			if (record) sourcesByTool[name] = record;
 		}
 	}
 	const tools = /** @type {Tool[]} */ ([]);
@@ -305,7 +327,7 @@ async function myTools() {
 export async function viewMyTools() {
 	/** @type {Tool[]} */
 	let tools = [];
-	/** @type {any} */
+	/** @type {Record<string,unknown>} */
 	let payload = {};
 	let error = null;
 	try {
@@ -318,8 +340,17 @@ export async function viewMyTools() {
 	const wikiUserScripts = wikiUserScriptOwnerEditsWorkspace();
 	const generatorEntries = buildToolinfoGeneratorEntries(tools, payload);
 	const generator = toolinfoGeneratorWorkspace(generatorEntries, {
-		displayName: payload?.person?.displayName || USER.name,
-		wikiUsername: payload?.identities?.wikiUsername || payload?.username || USER.name
+		displayName:
+			(isJsonRecord(payload.person) &&
+				typeof payload.person.displayName === "string" &&
+				payload.person.displayName) ||
+			USER.name,
+		wikiUsername:
+			(isJsonRecord(payload.identities) &&
+				typeof payload.identities.wikiUsername === "string" &&
+				payload.identities.wikiUsername) ||
+			(typeof payload.username === "string" && payload.username) ||
+			USER.name
 	});
 	const content = error
 		? accountEmptyState({

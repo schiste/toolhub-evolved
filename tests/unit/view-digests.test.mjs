@@ -98,7 +98,18 @@ test("signed-in talk-page form sends cadence and wiki through the CSRF server wr
 	assert.match(document.body.textContent, /Subscription active/);
 });
 
-test("digest detail rejects malformed document titles", async () => {
+test("digest detail rejects malformed documents and omits invalid links", async () => {
 	h.backendGetJson.mockResolvedValue({ ...edition, title: [] });
 	await assert.rejects(viewDigests("daily", "2026-08-12"), /Digest edition not found/);
+	h.backendGetJson.mockResolvedValue({ ...edition, html: [] });
+	await assert.rejects(viewDigests("daily", "2026-08-12"), /Digest edition not found/);
+	h.backendGetJson.mockResolvedValue({ ...edition, metaPageUrl: "javascript:void(0)" });
+	const detail = await viewDigests("daily", "2026-08-12");
+	assert.doesNotMatch(detail.html, /Read on Meta-Wiki/);
+});
+
+test("the archive skips invalid edition identities without hiding valid editions", async () => {
+	h.backendGetJson.mockResolvedValue({ editions: [null, { ...edition, editionKey: {} }, edition] });
+	const view = await viewDigests("daily");
+	assert.equal(view.html.split('class="digest-list__entry"').length, 2);
 });
