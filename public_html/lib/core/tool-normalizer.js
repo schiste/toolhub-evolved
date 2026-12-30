@@ -8,8 +8,31 @@ import { toolEditsMap, toolAnnosMap, toolNewMap } from "./store.js";
 
 /* Tool domain normalization is intentionally independent from network and
    cache transport. Every caller gets the same compact shape and overlay rules. */
+const INDEX_LIMIT = 512;
+/** Preserve the public null-prototype dictionary and direct named invalidation.
+ * Track order separately because integer-like tool names enumerate numerically.
+ * @type {Set<string | symbol>}
+ */
+const toolIndexOrder = new Set();
 /** @type {Record<string, Tool>} */
-export const INDEX = Object.create(null);
+export const INDEX = new Proxy(Object.create(null), {
+	set(target, key, value) {
+		toolIndexOrder.delete(key);
+		toolIndexOrder.add(key);
+		if (toolIndexOrder.size > INDEX_LIMIT) {
+			const oldest = toolIndexOrder.values().next();
+			if (!oldest.done) {
+				Reflect.deleteProperty(target, oldest.value);
+				toolIndexOrder.delete(oldest.value);
+			}
+		}
+		return Reflect.set(target, key, value);
+	},
+	deleteProperty(target, key) {
+		toolIndexOrder.delete(key);
+		return Reflect.deleteProperty(target, key);
+	}
+});
 const OVERLAY_META_KEYS = new Set([
 	"source",
 	"syncStatus",

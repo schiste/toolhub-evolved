@@ -20,8 +20,12 @@ const IDLE_FALLBACK_MS = 800;
 
 /** @param {() => void} callback */
 function whenIdle(callback) {
-	if (typeof requestIdleCallback === "function") requestIdleCallback(callback, { timeout: IDLE_TIMEOUT_MS });
-	else setTimeout(callback, IDLE_FALLBACK_MS);
+	if (typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function") {
+		const handle = requestIdleCallback(callback, { timeout: IDLE_TIMEOUT_MS });
+		return () => cancelIdleCallback(handle);
+	}
+	const timer = setTimeout(callback, IDLE_FALLBACK_MS);
+	return () => clearTimeout(timer);
 }
 
 /**
@@ -89,8 +93,17 @@ let started = false;
 export function initLazyHealthPopovers() {
 	if (started || typeof document === "undefined") return;
 	started = true;
+	/** @type {(() => void) | undefined} */
+	let pending;
+	function cancelPending() {
+		pending?.();
+		pending = undefined;
+	}
+	document.addEventListener("toolhub:route-render-start", cancelPending);
 	document.addEventListener("toolhub:route-render-end", () => {
-		whenIdle(() => {
+		cancelPending();
+		pending = whenIdle(() => {
+			pending = undefined;
 			hydrateHealthPopovers().catch(() => {
 				reportFailure("health-popover");
 				// The breakdown is additive; a card without it still shows its score.

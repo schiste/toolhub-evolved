@@ -91,3 +91,31 @@ test("a card that already has the breakdown is not re-requested", async () => {
 	assert.equal(filled, 0);
 	assert.deepEqual(h.attachEvolvedSummaries.mock.calls, [], "requested a breakdown it already had");
 });
+
+test("repeated routes retire pending idle tasks and timers", async () => {
+	const { initLazyHealthPopovers } = await import("../../public_html/lib/molecules/health-popover-lazy.js");
+	vi.useFakeTimers();
+	try {
+		const request = vi.fn().mockReturnValue(13);
+		const cancel = vi.fn();
+		vi.stubGlobal("requestIdleCallback", request);
+		vi.stubGlobal("cancelIdleCallback", cancel);
+		initLazyHealthPopovers();
+		const route = () => document.dispatchEvent(new Event("toolhub:route-render-end"));
+		route();
+		route();
+		assert.equal(cancel.mock.calls.length, 1);
+		document.dispatchEvent(new Event("toolhub:route-render-start"));
+		assert.deepEqual(cancel.mock.calls[1], [13]);
+		vi.stubGlobal("requestIdleCallback", undefined);
+		const before = vi.getTimerCount();
+		route();
+		route();
+		assert.equal(vi.getTimerCount(), before + 1);
+		document.dispatchEvent(new Event("toolhub:route-render-start"));
+		assert.equal(vi.getTimerCount(), before);
+	} finally {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	}
+});
