@@ -1,3 +1,4 @@
+{"module":"AUDIT_LEDGER","symbol":"Additional #3 discovery — Legacy identity reads","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:eajn23l2rgyhzgl5cwdshtefqa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Additional Python callers to verify","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6fzqauqja2ui4p3yvb4cfacvye","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Additional module findings and boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:im7druadchsvttyo2aaob2eba4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #1 — Lifecycle transitions","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q2yfoiqefzzz67j6zf2r3eeydm","file":"AUDIT_LEDGER.md"}
@@ -60,6 +61,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phases B–C — Backend controller and policy boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dqvy2pb4q7hh2ybvebug7i3v5y","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Backend import cycles","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a7y2ap2us3yc75s6lkjonh3ewe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Browser request, component and tooling lifetimes","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tjkrwcyj2f7pfdyfkjyq2qytcm","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B–D — Catalog, people and refresh reads","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:4e43eh42p6phwphfgm5r4adl2i","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Job queries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ol37davcvjhrx4mm5qx2qvdt3u","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Python resource owners","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wgzruizhtmet43mi2it7ctm72m","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Route lifetimes","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:turnuhd2qwjv4iftvkgsrdae6i","file":"AUDIT_LEDGER.md"}
