@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { accountTools } from "../lib/core/account-api.js";
 import { readRelationships } from "../lib/core/tool-records.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc, safeHttpUrl, textAttrs } from "../lib/core/dom.js";
-import { backendGetJson, normalizeTool } from "../lib/core/api.js";
+import { normalizeTool } from "../lib/core/api.js";
 import { relationshipLabel } from "../lib/core/claims.js";
 import { fmt, relativeTime, t, timeTag } from "../lib/core/i18n.js";
 import { toolHref } from "../lib/core/routing.js";
@@ -301,7 +302,7 @@ function readDiscovery(value) {
 }
 
 async function myTools() {
-	const data = await backendGetJson("/v1/me/tools/");
+	const data = await accountTools();
 	if (!data) throw new Error("resolver unavailable");
 	/** @type {Record<string,ToolinfoSource>} */
 	const sourcesByTool = Object.create(null);

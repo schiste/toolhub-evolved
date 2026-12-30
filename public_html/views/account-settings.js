@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {
+	accountLinks,
+	startToolforgeProof,
+	verifyToolforgeProof,
+	profileAndClaims,
+	saveProfile,
+	exportAccountData,
+	deleteEvolvedData
+} from "../lib/core/account-api.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, esc, safeUrl } from "../lib/core/dom.js";
-import { backendErrorExplanation, backendGetJson } from "../lib/core/api.js";
+import { backendErrorExplanation } from "../lib/core/api.js";
 import { claimMethodLabel, claimStatusLabel, relationshipLabel } from "../lib/core/claims.js";
 import { t } from "../lib/core/i18n.js";
 import { personHref, toolHref } from "../lib/core/routing.js";
-import { serverWrite } from "../lib/core/serversync.js";
 import { demoStore } from "../lib/core/store.js";
 import { button } from "../lib/atoms/button.js";
 import { logoutForm } from "../lib/organisms/account.js";
@@ -289,7 +297,7 @@ export function viewAccountSettings() {
 		const out = /** @type {HTMLElement} */ ($("[data-account-result]"));
 		async function loadAccountLinks() {
 			try {
-				const state = await backendGetJson("/v1/me/account-links/");
+				const state = await accountLinks();
 				const target = $("[data-account-links]");
 				if (!target) return;
 				target.innerHTML = accountLinksHTML(state);
@@ -305,9 +313,7 @@ export function viewAccountSettings() {
 						result.textContent = t("accountData.startingProof", "Preparing secure proof…");
 					}
 					try {
-						const challenge = await serverWrite("POST", "/v1/me/account-links/toolforge/challenges/", {
-							username
-						});
+						const challenge = await startToolforgeProof(username);
 						const challengeNode = /** @type {HTMLElement | null} */ (
 							target.querySelector("[data-account-link-challenge]")
 						);
@@ -328,11 +334,7 @@ export function viewAccountSettings() {
 							const signature = String(new FormData(verifyForm).get("signature") || "");
 							if (result) result.textContent = t("accountData.verifyingAccount", "Verifying account…");
 							try {
-								await serverWrite("POST", "/v1/me/account-links/toolforge/verify/", {
-									challengeId: challenge.challengeId,
-									challenge: challenge.challenge,
-									signature
-								});
+								await verifyToolforgeProof(challenge, signature);
 								await loadAccountLinks();
 								out.className = "at__result at__result--ok";
 								out.textContent = t(
@@ -368,7 +370,7 @@ export function viewAccountSettings() {
 		}
 		window.setTimeout(() => {
 			loadAccountLinks();
-			Promise.all([backendGetJson("/v1/me/profile/"), backendGetJson("/v1/me/claims/")])
+			profileAndClaims()
 				.then(([profileData, claimData]) => {
 					populateProfile(profileData?.profile);
 					const target = $("[data-claim-history]");
@@ -394,7 +396,7 @@ export function viewAccountSettings() {
 			out.className = "at__result";
 			out.textContent = t("accountData.savingProfile", "Saving profile…");
 			try {
-				const data = await serverWrite("PUT", "/v1/me/profile/", {
+				const data = await saveProfile({
 					bio: String(values.get("bio") || ""),
 					location: String(values.get("location") || ""),
 					websiteUrl: String(values.get("websiteUrl") || ""),
@@ -421,7 +423,7 @@ export function viewAccountSettings() {
 			out.className = "at__result";
 			out.textContent = t("accountData.exporting", "Generating export...");
 			try {
-				const data = await backendGetJson("/v1/user/export/");
+				const data = await exportAccountData();
 				/** @type {HTMLElement} */ ($("[data-export-box]")).innerHTML = exportTextarea(
 					JSON.stringify(data, null, 2)
 				);
@@ -438,7 +440,7 @@ export function viewAccountSettings() {
 			out.className = "at__result";
 			out.textContent = t("accountData.deleting", "Deleting Evolved-local data...");
 			try {
-				const data = await serverWrite("DELETE", "/v1/user/evolved-data/");
+				const data = await deleteEvolvedData();
 				demoStore.clearAll();
 				out.className = "at__result at__result--ok";
 				out.textContent = t(
