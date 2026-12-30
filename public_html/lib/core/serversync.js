@@ -5,6 +5,7 @@
    write-through hook so every later mutation is pushed back. Logged out, the
    app stays read-only for write features; we only remember whether OAuth is
    configured so the UI can offer the real sign-in. */
+import { reportFailure } from "./failures.js";
 import { backendGetJson, backendPutJson, backendWriteJson, invalidateApiCacheForOfficialWrite } from "./api.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
 import { readSession, readWriteReply, validOverlayValue } from "./server-payloads.js";
@@ -162,7 +163,7 @@ export async function initServerSync() {
 	try {
 		me = readSession(await backendGetJson("/v1/user/"));
 	} catch {
-		request.guest();
+		if (request.guest()) reportFailure("session-read");
 		return false; // backend unreachable -> read-only write features
 	}
 	if (!me) {
@@ -174,6 +175,7 @@ export async function initServerSync() {
 		try {
 			cfg = await backendGetJson("/v1/config/");
 		} catch {
+			reportFailure("session-config");
 			cfg = null;
 		}
 		if (serverSession() === guest) {
@@ -205,9 +207,12 @@ export async function initServerSync() {
 					if (!validOverlayValue(key, overlay[key]) || !demoStore.set(key, overlay[key])) invalid.add(key);
 				}
 			});
+			if (invalid.size > 0) reportFailure("overlay-read", true);
 			setStoreSync((/** @type {string} */ key, /** @type {unknown} */ value) => {
 				if (!invalid.has(key)) push(key, value, me);
 			});
+		} else {
+			reportFailure("overlay-read", true);
 		}
 	});
 }

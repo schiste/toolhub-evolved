@@ -866,3 +866,29 @@ test("main boot tolerates server-sync initialization failure", async () => {
 		document.body.innerHTML = SHELL;
 	}
 });
+
+test("failed actions warn without disclosing error details and optional failures stay quiet", async () => {
+	const { actionHandler, reportFailure } = await import("../../public_html/lib/core/failures.js");
+	const before = document.querySelector("#toast-region")?.textContent;
+	reportFailure("optional-read");
+	assert.equal(document.querySelector("#toast-region")?.textContent, before);
+	const action = actionHandler("failed-action", async () => {
+		throw new Error("private-marker");
+	});
+	assert.equal(action(), undefined);
+	await Promise.resolve();
+	assert.equal(document.querySelector("#toast-region")?.textContent, "The action could not be completed. Try again.");
+});
+
+test("failed sync distinguishes local saves from unavailable storage", async () => {
+	const { reportFailure } = await import("../../public_html/lib/core/failures.js");
+	for (const [operation, message] of [
+		["overlay-write", "Changes are saved in this browser, but syncing them failed."],
+		["local-storage-write", "Could not save your changes in this browser."],
+		["context-save", "Could not save your changes in this browser."],
+		["recent-changes", "Recent changes could not be loaded. Try again."]
+	]) {
+		reportFailure(operation, true);
+		assert.equal(document.querySelector("#toast-region")?.textContent, message);
+	}
+});

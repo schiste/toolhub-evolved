@@ -92,14 +92,16 @@ test("the boot placeholder is a skeleton whose styles survive deferred CSS", () 
 test("main.js activates deferred styles before the first route render", () => {
 	const main = read("public_html/main.js");
 	assert.match(main, /function activateDeferredStyles\(\)/);
-	assert.ok(main.indexOf("activateDeferredStyles();") < main.lastIndexOf("runRender().finally("));
+	const activation = main.indexOf("activateDeferredStyles();");
+	assert.ok(activation >= 0);
+	assert.ok(activation < main.search(/runRender\(\)\s*\.finally\(/));
 });
 
 test("optional command palette cannot block the application module graph", () => {
 	const main = read("public_html/main.js");
 	assert.doesNotMatch(main, /from\s+["']\.\/lib\/organisms\/command-palette\.js["']/);
 	assert.match(main, /import\(["']\.\/lib\/organisms\/command-palette\.js["']\)/);
-	assert.match(main, /\.catch\(\(\) => undefined\)/);
+	assert.match(main, /loadCommandPalette\(\)\s*\.then\([\s\S]*?\.catch\(\(\) => reportFailure\("load-palette"\)\)/);
 });
 
 test("boot watchdog is bounded and renders an explicit retry state", () => {

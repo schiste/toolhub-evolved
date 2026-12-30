@@ -76,9 +76,12 @@ test("logged out with config unavailable → oauth treated as unconfigured", asy
 });
 
 test("authenticated but overlay pull fails → still shows the real session", async () => {
+	const warn = vi.fn();
+	window.addEventListener("toolhub:operation-failed", warn, { once: true });
 	const { serversync, session } = await load();
 	mockFetch({ "/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "c" } } });
 	assert.equal(await serversync.initServerSync(), true);
+	assert.deepEqual(warn.mock.calls[0][0].detail, { operation: "overlay-read", visible: true });
 	assert.equal(session.serverUserName(), "Ada");
 	assert.equal(serversync.oauthAvailable(), true);
 	assert.equal(serversync.officialWriteAvailable(), true);
