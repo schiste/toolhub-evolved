@@ -78,3 +78,15 @@ test("evidence labels translate public provenance identifiers", () => {
 	assert.equal(evidenceSourceLabel("toolforge_toolsadmin"), "Toolforge Toolsadmin");
 	assert.equal(evidenceSourceLabel(""), "Unknown source");
 });
+
+test("relationship details exclude malformed evidence and string flags", async () => {
+	const { relationshipTrustMarkup } = await import("../../public_html/lib/molecules/relationship-trust.js");
+	const html = relationshipTrustMarkup({
+		type: "author",
+		toolhubCanonical: "false",
+		evidence: [null, 42, { source: "official", method: "example" }]
+	});
+	assert.match(html, /Evidence observations<\/dt><dd>1<\/dd>/);
+	assert.ok(html.includes("Relationship evidence maintained by Toolhub Evolved"));
+	assert.ok(html.includes("example"));
+});

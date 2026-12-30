@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../core/json.js";
 import { esc } from "../core/dom.js";
 import { t } from "../core/i18n.js";
 import { backendErrorExplanation } from "../core/api.js";
@@ -13,6 +14,7 @@ const STATUS_CLASS = {
 	[SYNC_STATUS.syncError]: "sync-error"
 };
 
+/** @type {Record<string,string>} */
 const REVIEW_CLASS = {
 	pending: "review-pending",
 	approved: "review-approved",
@@ -74,17 +76,17 @@ function reviewLabel(status) {
  */
 export function validationErrorMessages(error) {
 	if (!error) return [];
-	if (Array.isArray(error)) return error.flatMap((item) => validationErrorMessages(item));
+	if (isJsonArray(error)) return error.flatMap((item) => validationErrorMessages(item));
 	if (typeof error === "string") return [error];
-	if (typeof error !== "object") return [String(error)];
-	const record = /** @type {Record<string, any>} */ (error);
+	if (!isJsonRecord(error)) return [String(error)];
+	const record = error;
 	if (record.message || record.detail) {
 		const field = record.field || record.name;
 		const msg = record.message || record.detail;
 		return [field ? `${field}: ${msg}` : String(msg)];
 	}
 	return Object.entries(record).flatMap(([field, value]) => {
-		if (Array.isArray(value)) return value.map((item) => `${field}: ${String(item)}`);
+		if (isJsonArray(value)) return value.map((item) => `${field}: ${String(item)}`);
 		if (value && typeof value === "object") {
 			return validationErrorMessages(value).map((item) => `${field}: ${item}`);
 		}
@@ -93,7 +95,7 @@ export function validationErrorMessages(error) {
 }
 
 /**
- * @param {Record<string, any> | null | undefined} meta
+ * @param {Record<string,unknown> | null | undefined} meta
  * @returns {{ status: string, label: string, className: string, reviewStatus: string, reviewLabel: string, retryAvailable: boolean, lastError: string, validationErrors: string[] }}
  */
 export function syncState(meta = {}) {
@@ -114,7 +116,7 @@ export function syncState(meta = {}) {
 }
 
 /**
- * @param {Record<string, any> | null | undefined} meta
+ * @param {Record<string,unknown> | null | undefined} meta
  * @param {{ label?: string }} [opts]
  * @returns {string}
  */
@@ -131,12 +133,12 @@ export function syncBadge(meta = {}, opts = {}) {
 export function reviewBadge(status) {
 	const normalized = normalizeReviewStatus(status);
 	if (!normalized) return "";
-	return `<span class="sync-badge sync-badge--${esc(REVIEW_CLASS[/** @type {keyof typeof REVIEW_CLASS} */ (normalized)])}">${esc(reviewLabel(normalized))}</span>`;
+	return `<span class="sync-badge sync-badge--${esc(REVIEW_CLASS[normalized])}">${esc(reviewLabel(normalized))}</span>`;
 }
 
 /**
  * @param {string} fieldLabel
- * @param {Record<string, any> | null | undefined} meta
+ * @param {Record<string,unknown> | null | undefined} meta
  * @returns {string}
  */
 export function fieldProvenance(fieldLabel, meta = {}) {
@@ -159,15 +161,14 @@ function validationErrorList(errors) {
 }
 
 /**
- * @param {Record<string, any> | null | undefined} meta
+ * @param {Record<string,unknown> | null | undefined} meta
  * @param {{ title?: string, retryAttrs?: string, discardAttrs?: string, retryLabel?: string, discardLabel?: string, showIfOfficial?: boolean, guidance?: string }} [opts]
  * @returns {string}
  */
 export function syncStatusPanel(meta = {}, opts = {}) {
 	const state = syncState(meta);
 	if (state.status === SYNC_STATUS.official && !opts.showIfOfficial && !meta?.reviewStatus) return "";
-	const upstreamResponse =
-		meta?.toolhubResponse && typeof meta.toolhubResponse === "object" ? meta.toolhubResponse : {};
+	const upstreamResponse = isJsonRecord(meta?.toolhubResponse) ? meta.toolhubResponse : {};
 	const upstreamStatus = meta?.toolhubStatus ?? upstreamResponse.status_code ?? upstreamResponse.status;
 	const upstreamCode = meta?.toolhubCode ?? upstreamResponse.code;
 	const explanation = state.lastError
