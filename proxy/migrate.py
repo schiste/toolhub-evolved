@@ -23,7 +23,8 @@ from functools import partial
 from itertools import islice
 from uuid import uuid4
 
-from sqlalchemy import Connection, Insert, bindparam, func, inspect, or_, select, text
+from sqlalchemy import Connection, Insert, bindparam, column, func, inspect, or_, select, text
+from sqlalchemy import table as sql_table
 from sqlalchemy.dialects.mysql import LONGTEXT, MEDIUMTEXT
 from sqlalchemy.dialects.mysql import insert as mysql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -1217,7 +1218,33 @@ def _backfill_relationship_evidence() -> int:
         return 0
     touched = 0
     with db.session_scope() as s:
-        legacy = s.execute(text("SELECT * FROM tool_maintainer_edges ORDER BY tool_name, id")).mappings().all()
+        # Earlier installations have only a subset of the optional evidence fields.
+        fields = (
+            "source",
+            "method",
+            "maintainer_display_name",
+            "author_name",
+            "toolhub_username",
+            "wiki_username",
+            "verification_status",
+            "confidence",
+            "evidence_url",
+            "evidence_payload",
+            "first_seen_at",
+            "checked_at",
+            "expires_at",
+            "last_error",
+        )
+        available = {item["name"] for item in inspect(s.connection()).get_columns("tool_maintainer_edges")}
+        edges = sql_table(
+            "tool_maintainer_edges",
+            column("id"),
+            column("tool_name"),
+            *(column(field) for field in fields if field in available),
+        )
+        legacy = s.execute(
+            select(edges).order_by(edges.c.tool_name, edges.c.id).execution_options(yield_per=BACKFILL_CHUNK)
+        ).mappings()
         grouped: dict[tuple[str, str], list[dict]] = {}
         for row in legacy:
             source = str(row.get("source") or "legacy_maintainer_edge")

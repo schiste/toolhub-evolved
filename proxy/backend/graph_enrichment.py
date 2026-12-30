@@ -77,14 +77,19 @@ def _report_patch(row: SourceAnalysisReport | None) -> dict[str, object]:
 def _source_rows(s: Session, names: list[str]) -> dict[str, list[tuple[dict[str, object], str, datetime | None]]]:
     out: dict[str, list[tuple[dict[str, object], str, datetime | None]]] = defaultdict(list)
     rows = s.execute(
-        select(ToolinfoSourceItem, ToolinfoSource)
+        select(
+            ToolinfoSourceItem.tool_name,
+            ToolinfoSourceItem.payload,
+            ToolinfoSourceItem.last_seen_at,
+            ToolinfoSource.last_fetched_at,
+        )
         .join(ToolinfoSource, ToolinfoSourceItem.source_id == ToolinfoSource.id)
         .where(ToolinfoSourceItem.tool_name.in_(names), ToolinfoSource.valid.is_(True))
         .order_by(ToolinfoSource.official_id.is_(None), ToolinfoSource.official_id, ToolinfoSource.id)
     ).all()
-    for item, source in rows:
+    for item in rows:
         if isinstance(item.payload, dict):
-            out[item.tool_name].append((item.payload, SOURCE_CRAWLER, source.last_fetched_at or item.last_seen_at))
+            out[item.tool_name].append((item.payload, SOURCE_CRAWLER, item.last_fetched_at or item.last_seen_at))
     return out
 
 
@@ -167,13 +172,19 @@ def _refresh_batch(names: list[str]) -> dict[str, int]:
             canonical = {
                 row.tool_name: row
                 for row in s.execute(
-                    select(CanonicalToolCache).where(CanonicalToolCache.tool_name.in_(names))
-                ).scalars()
+                    select(
+                        CanonicalToolCache.tool_name, CanonicalToolCache.record, CanonicalToolCache.fetched_at
+                    ).where(CanonicalToolCache.tool_name.in_(names))
+                )
             }
             crawler = _source_rows(s, names)
             discoveries = {
                 row.tool_name: row
-                for row in s.execute(select(ToolinfoDiscovery).where(ToolinfoDiscovery.tool_name.in_(names))).scalars()
+                for row in s.execute(
+                    select(ToolinfoDiscovery.tool_name, ToolinfoDiscovery.payload, ToolinfoDiscovery.checked_at).where(
+                        ToolinfoDiscovery.tool_name.in_(names)
+                    )
+                )
             }
             reports = _latest_reports(s, names)
             for name, existing in current_rows(locked, names, now):

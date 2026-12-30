@@ -1426,3 +1426,26 @@ def test_attribution_mysql_updates_only_current_fields(dialect):
         "source", "method", "relationship_type", "evidence_key",
     )
     assert not any(key in update for key in frozen)
+
+
+def test_legacy_backfill_omits_unknown_payloads(configured_db):
+    from sqlalchemy import event
+
+    with db.engine().begin() as connection:
+        connection.exec_driver_sql(
+            "CREATE TABLE tool_maintainer_edges (id INTEGER PRIMARY KEY, tool_name VARCHAR(255), extra_data BLOB)"
+        )
+    queries = []
+
+    def capture(_conn, _cursor, sql, _params, _context, _many):
+        if "FROM tool_maintainer_edges" in sql:
+            queries.append(sql)
+
+    engine = db.engine()
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        migrate._backfill_relationship_evidence()
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    assert len(queries) == 1
+    assert "extra_data" not in queries[0] and "*" not in queries[0]
