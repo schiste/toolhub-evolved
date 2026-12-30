@@ -52,7 +52,7 @@ def test_required_toolhub_cache_reads_preserve_arrays_and_raise_on_invalid_json(
 
 def test_bad_cache_values_do_not_hide_good_collection_rows(monkeypatch):
     docs = [b'{"results":[{"id": 8, "weight": Infinity}]}', b'{"results":[{"id": 8},null]}']
-    monkeypatch.setattr(catalog_read.api_cache, "responses_for_path", lambda _: [SimpleNamespace(body=d) for d in docs])
+    monkeypatch.setattr(catalog_read.api_cache, "responses_for_path", lambda _, *, strict: [SimpleNamespace(body=d) for d in docs])
     assert catalog_read._cached_rows("/api/recent/") == [{"id": 8}]
 
 

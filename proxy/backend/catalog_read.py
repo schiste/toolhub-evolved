@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend import (
     activity_policy,
@@ -69,6 +70,10 @@ def replica_status(*, record_count: int | None = None) -> dict[str, object]:
             if record_count is not None
             else int(session.scalar(select(func.count()).select_from(CanonicalToolCache)) or 0)
         )
+    return _replica_metadata(state, count)
+
+
+def _replica_metadata(state: ToolCatalogSyncState | None, count: int) -> dict[str, object]:
     last_success = state.last_success_at if state is not None else None
     age = max(0, int((utcnow() - last_success).total_seconds())) if last_success else None
     return {
@@ -83,7 +88,9 @@ def replica_status(*, record_count: int | None = None) -> dict[str, object]:
         else "",
         "ageSeconds": age,
         "stale": age is None or age > 60 * 60,
-        "lastError": state.last_error or "" if state is not None else "replica has not been synchronized",
+        "lastError": ("Catalog synchronization failed." if state.last_error else "")
+        if state is not None
+        else "replica has not been synchronized",
     }
 
 
@@ -393,11 +400,24 @@ def home_payload() -> dict[str, object]:
     }
 
 
+class ReplicaUnavailableError(RuntimeError):
+    """The local catalog could not be read."""
+
+
+def unavailable_replica() -> dict[str, object]:
+    """Describe an unavailable store without attempting a second database read."""
+    return {**_replica_metadata(None, 0), "lastError": "Local catalog unavailable."}
+
+
 def _cached_rows(path: str) -> list[dict[str, object]]:
     """Merge locally persisted collection pages, newest copy winning."""
     seen: set[str] = set()
     rows: list[dict[str, object]] = []
-    for response in api_cache.responses_for_path(path):
+    try:
+        pages = api_cache.responses_for_path(path, strict=True)
+    except SQLAlchemyError as exc:
+        raise ReplicaUnavailableError from exc
+    for response in pages:
         for candidate in cache_json.result_rows(response.body):
             identity = str(candidate.get("id") or candidate.get("name") or candidate.get("content_id") or "")
             if not identity:

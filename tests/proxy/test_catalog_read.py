@@ -198,7 +198,7 @@ def test_collection_merge_rejects_malformed_rows_deduplicates_and_paginates(monk
             None,
         ),
     ]
-    monkeypatch.setattr(api_cache, "responses_for_path", lambda _path: responses)
+    monkeypatch.setattr(api_cache, "responses_for_path", lambda _path, *, strict: responses)
 
     page = catalog_read.collection_payload("/api/lists/", {"featured": "true", "page": "2", "page_size": "1"})
     without_status = catalog_read.collection_payload("/api/lists/", {}, include_replica=False)
@@ -784,3 +784,9 @@ def test_invalid_pagination_uses_the_same_defaults_as_omitted_fields():
     assert actual["results"] == expected["results"]
     assert actual["next"] is actual["previous"] is None
     assert catalog_read._int(float("inf"), catalog_read.DEFAULT_PAGE_SIZE) == catalog_read.DEFAULT_PAGE_SIZE
+
+
+def test_sync_error_is_safe_for_public_replica_metadata():
+    with db.session_scope() as session:
+        session.get(ToolCatalogSyncState, catalog_read.STATE_KEY).last_error = "SELECT private FROM users"
+    assert catalog_read.replica_status()["lastError"] == "Catalog synchronization failed."

@@ -32,6 +32,8 @@ def test_local_cache_reads_fail_closed_when_storage_is_unavailable(monkeypatch):
 
     assert api_cache.get_local("https://example.test/api/tools/") is None
     assert api_cache.responses_for_path("/api/tools/") == []
+    with pytest.raises(SQLAlchemyError):
+        api_cache.responses_for_path("/api/tools/", strict=True)
 
 
 def test_mark_failure_records_the_bounded_diagnostic():

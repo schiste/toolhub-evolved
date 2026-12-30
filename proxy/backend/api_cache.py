@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
 from backend import db
+from backend.failure_reporting import report_failure
 from backend.models import ApiCache, ApiCacheMeta, utcnow
 
 # Freshness is a backstop, not the primary correctness mechanism: the
@@ -185,6 +186,7 @@ def get(url: str, *, allow_stale: bool = False) -> CachedResponse | None:
                 last_modified=row.last_modified,
             )
     except SQLAlchemyError:
+        report_failure("api_cache.get")
         return None
 
 
@@ -213,11 +215,16 @@ def get_local(url: str) -> CachedResponse | None:
             row = s.get(ApiCache, _key(url))
             return _detached(row, stale=row.expires_at <= utcnow()) if row is not None else None
     except SQLAlchemyError:
+        report_failure("api_cache.get_local")
         return None
 
 
-def responses_for_path(path: str) -> list[CachedResponse]:
-    """Return persisted collection pages newest-first, including expired rows."""
+def responses_for_path(path: str, *, strict: bool = False) -> list[CachedResponse]:
+    """Return persisted collection pages newest-first, including expired rows.
+
+    An authoritative replica read must distinguish an empty collection from
+    an unavailable store. Optional cache consumers can still fall back.
+    """
     normalized = path.rstrip("/") + "/"
     try:
         with db.session_scope() as s:
@@ -231,6 +238,9 @@ def responses_for_path(path: str) -> list[CachedResponse]:
             now = utcnow()
             return [_detached(row, stale=row.expires_at <= now) for row in rows]
     except SQLAlchemyError:
+        if strict:
+            raise
+        report_failure("read_cached_collection")
         return []
 
 
@@ -267,6 +277,7 @@ def put_success(
         with db.session_scope() as s:
             s.merge(row)
     except SQLAlchemyError:
+        report_failure("api_cache.put_success")
         # Cache persistence must never break live reads.
         return
 
@@ -287,6 +298,7 @@ def refresh(url: str, *, fresh_seconds: int | None = None, stale_if_error_second
             row.stale_until = now + timedelta(seconds=fresh + stale_if_error)
             row.last_error = None
     except SQLAlchemyError:
+        report_failure("api_cache.refresh")
         return
 
 
@@ -298,6 +310,7 @@ def mark_failure(url: str, error: str) -> None:
             if row is not None:
                 row.last_error = error[:2000]
     except SQLAlchemyError:
+        report_failure("api_cache.mark_failure")
         return
 
 
@@ -320,6 +333,7 @@ def purge_expired() -> int:
         with db.session_scope() as s:
             return _affected_rows(s.execute(delete(ApiCache).where(ApiCache.stale_until <= utcnow())))
     except SQLAlchemyError:
+        report_failure("api_cache.purge_expired")
         return 0
 
 
@@ -333,6 +347,7 @@ def needs_refresh(url: str, *, refresh_ahead_seconds: int = 0) -> bool:
                 return True
             return row.expires_at <= now + timedelta(seconds=max(0, refresh_ahead_seconds))
     except SQLAlchemyError:
+        report_failure("api_cache.needs_refresh")
         return True
 
 
@@ -442,6 +457,7 @@ def _delete_where(clause: ColumnElement[bool] | None) -> int:
         with db.session_scope() as s:
             return _affected_rows(s.execute(delete(ApiCache).where(clause)))
     except SQLAlchemyError:
+        report_failure("api_cache.delete_where")
         return 0
 
 
@@ -481,6 +497,7 @@ def _expire_where(clause: ColumnElement[bool]) -> int:
         with db.session_scope() as s:
             return _affected_rows(s.execute(update(ApiCache).where(clause).values(expires_at=utcnow())))
     except SQLAlchemyError:
+        report_failure("api_cache.expire_where")
         return 0
 
 
@@ -539,11 +556,13 @@ def maybe_poll_recent_changes(fetch_recent: Callable[[], list[dict[str, object]]
             last_marker = _metadata_value(s, _RECENT_LATEST_MARKER_KEY)
             _set_metadata(s, _RECENT_LAST_POLLED_KEY, now.isoformat(), now)
     except SQLAlchemyError:
+        report_failure("api_cache.maybe_poll_recent_changes")
         return 0
 
     try:
         rows = [row for row in fetch_recent() if isinstance(row, dict)]
     except Exception:  # noqa: BLE001 - recent polling must never break anonymous API reads.
+        report_failure("api_cache.maybe_poll_recent_changes")
         return 0
 
     latest_marker = _latest_marker(rows)
@@ -556,6 +575,7 @@ def maybe_poll_recent_changes(fetch_recent: Callable[[], list[dict[str, object]]
             removed = _affected_rows(s.execute(delete(ApiCache).where(clause))) if clause is not None else 0
             _set_metadata(s, _RECENT_LATEST_MARKER_KEY, latest_marker, utcnow())
     except SQLAlchemyError:
+        report_failure("api_cache.maybe_poll_recent_changes")
         return 0
     return removed
 
@@ -583,6 +603,7 @@ def backfill_index_columns(*, batch_size: int = 500) -> int:
                     row.path, row.collection, row.detail_key = _index_keys(row.url)
                     filled += 1
         except SQLAlchemyError:
+            report_failure("api_cache.backfill_index_columns")
             return filled
 
 
