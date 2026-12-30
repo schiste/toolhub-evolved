@@ -10,9 +10,13 @@ import { memoizeAsync, hasValue } from "./util.js";
 /* ---- Listing completeness --------------------------------------------------
    What fraction of the toolinfo a maintainer could fill is actually filled.
    Doubles as a user quality cue and a maintainer checklist. */
-/** @type {Array<{ key: string, label: string, ok: (t: Tool) => boolean }>} */
+/** @type {Array<{ key: string, label: string, ok: (t: Partial<Tool>) => boolean }>} */
 const COMPLETENESS_FIELDS = [
-	{ key: "description", label: "Description", ok: (t) => hasValue(t.description) && t.description.length >= 30 },
+	{
+		key: "description",
+		label: "Description",
+		ok: (t) => typeof t.description === "string" && hasValue(t.description) && t.description.length >= 30
+	},
 	{ key: "url", label: "Tool URL", ok: (t) => hasValue(t.url) },
 	{ key: "repository", label: "Source repository", ok: (t) => hasValue(t.repository) },
 	{ key: "license", label: "License", ok: (t) => hasValue(t.license) },
@@ -26,7 +30,7 @@ const COMPLETENESS_FIELDS = [
 	{ key: "icon", label: "Icon", ok: (t) => hasValue(t.icon) },
 	{ key: "contact", label: "Issue tracker or feedback", ok: (t) => hasValue(t.bugtracker) || hasValue(t.feedback) }
 ];
-/** @param {Tool} t */
+/** @param {Partial<Tool>} t */
 export function completeness(t) {
 	const items = COMPLETENESS_FIELDS.map((f) => ({ key: f.key, label: f.label, ok: Boolean(f.ok(t)) }));
 	const filled = items.filter((i) => i.ok).length;

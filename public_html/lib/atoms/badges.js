@@ -51,25 +51,15 @@ export function endorsementChip(count, opts = {}) {
 	return `<span class="signal${cls}" title="${esc(t("badges.appearsInLists", "Appears in $1 {{PLURAL:$2|curated list|curated lists}}", fmt(n), n))}">${icon("list")} ${text}</span>`;
 }
 /**
- * @param {{ total?: number; filled?: number; items?: { ok: boolean; label: string }[] }} c
+ * @param {Partial<Tool> & { total?: number; filled?: number; items?: { ok: boolean; label: string }[] }} c
  * @param {{ details?: boolean, numeric?: boolean }} [opts]
  */
 export function completenessMeter(c, opts = {}) {
-	const score =
-		c && Object.prototype.hasOwnProperty.call(c, "total")
-			? c
-			: /** @type {{ total?: number; filled?: number }} */ (
-					completeness(/** @type {Tool} */ (/** @type {unknown} */ (c || {})))
-				);
+	const score = c && Object.hasOwn(c, "total") ? c : completeness(c || {});
 	const total = Math.max(0, Number(score && score.total) || 0);
 	const filled = Math.max(0, Math.min(total, Number(score && score.filled) || 0));
 	const pct = total ? Math.round((filled / total) * 100) : 0;
-	const title = completenessTitle(
-		/** @type {{ items?: { ok: boolean; label: string }[] }} */ (score),
-		filled,
-		total,
-		opts
-	);
+	const title = completenessTitle(score, filled, total, opts);
 	if (total && filled === total && !opts.numeric) {
 		return `<span class="signal signal--complete" title="${esc(title)}">${icon("check")} ${t("badges.wellDocumented", "Well documented")}</span>`;
 	}
