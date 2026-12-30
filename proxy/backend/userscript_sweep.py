@@ -34,6 +34,7 @@ from sqlalchemy.exc import IntegrityError
 from backend import db, userscripts, wiki_prefixes
 from backend import userscript_census as census
 from backend import userscript_enumeration as enumeration
+from backend.census_lock import same_window, wiki_lock, write_window
 from backend.lifecycle import InvalidStateTransitionError
 from backend.models import UserScriptCensusState, UserScriptImport, UserScriptPage, utcnow
 from backend.userscript_directory import basename_of, owner_of_user_page
@@ -522,6 +523,7 @@ def ingest(  # noqa: PLR0913 - the two ranking arguments and the revision map ar
     rank_offset: int = 0,
     revisions: dict[str, str] | None = None,
     known_oversized: set[str] | None = None,
+    expected: UserScriptCensusState | None = None,
 ) -> dict[str, int]:
     """Read the named pages and write the ones that changed, `INGEST_CHUNK` at a time.
 
@@ -575,7 +577,7 @@ def ingest(  # noqa: PLR0913 - the two ranking arguments and the revision map ar
         summary["unreadable"] += unreadable
         summary["oversized"] += oversized
         summary["fetched"] += len(pages)
-        with db.session_scope() as session:
+        with write_window(expected) as session:
             # A fresh resolver each slice: the previous one belongs to a session
             # that has closed. Its memo saves queries rather than requests --
             # the two clocks on the stored row are what keep a wiki's siteinfo
@@ -600,7 +602,7 @@ def ingest(  # noqa: PLR0913 - the two ranking arguments and the revision map ar
             # recording them as covered.
             summary["lagged"] = 1
             break
-    with db.session_scope() as session:
+    with write_window(expected) as session:
         summary["resolved"] = resolve_targets(session, wiki, written)
     return summary
 
@@ -769,7 +771,7 @@ def _mark_missing(session: Session, wiki: str, seen: Iterable[str]) -> int:
 
 def _record_totals(session: Session, wiki: str) -> UserScriptCensusState:
     """Refresh the cached counts on a wiki's state row from what is stored."""
-    state = _state(session, wiki)
+    state = _state(session, wiki, lock=True)
     live = (UserScriptPage.wiki == wiki, UserScriptPage.deleted_at.is_(None))
     state.pages_known = session.query(UserScriptPage).filter(*live).count()
     scripts = session.query(UserScriptPage).filter(*live, UserScriptPage.role == userscripts.ROLE_SCRIPT)
@@ -803,6 +805,11 @@ def sweep(
     the end of the enumeration counts as a completed sweep, tombstones what the
     wiki no longer lists, and lets the wiki fall through to watching.
     """
+    with wiki_lock(wiki):
+        return _sweep(request, wiki, limit)
+
+
+def _sweep(request: Callable[[str, str, dict[str, str | int]], object], wiki: str, limit: int) -> dict[str, object]:
     with db.session_scope() as session:
         state = _state(session, wiki, lock=True)
         # MariaDB stores this DATETIME to whole seconds. A concurrent start in
@@ -814,9 +821,8 @@ def sweep(
         state.status = "running"
         state.last_started_at = started
         state.last_error = ""
-        cursor = state.sweep_cursor
     try:
-        return _sweep_window(request, wiki, limit, cursor, started)
+        return _sweep_window(request, wiki, limit, state, started)
     except Exception as error:
         # A newer run may already own the wiki. Never publish exception text
         # from a remote wiki or an upstream request to the shared status row.
@@ -824,11 +830,7 @@ def sweep(
             with db.session_scope() as session:
                 session.execute(
                     update(UserScriptCensusState)
-                    .where(
-                        UserScriptCensusState.wiki == wiki,
-                        UserScriptCensusState.status == "running",
-                        UserScriptCensusState.last_started_at == started,
-                    )
+                    .where(same_window(state))
                     .values(status="error", last_error="User script sweep failed before completion.")
                 )
         except Exception as diagnostic_error:
@@ -838,13 +840,20 @@ def sweep(
 
 
 def _sweep_window(
-    request: Callable[[str, str, dict[str, str | int]], object], wiki: str, limit: int, cursor: int, started: datetime
+    request: Callable[[str, str, dict[str, str | int]], object],
+    wiki: str,
+    limit: int,
+    expected: UserScriptCensusState,
+    started: datetime,
 ) -> dict[str, object]:
+    cursor = expected.sweep_cursor
     found = discover(request, wiki)
     start = _resume_from(cursor, found)
     window = found.titles[start : start + limit] if limit else found.titles[start:]
     finished = start + len(window) >= len(found.titles)
-    summary = ingest(request, wiki, window, ranked=True, rank_offset=start, revisions=found.revisions)
+    summary = ingest(
+        request, wiki, window, ranked=True, rank_offset=start, revisions=found.revisions, expected=expected
+    )
     # A wiki that asked us to stop was not covered to the end of the window, and
     # the cursor is the only record of that. Holding it re-asks this window next
     # run rather than stepping over pages nobody read -- and re-asking is nearly
@@ -852,11 +861,8 @@ def _sweep_window(
     # enumeration reports and is skipped before a request is spent on it.
     if summary["lagged"]:
         finished = False
-    with db.session_scope() as session:
-        state = session.get(UserScriptCensusState, wiki, with_for_update=True)
-        if state is None or state.status != "running" or state.last_started_at != started:
-            msg = "A superseded sweep cannot advance the census"
-            raise InvalidStateTransitionError(msg)
+    with write_window(expected) as session:
+        state = _state(session, wiki, lock=True)
         # Start watching from the beginning of a bounded pass so the watch
         # includes edits made between slices. Commit this seed only after a
         # successful window, preserving the previous watch cursor on failure.
@@ -945,8 +951,16 @@ def watch(
     that used every window and was still being offered more has left the wiki
     behind, and in every other count that looks exactly like a quiet hour.
     """
+    with wiki_lock(wiki):
+        return _watch(request, wiki, limit, windows)
+
+
+def _watch(
+    request: Callable[[str, str, dict[str, str | int]], object], wiki: str, limit: int, windows: int
+) -> dict[str, object]:
     with db.session_scope() as session:
-        cursor = _state(session, wiki).changes_cursor
+        expected = _state(session, wiki)
+        cursor = expected.changes_cursor
     totals = dict(EMPTY_COUNTS)
     # One memo for the whole run. A catching-up run reads days of changes, and
     # the page worth remembering is exactly the one edited often enough to
@@ -959,7 +973,7 @@ def watch(
         payload = request(wiki, "GET", {**census.changes_params(cursor, limit), **following})
         titles = census.read_changes(payload)
         summary = (
-            ingest(request, wiki, titles, ranked=False, known_oversized=oversized_titles)
+            ingest(request, wiki, titles, ranked=False, known_oversized=oversized_titles, expected=expected)
             if titles
             else dict(EMPTY_COUNTS)
         )
@@ -978,7 +992,7 @@ def watch(
             break
     else:
         behind = 1
-    with db.session_scope() as session:
+    with write_window(expected) as session:
         state = _record_totals(session, wiki)
         state.changes_cursor = cursor
         state.last_success_at = utcnow()
@@ -1015,10 +1029,11 @@ def run(  # noqa: PLR0913 - the two bounds and the two budgets are one job's opt
     writes down the road it actually got: a host where the replica keeps failing
     records that it fell back, and `enumeration.superseded` leaves it alone.
     """
-    with db.session_scope() as session:
-        state = _state(session, wiki)
-        swept, pending = state.sweeps_completed, state.sweep_cursor
-        outdated = enumeration.superseded(state.enumeration_source)
-    if full or not swept or pending or outdated:
-        return sweep(request, wiki, limit=limit)
-    return watch(request, wiki, limit=watch_limit, windows=watch_windows)
+    with wiki_lock(wiki):
+        with db.session_scope() as session:
+            state = _state(session, wiki)
+            swept, pending = state.sweeps_completed, state.sweep_cursor
+            outdated = enumeration.superseded(state.enumeration_source)
+        if full or not swept or pending or outdated:
+            return _sweep(request, wiki, limit)
+        return _watch(request, wiki, watch_limit, watch_windows)

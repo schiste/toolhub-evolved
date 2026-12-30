@@ -1808,3 +1808,84 @@ def test_sweep_diagnostic_failure_keeps_original_exception(monkeypatch):
         sweeper.sweep(FakeWiki(THREE).request, FRWIKI)
     assert caught.value is failure
     assert caught.value.__notes__
+
+
+@pytest.mark.parametrize("operation", ["sweep", "watch"])
+def test_census_rechecks_owner_before_storing_a_remote_page(monkeypatch: pytest.MonkeyPatch, operation: str) -> None:
+    wiki = FakeWiki(THREE, changes=[{"ns": 2, "title": next(iter(THREE)), "timestamp": "2025-03-01T00:00:00Z"}])
+    read_titles = sweeper.read_titles
+    replacement = datetime(2026, 8, 24)
+
+    def supersede(*args, **kwargs):
+        pages = read_titles(*args, **kwargs)
+        with db.session_scope() as session:
+            row = session.get(UserScriptCensusState, FRWIKI)
+            assert row is not None
+            row.status = "running"
+            row.last_started_at = replacement
+            row.sweep_cursor = 2
+            row.pages_known = 99
+        return pages
+
+    monkeypatch.setattr(sweeper, "read_titles", supersede)
+    with pytest.raises(InvalidStateTransitionError):
+        getattr(sweeper, operation)(wiki.request, FRWIKI)
+    with db.session_scope() as session:
+        assert session.query(UserScriptPage).count() == 0
+        row = session.get(UserScriptCensusState, FRWIKI)
+        assert row is not None and row.pages_known == 99 and row.last_success_at is None
+        assert row.status == "running" and row.last_started_at == replacement
+
+
+def test_empty_watch_cannot_roll_back_a_newer_cursor() -> None:
+    newer = "2026-03-01T00:00:00Z"
+
+    def changed(_wiki: str, _method: str, _params: dict[str, str | int]) -> dict[str, object]:
+        with db.session_scope() as session:
+            row = session.get(UserScriptCensusState, FRWIKI)
+            assert row is not None
+            row.changes_cursor = newer
+            row.pages_known = 42
+        return {}
+
+    with pytest.raises(InvalidStateTransitionError):
+        sweeper.watch(changed, FRWIKI)
+    assert state()["cursor"] == newer
+    assert state()["pages"] == 42
+
+
+def test_wiki_lock_releases_after_database_contention(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import nullcontext
+
+    with monkeypatch.context() as patch:
+        patch.setattr(db, "advisory_lock", lambda _name: nullcontext(False))
+        with pytest.raises(InvalidStateTransitionError):
+            sweeper.run(FakeWiki(THREE).request, FRWIKI)
+    assert sweeper.run(FakeWiki(THREE).request, FRWIKI)["mode"] == "sweep"
+
+
+def test_ten_concurrent_watchers_admit_one_without_blocking_another_wiki(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    db.configure(f"sqlite:///{tmp_path / 'census.db'}")
+    db.init_schema()
+    start = Barrier(10, timeout=30)
+    attempted = Barrier(10, timeout=30)
+
+    def remote(_wiki: str, _method: str, _params: dict[str, str | int]) -> dict[str, object]:
+        attempted.wait()
+        assert sweeper.watch(FakeWiki({}).request, ENWIKI)["windows"] == 1
+        return {}
+
+    def contender(_index: int) -> bool:
+        start.wait()
+        try:
+            sweeper.watch(remote, FRWIKI)
+        except InvalidStateTransitionError:
+            attempted.wait()
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        assert sum(pool.map(contender, range(10))) == 1
