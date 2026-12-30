@@ -9,7 +9,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 from urllib.parse import quote, urlparse
 
 import requests
@@ -38,6 +38,8 @@ from backend.wikimedia_delivery import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.orm import Session
 
 CADENCES = ("daily", "weekly", "monthly")
@@ -121,15 +123,22 @@ class Period:
         return self.start.strftime("%Y-%m")
 
 
+class Editorial(TypedDict):
+    """Validated prose, shared by the renderer and the edition writer."""
+
+    introduction: str
+    highlights: list[dict[str, str]]
+
+
 @dataclass(frozen=True)
 class EditionDraft:
     """Fully validated immutable edition content prepared before a database write."""
 
     period: Period
-    source_rows: list[tuple[ToolActivityEvent, dict[str, Any]]]
-    facts: list[dict[str, Any]]
+    source_rows: list[tuple[ToolActivityEvent, dict[str, object]]]
+    facts: list[dict[str, object]]
     source_hash: str
-    editorial: dict[str, Any]
+    editorial: Editorial
     model: str
     used_fallback: bool
     response_payload: object | None
@@ -142,7 +151,7 @@ def _naive_utc(value: datetime) -> datetime:
     return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo else value
 
 
-def parse_upstream_timestamp(value: Any) -> datetime | None:  # noqa: ANN401 - official JSON is heterogeneous
+def parse_upstream_timestamp(value: object) -> datetime | None:
     """Parse an official event timestamp into the database's naive UTC convention."""
     text = str(value or "").strip()
     if not text:
@@ -153,7 +162,7 @@ def parse_upstream_timestamp(value: Any) -> datetime | None:  # noqa: ANN401 - o
         return None
 
 
-def _upstream_id(row: dict[str, Any]) -> str:
+def _upstream_id(row: dict[str, object]) -> str:
     ident = str(row.get("id") or "").strip()
     if ident:
         return f"recent:{ident}"[:255]
@@ -170,7 +179,7 @@ def _upstream_id(row: dict[str, Any]) -> str:
     return f"recent-sha256:{hashlib.sha256(stable.encode()).hexdigest()}"
 
 
-def is_tool_creation(row: dict[str, Any]) -> bool:
+def is_tool_creation(row: dict[str, object]) -> bool:
     """Return whether an official recent row is a tool's root creation revision."""
     return (
         str(row.get("content_type") or "").casefold() == "tool"
@@ -180,10 +189,10 @@ def is_tool_creation(row: dict[str, Any]) -> bool:
     )
 
 
-def capture_recent_rows(rows: list[dict[str, Any]], *, captured_at: datetime | None = None) -> int:
+def capture_recent_rows(rows: Sequence[object], *, captured_at: datetime | None = None) -> int:
     """Persist new official tool creations idempotently and return the inserted count."""
     captured = _naive_utc(captured_at or utcnow())
-    candidates = [row for row in rows if is_tool_creation(row)]
+    candidates = [row for row in rows if isinstance(row, dict) and is_tool_creation(row)]
     if not candidates:
         return 0
     identifiers = {_upstream_id(row) for row in candidates}
@@ -362,13 +371,13 @@ def overdue_periods(*, grace: timedelta, now: datetime | None = None) -> list[Pe
     return late
 
 
-def _fact_text(value: Any) -> str:  # noqa: ANN401 - cached official JSON is heterogeneous
+def _fact_text(value: object) -> str:
     if isinstance(value, dict):
         return str(value.get("en") or value.get("mul") or next(iter(value.values()), "")).strip()
     return str(value or "").strip()
 
 
-def _fact_list(value: Any) -> list[str]:  # noqa: ANN401 - cached official JSON is heterogeneous
+def _fact_list(value: object) -> list[str]:
     if not isinstance(value, list):
         return []
     return [str(item).strip()[:255] for item in value if str(item).strip()][:30]
@@ -394,7 +403,7 @@ def public_base_url() -> str:
     return value
 
 
-def _safe_http_url(value: Any) -> str:  # noqa: ANN401 - cached official JSON is heterogeneous
+def _safe_http_url(value: object) -> str:
     """Return one safe public HTTP(S) URL or an empty string."""
     candidate = _fact_text(value)
     try:
@@ -458,9 +467,9 @@ def _resolved_people_for_tools(session: Session, names: set[str]) -> dict[str, d
 
 def _tool_facts(
     event: ToolActivityEvent,
-    record: dict[str, Any] | None,
+    record: dict[str, object] | None,
     resolved_people: dict[str, list[dict[str, str]]] | None = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     source = record if isinstance(record, dict) else {}
     name = event.tool_name
     evolved_base = public_base_url()
@@ -514,7 +523,7 @@ def _tool_facts(
     }
 
 
-def facts_for_period(period: Period) -> list[tuple[ToolActivityEvent, dict[str, Any]]]:
+def facts_for_period(period: Period) -> list[tuple[ToolActivityEvent, dict[str, object]]]:
     """Load a stable, name-ordered fact snapshot for all creation events in a period."""
     with db.session_scope() as session:
         events = list(
@@ -544,7 +553,7 @@ def _first_sentence(value: str) -> str:
     return (_SENTENCE_RE.split(clean, maxsplit=1)[0] if clean else "A newly registered Toolhub tool.")[:MAX_BLURB]
 
 
-def _fallback_editorial(facts: list[dict[str, Any]], cadence: str) -> dict[str, Any]:
+def _fallback_editorial(facts: list[dict[str, object]], cadence: str) -> Editorial:
     titles = [str(fact.get("title") or fact["name"]).strip()[:60] for fact in facts[:3]]
     examples = ", ".join(titles[:-1]) + (f" and {titles[-1]}" if len(titles) > 1 else titles[0])
     introduction = (
@@ -558,15 +567,15 @@ def _fallback_editorial(facts: list[dict[str, Any]], cadence: str) -> dict[str, 
     return {
         "introduction": introduction,
         "highlights": [
-            {"tool_name": fact["name"], "blurb": _first_sentence(str(fact.get("description") or ""))}
+            {"tool_name": str(fact["name"]), "blurb": _first_sentence(str(fact.get("description") or ""))}
             for fact in (facts if cadence == "daily" else facts[:MAX_HIGHLIGHTS])
         ],
     }
 
 
-def _compact_model_fact(fact: dict[str, Any]) -> dict[str, Any]:
+def _compact_model_fact(fact: dict[str, object]) -> dict[str, object]:
     """Expose only bounded fields Qwen may cite; renderer-only links stay local."""
-    compact: dict[str, Any] = {"name": str(fact["name"])[:255]}
+    compact: dict[str, object] = {"name": str(fact["name"])[:255]}
     for field in EVIDENCE_FIELDS:
         value = fact.get(field)
         if isinstance(value, list):
@@ -578,17 +587,17 @@ def _compact_model_fact(fact: dict[str, Any]) -> dict[str, Any]:
     return compact
 
 
-def _fact_richness(fact: dict[str, Any]) -> tuple[int, int]:
+def _fact_richness(fact: dict[str, object]) -> tuple[int, int]:
     """Rank candidates by usable evidence without making editorial judgments."""
     populated = sum(bool(fact.get(field)) for field in EVIDENCE_FIELDS)
     return populated, len(str(fact.get("description") or ""))
 
 
-def _period_candidates(facts: list[dict[str, Any]], count: int) -> list[dict[str, Any]]:
+def _period_candidates(facts: list[dict[str, object]], count: int) -> list[dict[str, object]]:
     """Choose metadata-rich representatives from evenly spaced period buckets."""
     if len(facts) <= count:
         return facts
-    candidates: list[dict[str, Any]] = []
+    candidates: list[dict[str, object]] = []
     for index in range(count):
         start = index * len(facts) // count
         end = (index + 1) * len(facts) // count
@@ -597,7 +606,7 @@ def _period_candidates(facts: list[dict[str, Any]], count: int) -> list[dict[str
     return candidates
 
 
-def _model_facts(facts: list[dict[str, Any]], cadence: str) -> list[dict[str, Any]]:
+def _model_facts(facts: list[dict[str, object]], cadence: str) -> list[dict[str, object]]:
     """Build a bounded inference set while daily retains every supplied tool."""
     if cadence == "daily":
         return [_compact_model_fact(fact) for fact in facts]
@@ -612,8 +621,8 @@ def _model_facts(facts: list[dict[str, Any]], cadence: str) -> list[dict[str, An
 
 
 def _model_payload(
-    facts: list[dict[str, Any]], cadence: str, model: str, *, total_tool_count: int | None = None
-) -> dict[str, Any]:
+    facts: list[dict[str, object]], cadence: str, model: str, *, total_tool_count: int | None = None
+) -> dict[str, str | float | list[dict[str, str]]]:
     supplied_facts = _model_facts(facts, cadence)
     period_tool_count = total_tool_count if total_tool_count is not None else len(facts)
     selected_tool_count = period_tool_count if cadence == "daily" else min(period_tool_count, MAX_HIGHLIGHTS)
@@ -664,15 +673,15 @@ def _model_payload(
     }
 
 
-def _extract_model_json(payload: object) -> dict[str, Any]:
+def _extract_model_json(payload: object) -> dict[str, object]:
     if not isinstance(payload, dict):
         message = "Lift Wing response was not an object"
         raise TypeError(message)
     content: object = payload
     choices = payload.get("choices")
     if isinstance(choices, list) and choices and isinstance(choices[0], dict):
-        message = choices[0].get("message")
-        content = message.get("content") if isinstance(message, dict) else choices[0].get("text")
+        choice_message = choices[0].get("message")
+        content = choice_message.get("content") if isinstance(choice_message, dict) else choices[0].get("text")
     elif isinstance(payload.get("predictions"), list) and payload["predictions"]:
         content = payload["predictions"][0]
     if isinstance(content, dict):
@@ -699,7 +708,7 @@ def _concise_prose(value: object, *, characters: int, words: int, label: str) ->
 def _validated_highlight(
     item: object,
     *,
-    known: dict[str, dict[str, Any]],
+    known: dict[str, dict[str, object]],
     titles: dict[str, list[str]],
     seen: set[str],
 ) -> dict[str, str]:
@@ -739,8 +748,8 @@ def _validated_highlight(
 
 
 def validate_editorial(
-    payload: dict[str, Any], facts: list[dict[str, Any]], *, cadence: str | None = None
-) -> dict[str, Any]:
+    payload: dict[str, object], facts: list[dict[str, object]], *, cadence: str | None = None
+) -> Editorial:
     """Validate model prose while retaining deterministic control of membership and links."""
     introduction = _concise_prose(
         payload.get("introduction"),
@@ -775,7 +784,7 @@ def validate_editorial(
     return {"introduction": introduction, "highlights": highlights}
 
 
-def generate_editorial(facts: list[dict[str, Any]], cadence: str) -> tuple[dict[str, Any], str, bool, object | None]:
+def generate_editorial(facts: list[dict[str, object]], cadence: str) -> tuple[Editorial, str, bool, object | None]:
     """Generate validated editorial copy or return a deterministic fallback."""
     raw_endpoint = config.liftwing_api_url().strip()
     model = config.liftwing_model().strip() or "unconfigured-qwen"
@@ -875,7 +884,7 @@ def wiki_plaintext(value: object) -> str:
     return "".join(replacements.get(character, character) for character in str(value))
 
 
-def _people(fact: dict[str, Any], role: str) -> list[dict[str, str]]:
+def _people(fact: dict[str, object], role: str) -> list[dict[str, str]]:
     """Return one frozen, well-shaped attribution list."""
     value = fact.get(role)
     if not isinstance(value, list):
@@ -891,11 +900,11 @@ def _people(fact: dict[str, Any], role: str) -> list[dict[str, str]]:
     return people
 
 
-def _html_tool_context(fact: dict[str, Any]) -> str:
+def _html_tool_context(fact: dict[str, object]) -> str:
     """Render deterministic tool and people links for the local HTML edition."""
-    links = [f'<a href="{html.escape(fact["toolhub_url"])}">Toolhub Evolved page</a>']
+    links = [f'<a href="{html.escape(str(fact["toolhub_url"]))}">Toolhub Evolved page</a>']
     if fact.get("url"):
-        links.append(f'<a href="{html.escape(fact["url"])}" rel="noopener nofollow">Open tool</a>')
+        links.append(f'<a href="{html.escape(str(fact["url"]))}" rel="noopener nofollow">Open tool</a>')
     rows = [f'<p class="digest-tool__links">{" · ".join(links)}</p>']
     for role, label in (("authors", "Authors"), ("maintainers", "Maintainers")):
         people = _people(fact, role)
@@ -907,7 +916,7 @@ def _html_tool_context(fact: dict[str, Any]) -> str:
     return "".join(rows)
 
 
-def _wiki_tool_context(fact: dict[str, Any], *, nested: bool = False) -> str:
+def _wiki_tool_context(fact: dict[str, object], *, nested: bool = False) -> str:
     """Render safe external-link lines for Meta and talk-page wikitext."""
     marker = "**" if nested else "*"
     lines = [f"{marker} [{fact['toolhub_url']} Toolhub Evolved page]"]
@@ -921,7 +930,7 @@ def _wiki_tool_context(fact: dict[str, Any], *, nested: bool = False) -> str:
     return "\n".join(lines)
 
 
-def _text_tool_context(fact: dict[str, Any]) -> str:
+def _text_tool_context(fact: dict[str, object]) -> str:
     """Render deterministic URLs and attribution for email/plain text."""
     lines = [f"Toolhub Evolved page: {fact['toolhub_url']}"]
     if fact.get("url"):
@@ -935,8 +944,8 @@ def _text_tool_context(fact: dict[str, Any]) -> str:
 
 def render_editorial(
     period: Period,
-    editorial: dict[str, Any],
-    facts: list[dict[str, Any]],
+    editorial: Editorial,
+    facts: list[dict[str, object]],
     *,
     used_fallback: bool,
 ) -> tuple[str, str, str]:
@@ -949,17 +958,17 @@ def render_editorial(
     )
     byline = f"Author: {author}. {provenance}"
     highlights = {item["tool_name"]: item["blurb"] for item in editorial["highlights"]}
-    featured = [fact for fact in facts if fact["name"] in highlights]
-    remaining = [fact for fact in facts if fact["name"] not in highlights]
+    featured = [fact for fact in facts if str(fact["name"]) in highlights]
+    remaining = [fact for fact in facts if str(fact["name"]) not in highlights]
     html_featured = "".join(
         '<article class="digest-tool"><h2>'
-        f'<a href="{html.escape(fact["toolhub_url"])}">{html.escape(fact["title"])}</a>'
+        f'<a href="{html.escape(str(fact["toolhub_url"]))}">{html.escape(str(fact["title"]))}</a>'
         "</h2>"
-        f"<p>{html.escape(highlights[fact['name']])}</p>{_html_tool_context(fact)}</article>"
+        f"<p>{html.escape(highlights[str(fact['name'])])}</p>{_html_tool_context(fact)}</article>"
         for fact in featured
     )
     html_remaining = "".join(
-        f'<li><a href="{html.escape(fact["toolhub_url"])}">{html.escape(fact["title"])}</a>'
+        f'<li><a href="{html.escape(str(fact["toolhub_url"]))}">{html.escape(str(fact["title"]))}</a>'
         f"{_html_tool_context(fact)}</li>"
         for fact in remaining
     )
@@ -983,7 +992,7 @@ def render_editorial(
     )
     wiki_featured = "\n".join(
         f"=== [{fact['toolhub_url']} {wiki_plaintext(fact['title'])}] ===\n"
-        f"{wiki_plaintext(highlights[fact['name']])}\n{_wiki_tool_context(fact)}"
+        f"{wiki_plaintext(highlights[str(fact['name'])])}\n{_wiki_tool_context(fact)}"
         for fact in featured
     )
     wiki_remaining = "\n".join(
@@ -998,7 +1007,7 @@ def render_editorial(
         + f"\n\n<small>{byline}</small>"
     )
     text_featured = "\n\n".join(
-        f"{fact['title']}\n{highlights[fact['name']]}\n{_text_tool_context(fact)}" for fact in featured
+        f"{fact['title']}\n{highlights[str(fact['name'])]}\n{_text_tool_context(fact)}" for fact in featured
     )
     text_remaining = "\n\n".join(f"- {fact['title']}\n{_text_tool_context(fact)}" for fact in remaining)
     rendered_text = (

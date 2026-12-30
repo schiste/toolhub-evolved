@@ -2642,3 +2642,7 @@ def test_delivery_honors_opt_out_during_identity_verification(monkeypatch):
     assert not wiki.emails and not wiki.talk
     with db.session_scope() as session:
         assert session.get(DigestDelivery, delivery_id).status == "cancelled"
+
+
+def test_non_object_recent_rows_are_not_tool_creations():
+    assert digests.capture_recent_rows([None, 42, "not a row", []]) == 0
