@@ -12,7 +12,7 @@ Split out of source_analyzer.py, which had grown past 3800 lines.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Literal, NotRequired, TypedDict
 
 from backend.source_analysis_common import (
     ASSESSMENT_ATTENTION_SCORE,
@@ -45,7 +45,78 @@ from backend.source_analysis_common import (
 )
 
 
-def _maintainer_activity_context(maintainers: object, repository: object) -> dict[str, Any]:
+class _Assessment(TypedDict):
+    """One scored assessment with the evidence behind it."""
+
+    key: str
+    label: str
+    score: int
+    grade: str
+    confidence: float
+    summary: str
+    signals: list[dict[str, object]]
+    recommendations: list[str]
+
+
+class _HealthDimension(TypedDict):
+    """One weighted component, including dimensions without scores."""
+
+    key: str
+    label: str
+    score: int | None
+    grade: str
+    status: str
+    weight: float
+    confidence: float
+    applicable: bool
+    includedInScore: bool
+    components: list[str]
+    summary: str
+
+
+class _HealthCore(TypedDict):
+    """Composite health measurements and lifecycle signals."""
+
+    schemaVersion: int
+    score: int
+    grade: str
+    confidence: float
+    sourceMaintenanceStatus: str
+    maintainerActivityStatus: str
+    stewardshipStatus: str
+    replacedBy: str
+    dimensions: list[_HealthDimension]
+
+
+class AnalysisReport(TypedDict):
+    """Findings at scan completion, with derived sections added in scoring order."""
+
+    toolName: str
+    sourceLabel: str
+    wikiPage: dict[str, object]
+    filesAnalyzed: int
+    projects: list[dict[str, object]]
+    apis: list[dict[str, object]]
+    accessRights: list[dict[str, object]]
+    authentication: list[dict[str, object]]
+    dependencies: list[dict[str, object]]
+    endpoints: list[dict[str, object]]
+    oauthScopes: list[dict[str, object]]
+    browserPermissions: list[dict[str, object]]
+    technology: list[dict[str, object]]
+    warnings: list[dict[str, object]]
+    repositoryContext: NotRequired[dict[str, object]]
+    assessments: NotRequired[list[_Assessment]]
+    healthCore: NotRequired[_HealthCore]
+    summary: NotRequired[dict[str, object]]
+    suggestions: NotRequired[dict[str, object]]
+
+
+def _context_section(value: object) -> dict[str, object]:
+    return value if isinstance(value, dict) else {}
+
+
+def _maintainer_activity_context(maintainers: object, repository: object) -> dict[str, object]:
     if not isinstance(maintainers, dict) or not maintainers:
         return {}
     age_days = _int_context_value(maintainers.get("lastActivityAgeDays"))
@@ -60,7 +131,7 @@ def _maintainer_activity_context(maintainers: object, repository: object) -> dic
     maintainer_count = _int_context_value(maintainers.get("maintainerCount"))
     active_count = _int_context_value(maintainers.get("activeMaintainerCount"))
     recent_activity_count = _int_context_value(maintainers.get("recentActivityCount"))
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     if age_days is not None:
         signals.append({"kind": "last-maintainer-activity-age", "value": age_days, "unit": "days"})
     if maintainer_count is not None:
@@ -83,7 +154,7 @@ def _maintainer_activity_context(maintainers: object, repository: object) -> dic
     }
 
 
-def _first_finding_evidence(report: dict[str, Any], bucket: str) -> dict[str, Any] | None:
+def _first_finding_evidence(report: AnalysisReport, bucket: str) -> dict[str, object] | None:
     rows = report.get(bucket)
     for row in rows if isinstance(rows, list) else []:
         evidence = row.get("evidence") if isinstance(row, dict) else []
@@ -92,7 +163,9 @@ def _first_finding_evidence(report: dict[str, Any], bucket: str) -> dict[str, An
     return None
 
 
-def _first_context_evidence(context: dict[str, Any], section: str, kind: str | None = None) -> dict[str, Any] | None:
+def _first_context_evidence(
+    context: dict[str, object], section: str, kind: str | None = None
+) -> dict[str, object] | None:
     rows = context.get(section)
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict):
@@ -122,9 +195,9 @@ def _bounded_score(value: int) -> int:
 
 
 def _assessment_signal(
-    status: str, label: str, detail: str = "", evidence: dict[str, Any] | None = None
-) -> dict[str, Any]:
-    signal: dict[str, Any] = {"status": status, "label": label}
+    status: str, label: str, detail: str = "", evidence: dict[str, object] | None = None
+) -> dict[str, object]:
+    signal: dict[str, object] = {"status": status, "label": label}
     if detail:
         signal["detail"] = detail
     if evidence:
@@ -138,9 +211,9 @@ def _assessment(  # noqa: PLR0913, PLR0917 - assessment payload fields are clear
     score: int,
     confidence: float,
     summary: str,
-    signals: list[dict[str, Any]],
+    signals: list[dict[str, object]],
     recommendations: list[str],
-) -> dict[str, Any]:
+) -> _Assessment:
     bounded = _bounded_score(score)
     return {
         "key": key,
@@ -154,12 +227,12 @@ def _assessment(  # noqa: PLR0913, PLR0917 - assessment payload fields are clear
     }
 
 
-def _metadata_completeness_assessment(report: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+def _metadata_completeness_assessment(report: AnalysisReport, context: dict[str, object]) -> _Assessment:
     documentation = _context_kinds(context, "documentation")
     score = 20
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     recommendations: list[str] = []
-    buckets = (
+    buckets: tuple[tuple[Literal["projects", "apis", "technology", "dependencies"], str, str, int], ...] = (
         ("projects", "Projects detected", "Add target wiki/project metadata.", 15),
         ("apis", "API usage detected", "Document which APIs the tool uses.", 15),
         ("technology", "Technology detected", "Declare the tool technology stack.", 15),
@@ -214,7 +287,7 @@ MAX_LISTED_BROWSER_PERMISSIONS = 8
 MAX_LISTED_DECLARED_RIGHTS = 8
 
 
-def _browser_permission_signals(report: dict[str, Any]) -> list[dict[str, Any]]:
+def _browser_permission_signals(report: AnalysisReport) -> list[dict[str, object]]:
     """Name what the source asks the reader's browser for, without scoring it.
 
     This belongs under permission clarity -- it is the other half of what a
@@ -275,7 +348,7 @@ GADGET_REACH_CASES: dict[str, tuple[str, str]] = {
 }
 
 
-def _gadget_scope_detail(page: dict[str, Any]) -> str:
+def _gadget_scope_detail(page: dict[str, object]) -> str:
     """Phrase the declared limits on where a gadget loads, or "" if there are none."""
     scope = page.get("gadgetScope")
     if not isinstance(scope, list):
@@ -293,7 +366,7 @@ def _joined_phrase(items: list[str]) -> str:
     return f"{', '.join(items[:-1])} and {items[-1]}"
 
 
-def _gadget_reach_signals(report: dict[str, Any]) -> list[dict[str, Any]]:
+def _gadget_reach_signals(report: AnalysisReport) -> list[dict[str, object]]:
     """Say how far the wiki's own definition line puts this gadget.
 
     Reach, not permission, which is why it reads the wikiPage row rather than a
@@ -334,12 +407,12 @@ def _gadget_reach_signals(report: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _write_access_signals(
-    report: dict[str, Any],
+    report: AnalysisReport,
     *,
-    auth: list[dict[str, Any]],
+    auth: list[dict[str, object]],
     scopes: set[str],
     admin_access: bool,
-) -> tuple[int, list[dict[str, Any]], list[str]]:
+) -> tuple[int, list[dict[str, object]], list[str]]:
     """Score a tool whose code was seen performing writes, and say what decided it.
 
     Lifted out of the assessment whole rather than reworked: the branch it came
@@ -381,7 +454,7 @@ def _write_access_signals(
     return score, signals, recommendations
 
 
-def _permission_clarity_assessment(report: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+def _permission_clarity_assessment(report: AnalysisReport, context: dict[str, object]) -> _Assessment:
     raw_access = report["accessRights"]
     access = _publishable_rows(raw_access, SCORING_MIN_CONFIDENCE)
     auth = _publishable_rows(report["authentication"], SCORING_MIN_CONFIDENCE)
@@ -389,7 +462,7 @@ def _permission_clarity_assessment(report: dict[str, Any], context: dict[str, An
     declared_scopes = _declared_list(context, "oauthScopes")
     admin_access = _has_category(access, "administrator", SCORING_MIN_CONFIDENCE)
     write_access = _has_write_access(access, SCORING_MIN_CONFIDENCE)
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     recommendations: list[str] = []
     score = 55
     if not access:
@@ -458,12 +531,12 @@ def _permission_clarity_assessment(report: dict[str, Any], context: dict[str, An
     )
 
 
-def _dependency_health_assessment(report: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+def _dependency_health_assessment(report: AnalysisReport, context: dict[str, object]) -> _Assessment:
     categories = _category_counts(context)
     has_manifest = bool(context.get("manifests"))
     has_lockfile = bool(context.get("lockfiles"))
     dependency_count = len(_publishable_rows(report["dependencies"], SCORING_MIN_CONFIDENCE))
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     recommendations: list[str] = []
     score = 40
     if has_manifest:
@@ -513,12 +586,12 @@ def _dependency_health_assessment(report: dict[str, Any], context: dict[str, Any
     )
 
 
-def _security_review_assessment(report: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
+def _security_review_assessment(report: AnalysisReport, context: dict[str, object]) -> _Assessment:
     warnings = _publishable_rows(report["warnings"], SCORING_MIN_CONFIDENCE)
     warning_values = {item["value"] for item in warnings}
     documentation = _context_kinds(context, "documentation")
     score = 85
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     recommendations: list[str] = []
     if "credential-like-source" in warning_values:
         score -= 35
@@ -567,11 +640,11 @@ def _security_review_assessment(report: dict[str, Any], context: dict[str, Any])
     )
 
 
-def _maintenance_readiness_assessment(context: dict[str, Any]) -> dict[str, Any]:
+def _maintenance_readiness_assessment(context: dict[str, object]) -> _Assessment:
     documentation = _context_kinds(context, "documentation")
-    repository = context.get("repository") if isinstance(context.get("repository"), dict) else {}
+    repository = _context_section(context.get("repository"))
     score = 25
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     recommendations: list[str] = []
     if "readme" in documentation:
         score += 20
@@ -619,8 +692,8 @@ def _maintenance_readiness_assessment(context: dict[str, Any]) -> dict[str, Any]
 
 
 def _activity_status_scoring(
-    context: dict[str, Any], status: str, age_days: int | None
-) -> tuple[int, list[dict[str, Any]], list[str]]:
+    context: dict[str, object], status: str, age_days: int | None
+) -> tuple[int, list[dict[str, object]], list[str]]:
     """Score one repository activity status, with the guidance that fits it.
 
     Archived costs the same as dormant by deliberate policy: read-only means no
@@ -662,9 +735,9 @@ def _activity_status_scoring(
     )
 
 
-def _maintenance_activity_assessment(context: dict[str, Any]) -> dict[str, Any]:
-    maintenance = context.get("maintenance") if isinstance(context.get("maintenance"), dict) else {}
-    repository = context.get("repository") if isinstance(context.get("repository"), dict) else {}
+def _maintenance_activity_assessment(context: dict[str, object]) -> _Assessment:
+    maintenance = _context_section(context.get("maintenance"))
+    repository = _context_section(context.get("repository"))
     status = str(maintenance.get("status") or "unknown")
     age_days = _int_context_value(maintenance.get("lastCommitAgeDays"))
     contributor_count = _int_context_value(maintenance.get("contributorCount"))
@@ -696,11 +769,11 @@ def _maintenance_activity_assessment(context: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def _operational_readiness_assessment(report: dict[str, Any], context: dict[str, Any]) -> dict[str, Any]:
-    declared = context.get("declared") if isinstance(context.get("declared"), dict) else {}
+def _operational_readiness_assessment(report: AnalysisReport, context: dict[str, object]) -> _Assessment:
+    declared = _context_section(context.get("declared"))
     api_values = {item["value"] for item in report["apis"]}
     score = 35
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     recommendations: list[str] = []
     if context.get("runtime"):
         score += 20
@@ -739,14 +812,14 @@ def _operational_readiness_assessment(report: dict[str, Any], context: dict[str,
     )
 
 
-def _frontend_accessibility_assessment(report: dict[str, Any], context: dict[str, Any]) -> dict[str, Any] | None:
+def _frontend_accessibility_assessment(report: AnalysisReport, context: dict[str, object]) -> _Assessment | None:
     technology_values = {item["value"] for item in _publishable_rows(report["technology"], SCORING_MIN_CONFIDENCE)}
     has_frontend = bool(technology_values & {"JavaScript", "TypeScript", "React", "Vue", "MediaWiki JavaScript"})
     if not has_frontend:
         return None
-    dependency_values = {item["value"] for item in report["dependencies"]}
+    dependency_values = {str(item["value"]) for item in report["dependencies"]}
     score = 45
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     recommendations: list[str] = []
     if context.get("accessibility"):
         score += 20
@@ -817,7 +890,7 @@ BROWSER_PERMISSION_EVERY_SITE_PENALTY = 15
 OPTIONAL_HEALTH_DIMENSIONS = frozenset({"accessibility", "browser-permissions"})
 
 
-def _browser_permission_assessment(report: dict[str, Any], _context: dict[str, Any]) -> dict[str, Any] | None:
+def _browser_permission_assessment(report: AnalysisReport, _context: dict[str, object]) -> _Assessment | None:
     """Score what a tool asks the reader's browser for, or return None if it asks nothing.
 
     None rather than a perfect score, because "asked for no browser permission"
@@ -839,7 +912,7 @@ def _browser_permission_assessment(report: dict[str, Any], _context: dict[str, A
         if reach in by_reach
     )
     score = BROWSER_PERMISSION_BASE_SCORES[widest]
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     recommendations: list[str] = []
     evidence = _first_finding_evidence(report, "browserPermissions")
     if device := by_reach.get(BROWSER_PERMISSION_REACH_DEVICE):
@@ -900,7 +973,7 @@ def _permission_detail(labels: list[str]) -> str:
     return ", ".join(sorted(set(labels))[:MAX_LISTED_BROWSER_PERMISSIONS])
 
 
-def _assessment_summary(assessments: list[dict[str, Any]]) -> dict[str, Any]:
+def _assessment_summary(assessments: list[_Assessment]) -> dict[str, object]:
     scores = [int(item["score"]) for item in assessments]
     return {
         "assessmentCount": len(assessments),
@@ -908,7 +981,7 @@ def _assessment_summary(assessments: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _assessment_index(assessments: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+def _assessment_index(assessments: list[_Assessment]) -> dict[str, _Assessment]:
     return {str(item.get("key")): item for item in assessments}
 
 
@@ -923,7 +996,7 @@ def _health_dimension(  # noqa: PLR0913 - public health dimension fields are int
     status: str = "",
     components: tuple[str, ...] = (),
     applicable: bool = True,
-) -> dict[str, Any]:
+) -> _HealthDimension:
     bounded = _bounded_score(score) if score is not None else None
     grade = _score_grade(bounded) if bounded is not None else ("unknown" if applicable else "not-applicable")
     return {
@@ -942,9 +1015,9 @@ def _health_dimension(  # noqa: PLR0913 - public health dimension fields are int
 
 
 def _health_dimension_from_assessments(
-    index: dict[str, dict[str, Any]],
+    index: dict[str, _Assessment],
     spec: tuple[str, str, tuple[str, ...], float, str],
-) -> dict[str, Any]:
+) -> _HealthDimension:
     key, label, assessment_keys, weight, summary = spec
     rows = [index[item] for item in assessment_keys if item in index]
     if not rows:
@@ -971,7 +1044,7 @@ def _health_dimension_from_assessments(
     )
 
 
-def _maintainer_activity_score(activity: dict[str, Any]) -> int | None:
+def _maintainer_activity_score(activity: dict[str, object]) -> int | None:
     status = str(activity.get("status") or "unknown")
     if status == "unknown":
         return None
@@ -994,8 +1067,8 @@ def _maintainer_activity_score(activity: dict[str, Any]) -> int | None:
     return _bounded_score(score)
 
 
-def _maintainer_activity_dimension(context: dict[str, Any]) -> dict[str, Any]:
-    activity = context.get("maintainerActivity") if isinstance(context.get("maintainerActivity"), dict) else {}
+def _maintainer_activity_dimension(context: dict[str, object]) -> _HealthDimension:
+    activity = _context_section(context.get("maintainerActivity"))
     score = _maintainer_activity_score(activity)
     status = str(activity.get("status") or "unknown")
     detail = (
@@ -1012,12 +1085,12 @@ def _maintainer_activity_dimension(context: dict[str, Any]) -> dict[str, Any]:
     )
 
 
-def _replaced_by(context: dict[str, Any]) -> str:
-    lifecycle = context.get("lifecycle") if isinstance(context.get("lifecycle"), dict) else {}
+def _replaced_by(context: dict[str, object]) -> str:
+    lifecycle = _context_section(context.get("lifecycle"))
     return str(lifecycle.get("replacedBy") or "").strip()
 
 
-def _lifecycle_recommendation(context: dict[str, Any], fallback: str) -> str:
+def _lifecycle_recommendation(context: dict[str, object], fallback: str) -> str:
     """Name the successor when the maintainer recorded one.
 
     Telling somebody to go find an alternative, or asking a maintainer to
@@ -1028,7 +1101,7 @@ def _lifecycle_recommendation(context: dict[str, Any], fallback: str) -> str:
     return f"Use the recorded replacement: {replaced_by}" if replaced_by else fallback
 
 
-def _terminal_stewardship(context: dict[str, Any], source_status: str) -> str:
+def _terminal_stewardship(context: dict[str, object], source_status: str) -> str:
     """Return the verdict no amount of maintainer activity can change, or "".
 
     These three do not combine with maintainer status the way the rest of the
@@ -1036,7 +1109,7 @@ def _terminal_stewardship(context: dict[str, Any], source_status: str) -> str:
     elsewhere, and an archived repository will receive no further work either
     way -- so pairing them with maintainer activity would only dilute them.
     """
-    lifecycle = context.get("lifecycle") if isinstance(context.get("lifecycle"), dict) else {}
+    lifecycle = _context_section(context.get("lifecycle"))
     # A recorded successor is the most complete thing a maintainer can say: it
     # answers "what should I use instead", which the inferred ladder below only
     # gestures at. So it wins even over an archived repository.
@@ -1049,9 +1122,9 @@ def _terminal_stewardship(context: dict[str, Any], source_status: str) -> str:
     return ""
 
 
-def _stewardship_status(context: dict[str, Any]) -> str:
-    source = context.get("maintenance") if isinstance(context.get("maintenance"), dict) else {}
-    maintainer = context.get("maintainerActivity") if isinstance(context.get("maintainerActivity"), dict) else {}
+def _stewardship_status(context: dict[str, object]) -> str:
+    source = _context_section(context.get("maintenance"))
+    maintainer = _context_section(context.get("maintainerActivity"))
     source_status = str(source.get("status") or "unknown")
     maintainer_status = str(maintainer.get("status") or "unknown")
     terminal = _terminal_stewardship(context, source_status)
@@ -1071,13 +1144,15 @@ def _stewardship_status(context: dict[str, Any]) -> str:
     return "needs-context" if "unknown" in {source_status, maintainer_status} else "watch"
 
 
-def _health_core(assessments: list[dict[str, Any]], context: dict[str, Any]) -> dict[str, Any]:
+def _health_core(assessments: list[_Assessment], context: dict[str, object]) -> _HealthCore:
     index = _assessment_index(assessments)
     dimensions = [_health_dimension_from_assessments(index, spec) for spec in HEALTH_DIMENSIONS]
     dimensions.insert(2, _maintainer_activity_dimension(context))
     score_weight = sum(float(item["weight"]) for item in dimensions if item["includedInScore"])
     total_weight = sum(float(item["weight"]) for item in dimensions if item["applicable"])
-    weighted_score = sum(float(item["score"]) * float(item["weight"]) for item in dimensions if item["includedInScore"])
+    weighted_score = sum(
+        item["score"] * item["weight"] for item in dimensions if item["includedInScore"] and item["score"] is not None
+    )
     score = round(weighted_score / score_weight) if score_weight else 0
     # Confidence used to be score_weight / total_weight -- the share of applicable
     # weight that produced a number at all. Dimensions produce a number whether or
@@ -1094,8 +1169,8 @@ def _health_core(assessments: list[dict[str, Any]], context: dict[str, Any]) -> 
         if total_weight
         else 0.0
     )
-    maintenance = context.get("maintenance") if isinstance(context.get("maintenance"), dict) else {}
-    maintainer = context.get("maintainerActivity") if isinstance(context.get("maintainerActivity"), dict) else {}
+    maintenance = _context_section(context.get("maintenance"))
+    maintainer = _context_section(context.get("maintainerActivity"))
     return {
         "schemaVersion": 1,
         "score": score,
@@ -1111,7 +1186,7 @@ def _health_core(assessments: list[dict[str, Any]], context: dict[str, Any]) -> 
     }
 
 
-def _health_summary(health_core: dict[str, Any]) -> dict[str, Any]:
+def _health_summary(health_core: _HealthCore) -> dict[str, object]:
     return {
         "healthScore": int(health_core.get("score") or 0),
         "healthGrade": str(health_core.get("grade") or "unknown"),
@@ -1122,7 +1197,7 @@ def _health_summary(health_core: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _assessments(report: dict[str, Any], context: dict[str, Any]) -> list[dict[str, Any]]:
+def _assessments(report: AnalysisReport, context: dict[str, object]) -> list[_Assessment]:
     rows = [
         _metadata_completeness_assessment(report, context),
         _permission_clarity_assessment(report, context),

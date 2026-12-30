@@ -15,10 +15,11 @@ import sys
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import NotRequired, TypedDict, TypeVar
 
 from backend import json_boundary, source_authorship, source_endpoints, wiki_sources
 from backend.source_analysis_assessments import (
+    AnalysisReport,
     _assessment_summary,
     _assessments,
     _health_core,
@@ -171,6 +172,18 @@ class SourceFile:
     content: str
 
 
+class _Evidence(TypedDict):
+    """Bounded citation, with source weighting for file-backed findings."""
+
+    path: str
+    line: int
+    match: str
+    excerpt: str
+    sourceClass: NotRequired[str]
+    sourceWeight: NotRequired[float]
+    prose: NotRequired[bool]
+
+
 @dataclass
 class Finding:
     """Accumulated finding before serialization."""
@@ -182,7 +195,7 @@ class Finding:
     #: The best single sighting, before corroboration. Read `confidence`.
     base_confidence: float = 0.0
     reasons: set[str] = field(default_factory=set)
-    evidence: list[dict[str, Any]] = field(default_factory=list)
+    evidence: list[_Evidence] = field(default_factory=list)
     source_classes: set[str] = field(default_factory=set)
     max_source_weight: float = 0.0
     #: The best source weight seen for each distinct file carrying this finding.
@@ -194,7 +207,7 @@ class Finding:
     #: The subset of those that pin one release, normalized to the bare number.
     versions: set[str] = field(default_factory=set)
 
-    def add(self, confidence: float, reason: str, evidence: dict[str, Any]) -> None:
+    def add(self, confidence: float, reason: str, evidence: _Evidence) -> None:
         """Merge repeated evidence into one finding.
 
         Records the sighting and nothing more. Confidence is derived from
@@ -250,7 +263,7 @@ class Finding:
         if exact:
             self.versions.add(exact)
 
-    def payload(self) -> dict[str, Any]:
+    def payload(self) -> dict[str, object]:
         """Serialize the finding for JSON responses."""
         payload = {
             "value": self.value,
@@ -435,12 +448,15 @@ def source_reading_rank(path: str) -> tuple[float, int, str]:
     return (-_source_weight(normalized), normalized.count("/"), normalized)
 
 
+_Source = TypeVar("_Source")
+
+
 def order_sources_for_reading(
-    items: list[Any],
-    path_of: Callable[[Any], str] = lambda item: item,
+    items: list[_Source],
+    path_of: Callable[[_Source], str] = str,
     *,
     budget: int = MAX_FILES,
-) -> list[Any]:
+) -> list[_Source]:
     """Order candidates so the file budget cannot starve the context buckets.
 
     Returns every candidate, reordered -- the caller still stops at MAX_FILES,
@@ -458,12 +474,12 @@ def order_sources_for_reading(
     ranked = sorted(items, key=lambda item: source_reading_rank(path_of(item)))
     if slots <= 0:
         return ranked
-    by_class: dict[str, list[Any]] = {name: [] for name, _ in CONTEXT_RESERVE_QUOTAS}
+    by_class: dict[str, list[_Source]] = {name: [] for name, _ in CONTEXT_RESERVE_QUOTAS}
     for item in ranked:
         bucket = by_class.get(_source_class(path_of(item)))
         if bucket is not None:
             bucket.append(item)
-    reserved: list[Any] = []
+    reserved: list[_Source] = []
     taken: dict[str, int] = {}
     for name, quota in CONTEXT_RESERVE_QUOTAS:
         chosen = by_class[name][: min(quota, slots)]
@@ -483,7 +499,7 @@ def order_sources_for_reading(
     return reserved + [item for item in ranked if id(item) not in held]
 
 
-def _evidence(path: str, line_number: int, line: str, matched: str) -> dict[str, Any]:
+def _evidence(path: str, line_number: int, line: str, matched: str) -> _Evidence:
     source_class = _source_class(path)
     return {
         "path": path,
@@ -545,7 +561,7 @@ def _put(  # noqa: PLR0913 - explicit finding fields avoid opaque tuple packing 
     category: str,
     confidence: float,
     reason: str,
-    evidence: dict[str, Any],
+    evidence: _Evidence,
     version: str | None = None,
 ) -> None:
     key = (kind, value)
@@ -626,7 +642,7 @@ def _put_dependency(  # noqa: PLR0913 - explicit dependency fields keep call sit
     category: str,
     confidence: float,
     reason: str,
-    evidence: dict[str, Any],
+    evidence: _Evidence,
     version: str | None = None,
 ) -> None:
     clean_name = _clean_dependency_name(name)
@@ -652,7 +668,7 @@ def _put_dependency(  # noqa: PLR0913 - explicit dependency fields keep call sit
 
 
 def _scan_dependency_api_signals(
-    findings: dict[tuple[str, str], Finding], ecosystem: str, name: str, evidence: dict[str, Any]
+    findings: dict[tuple[str, str], Finding], ecosystem: str, name: str, evidence: _Evidence
 ) -> None:
     normalized = name.lower()
     mediawiki_clients = {
@@ -1377,7 +1393,7 @@ def _scan_manifest_dependencies(findings: dict[tuple[str, str], Finding], source
         _scan_lockfile_dependencies(findings, source_file)
 
 
-def _declared_evidence(dependency: Finding) -> dict[str, Any] | None:
+def _declared_evidence(dependency: Finding) -> _Evidence | None:
     """Return the first evidence for a dependency somebody wrote down."""
     for item in dependency.evidence:
         if str(item.get("sourceClass") or "") in DECLARED_DEPENDENCY_SOURCE_CLASSES:
@@ -1480,7 +1496,7 @@ def _bounded_line(raw: str) -> str:
     return head if space else raw[:MAX_LINE_CHARS]
 
 
-def _external_endpoint_count(endpoints: list[dict[str, Any]]) -> int:
+def _external_endpoint_count(endpoints: list[dict[str, object]]) -> int:
     return sum(1 for item in endpoints if item["category"] == source_endpoints.FAMILY_EXTERNAL)
 
 
@@ -1519,7 +1535,7 @@ def _scan_endpoints(
         )
 
 
-def _prose_evidence(path: str, line_number: int, line: str, matched: str) -> dict[str, Any]:
+def _prose_evidence(path: str, line_number: int, line: str, matched: str) -> _Evidence:
     """Evidence for a sighting in prose, whatever file the prose is in.
 
     A comment in a `.go` file is written by the author, but it is writing
@@ -1957,7 +1973,7 @@ def _finding_rank(finding: Finding) -> tuple[float, int, int, tuple[float, int, 
     )
 
 
-def _serialized(findings: dict[tuple[str, str], Finding], kind: str) -> list[dict[str, Any]]:
+def _serialized(findings: dict[tuple[str, str], Finding], kind: str) -> list[dict[str, object]]:
     ranked = sorted(
         (finding for (finding_kind, _), finding in findings.items() if finding_kind == kind),
         key=_finding_rank,
@@ -1965,7 +1981,7 @@ def _serialized(findings: dict[tuple[str, str], Finding], kind: str) -> list[dic
     return [finding.payload() for finding in ranked[:MAX_FINDINGS_PER_BUCKET]]
 
 
-def _is_corroborated(item: dict[str, Any]) -> bool:
+def _is_corroborated(item: dict[str, object]) -> bool:
     """Whether one finding has enough support to leave the report.
 
     Confidence alone was the only gate on the publication boundary, and
@@ -1986,20 +2002,22 @@ def _is_corroborated(item: dict[str, Any]) -> bool:
     from the full set -- a caller reading the report still sees the single
     mention, it just does not become a value on their catalogue record.
     """
-    if float(item.get("maxSourceWeight") or 0) >= PUBLICATION_TRUSTED_SOURCE_WEIGHT:
+    weight = item.get("maxSourceWeight") or 0
+    if isinstance(weight, str | int | float) and float(weight) >= PUBLICATION_TRUSTED_SOURCE_WEIGHT:
         return True
-    return int(item.get("fileCount") or 1) > 1
+    count = item.get("fileCount") or 1
+    return isinstance(count, str | int | float) and int(count) > 1
 
 
 def _corroborated_rows(
-    rows: list[dict[str, Any]], min_confidence: float = EVOLVED_METADATA_MIN_CONFIDENCE
-) -> list[dict[str, Any]]:
+    rows: list[dict[str, object]], min_confidence: float = EVOLVED_METADATA_MIN_CONFIDENCE
+) -> list[dict[str, object]]:
     return [row for row in _publishable_rows(rows, min_confidence) if _is_corroborated(row)]
 
 
 def _tool_type_suggestion(
-    technology: list[dict[str, Any]],
-    apis: list[dict[str, Any]],
+    technology: list[dict[str, object]],
+    apis: list[dict[str, object]],
     source_label: str = "",
     wiki_kind: str = "",
 ) -> str | None:
@@ -2034,7 +2052,10 @@ def _tool_type_suggestion(
     # Node.js is a runtime, and a runtime does not make a web app: a scheduled
     # bot runs on it too. It counts only when the finding that named it was a
     # web framework in use, which the rule that saw the `require` records.
-    serves_pages = any(WEB_FRAMEWORK_REASON in (item.get("reasons") or ()) for item in technology)
+    serves_pages = any(
+        isinstance(reasons := item.get("reasons"), list | tuple) and WEB_FRAMEWORK_REASON in reasons
+        for item in technology
+    )
     if serves_pages or tech_values & WEB_FRAMEWORK_TECHNOLOGIES:
         return "web app"
     if "Pywikibot" in tech_values and api_values & {"mediawiki-action-api", "wikibase-api"}:
@@ -2042,10 +2063,10 @@ def _tool_type_suggestion(
     return None
 
 
-def _add_cross_file_warnings(findings: dict[tuple[str, str], Finding], report: dict[str, Any]) -> None:
+def _add_cross_file_warnings(findings: dict[tuple[str, str], Finding], report: AnalysisReport) -> None:
     access = report["accessRights"]
     auth = report["authentication"]
-    warning_evidence = {
+    warning_evidence: _Evidence = {
         "path": "analysis",
         "line": 0,
         "match": "cross-file",
@@ -2091,10 +2112,10 @@ def _clean_context_value(value: object) -> str | int | bool | list[str] | None:
     return _clean_context_string(value)
 
 
-def _clean_context_object(value: object, allowed_keys: set[str]) -> dict[str, Any]:
+def _clean_context_object(value: object, allowed_keys: set[str]) -> dict[str, object]:
     if not isinstance(value, dict):
         return {}
-    cleaned: dict[str, Any] = {}
+    cleaned: dict[str, object] = {}
     for key in sorted(allowed_keys):
         cleaned_value = _clean_context_value(value.get(key))
         if cleaned_value not in (None, [], ""):
@@ -2102,7 +2123,7 @@ def _clean_context_object(value: object, allowed_keys: set[str]) -> dict[str, An
     return cleaned
 
 
-def _normalize_repository_context(value: object) -> dict[str, Any]:
+def _normalize_repository_context(value: object) -> dict[str, object]:
     if value is None:
         return {}
     if not isinstance(value, dict):
@@ -2112,7 +2133,7 @@ def _normalize_repository_context(value: object) -> dict[str, Any]:
     declared = _clean_context_object(value.get("declared"), REPOSITORY_CONTEXT_DECLARED_KEYS)
     maintainers = _clean_context_object(value.get("maintainers"), REPOSITORY_CONTEXT_MAINTAINER_KEYS)
     lifecycle = _clean_context_object(value.get("lifecycle"), REPOSITORY_CONTEXT_LIFECYCLE_KEYS)
-    result: dict[str, Any] = {}
+    result: dict[str, object] = {}
     if repository:
         result["repository"] = repository
     if declared:
@@ -2124,7 +2145,7 @@ def _normalize_repository_context(value: object) -> dict[str, Any]:
     return result
 
 
-def _context_item(kind: str, path: str) -> dict[str, str]:
+def _context_item(kind: str, path: str) -> dict[str, object]:
     return {"kind": kind, "path": path, "sourceClass": _source_class(path)}
 
 
@@ -2165,7 +2186,7 @@ def _test_kind(path: str) -> str | None:
     return None
 
 
-def _line_match_item(kind: str, source_file: SourceFile, pattern: re.Pattern[str]) -> dict[str, Any] | None:
+def _line_match_item(kind: str, source_file: SourceFile, pattern: re.Pattern[str]) -> dict[str, object] | None:
     for line_number, line in enumerate(source_file.content.splitlines() or [""], start=1):
         match = pattern.search(line)
         if match:
@@ -2181,11 +2202,11 @@ def _line_match_item(kind: str, source_file: SourceFile, pattern: re.Pattern[str
     return None
 
 
-def _sorted_context_items(index: dict[tuple[str, str], dict[str, Any]]) -> list[dict[str, Any]]:
+def _sorted_context_items(index: dict[tuple[str, str], dict[str, object]]) -> list[dict[str, object]]:
     return [index[key] for key in sorted(index)[:MAX_CONTEXT_LIST_ITEMS]]
 
 
-def _extension_counts(files: list[SourceFile]) -> list[dict[str, Any]]:
+def _extension_counts(files: list[SourceFile]) -> list[dict[str, object]]:
     counts: dict[str, int] = {}
     for source_file in files:
         extension = _suffix(source_file.path) or source_file.path.rsplit("/", 1)[-1].lower()
@@ -2198,7 +2219,7 @@ def _top_level_directories(files: list[SourceFile]) -> list[str]:
     return sorted(roots)[:MAX_CONTEXT_LIST_ITEMS]
 
 
-def _source_class_counts(files: list[SourceFile]) -> list[dict[str, Any]]:
+def _source_class_counts(files: list[SourceFile]) -> list[dict[str, object]]:
     counts: dict[str, int] = {}
     for source_file in files:
         source_class = _source_class(source_file.path)
@@ -2209,7 +2230,7 @@ def _source_class_counts(files: list[SourceFile]) -> list[dict[str, Any]]:
     ]
 
 
-def _dependency_source_context(report: dict[str, Any]) -> dict[str, Any]:
+def _dependency_source_context(report: AnalysisReport) -> dict[str, object]:
     categories: dict[str, int] = {}
     ecosystems: set[str] = set()
     for item in report["dependencies"]:
@@ -2225,7 +2246,7 @@ def _dependency_source_context(report: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _file_context_items(source_file: SourceFile) -> list[tuple[str, str, dict[str, Any]]]:
+def _file_context_items(source_file: SourceFile) -> list[tuple[str, str, dict[str, object]]]:
     path = source_file.path
     name = path.rsplit("/", 1)[-1].lower()
     direct_items = (
@@ -2245,7 +2266,7 @@ def _file_context_items(source_file: SourceFile) -> list[tuple[str, str, dict[st
     return rows
 
 
-def _empty_repository_context_indexes() -> dict[str, dict[tuple[str, str], dict[str, Any]]]:
+def _empty_repository_context_indexes() -> dict[str, dict[tuple[str, str], dict[str, object]]]:
     return {
         key: {}
         for key in ("documentation", "manifests", "lockfiles", "ci", "runtime", "tests", "health", "accessibility")
@@ -2253,14 +2274,14 @@ def _empty_repository_context_indexes() -> dict[str, dict[tuple[str, str], dict[
 
 
 def _repository_context_from_files(
-    files: list[SourceFile], report: dict[str, Any], repository_context: object
-) -> dict[str, Any]:
+    files: list[SourceFile], report: AnalysisReport, repository_context: object
+) -> dict[str, object]:
     external = _normalize_repository_context(repository_context)
     indexes = _empty_repository_context_indexes()
     for source_file in files:
         for section, kind, item in _file_context_items(source_file):
             indexes[section][(kind, source_file.path)] = item
-    context: dict[str, Any] = {
+    context: dict[str, object] = {
         "schemaVersion": 1,
         "inventory": {
             "filesAnalyzed": len(files),
@@ -2296,7 +2317,7 @@ def _repository_context_from_files(
     return context
 
 
-def _last_commit_age_days(repository: dict[str, Any]) -> int | None:
+def _last_commit_age_days(repository: dict[str, object]) -> int | None:
     provided_age = _int_context_value(repository.get("lastCommitAgeDays"))
     if provided_age is not None:
         return max(0, provided_age)
@@ -2326,7 +2347,7 @@ def _activity_status(age_days: int | None, *, archived: bool = False) -> str:
     return "dormant"
 
 
-def _repository_maintenance_context(repository: object) -> dict[str, Any]:
+def _repository_maintenance_context(repository: object) -> dict[str, object]:
     if not isinstance(repository, dict) or not repository:
         return {}
     age_days = _last_commit_age_days(repository)
@@ -2334,7 +2355,7 @@ def _repository_maintenance_context(repository: object) -> dict[str, Any]:
     status = _activity_status(age_days, archived=archived)
     contributor_count = _int_context_value(repository.get("contributorCount"))
     commit_count = _int_context_value(repository.get("commitCount"))
-    signals: list[dict[str, Any]] = []
+    signals: list[dict[str, object]] = []
     # First, because it is the fact that decides the status and the signal list
     # is truncated to MAX_ASSESSMENT_SIGNALS.
     if archived:
@@ -2361,7 +2382,7 @@ def _repository_maintenance_context(repository: object) -> dict[str, Any]:
     }
 
 
-def _suggestions(report: dict[str, Any]) -> dict[str, Any]:
+def _suggestions(report: AnalysisReport) -> dict[str, object]:
     projects = [item["value"] for item in _corroborated_rows(report["projects"], PROJECT_SUGGESTION_MIN_CONFIDENCE)]
     technology_rows = _corroborated_rows(report["technology"], TECHNOLOGY_SUGGESTION_MIN_CONFIDENCE)
     technology = [item["value"] for item in technology_rows]
@@ -2373,7 +2394,7 @@ def _suggestions(report: dict[str, Any]) -> dict[str, Any]:
     dependencies = _corroborated_rows(report["dependencies"])
     oauth_scopes = _corroborated_rows(report["oauthScopes"])
     warnings = _corroborated_rows(report["warnings"])
-    toolinfo_patch: dict[str, Any] = {}
+    toolinfo_patch: dict[str, object] = {}
     if projects:
         toolinfo_patch["for_wikis"] = projects[:50]
     if technology:
@@ -2483,7 +2504,7 @@ def analyze_source_files(  # noqa: PLR0913 - each argument is a separate thing t
     wiki_page: wiki_sources.WikiSource | None = None,
     gadget_declaration: wiki_sources.GadgetDeclaration | None = None,
     repository_context: object = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Analyze source files and return metadata suggestions with evidence.
 
     `wiki_page` is the source page as the fetcher resolved it, and matters for
@@ -2553,7 +2574,7 @@ def analyze_source_files(  # noqa: PLR0913 - each argument is a separate thing t
     if gadget_declaration is not None:
         _scan_gadget_declaration(findings, gadget_declaration)
     _reconcile_technology_packages(findings)
-    report: dict[str, Any] = {
+    report: AnalysisReport = {
         "toolName": tool_name or "",
         "sourceLabel": source_label or "",
         # Recorded, not just consumed: the type suggestion below turns on it,
@@ -2603,4 +2624,4 @@ def analyze_source_files(  # noqa: PLR0913 - each argument is a separate thing t
         **_health_summary(report["healthCore"]),
     }
     report["suggestions"] = _suggestions(report)
-    return report
+    return dict(report)

@@ -2564,3 +2564,12 @@ def test_the_go_bot_that_started_this_is_read_as_a_go_bot_on_enwiki():
 def test_example_path_classification_returns_booleans() -> None:
     assert source_analyzer._is_example_path("src/sample.config.js") is True
     assert source_analyzer._is_example_path("src/main.js") is False
+
+
+def test_source_ordering_keeps_original_records_with_duplicate_paths():
+    records = [("README.md", 1), ("app.py", 2), ("README.md", 3)]
+    ordered = source_analyzer.order_sources_for_reading(records, lambda record: record[0], budget=1)
+    assert ordered == [records[1], records[0], records[2]]
+    assert [row[0] for row in ordered] == source_analyzer.order_sources_for_reading(
+        [row[0] for row in records], budget=1
+    )
