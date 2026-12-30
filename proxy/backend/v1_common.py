@@ -1037,8 +1037,7 @@ def merged_maps(kind_rows: list[ToolOverlay], viewer_uid: int | None = None) -> 
                 viewer_owned = row.user_id == viewer_uid
                 payload["viewerOwned"] = viewer_owned
                 if not viewer_owned:
-                    for key in ("lastError", "toolhubResponse", "validationErrors"):
-                        payload.pop(key, None)
+                    write_policy.redact_diagnostics(payload)
             out[row.tool_name] = payload
         else:
             out[row.tool_name] = row.record
@@ -1064,8 +1063,7 @@ def assemble_overlay(uid: int) -> dict[str, object]:
             record = tool_record_payload(row)
             record["viewerOwned"] = row.user_id == uid
             if not record["viewerOwned"]:
-                for key in ("lastError", "toolhubResponse", "validationErrors"):
-                    record.pop(key, None)
+                write_policy.redact_diagnostics(record)
             tool_new[row.tool_name] = record
         feeds = {
             key: activity_privacy.public_activity_rows(

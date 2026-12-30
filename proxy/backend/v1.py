@@ -38,6 +38,7 @@ from backend import (
     recent_owners,
     security,
     tool_summaries,
+    write_policy,
 )
 from backend import v1_common as common
 from backend import v1_policy as policy
@@ -383,8 +384,7 @@ def feed_list_revisions(list_id: str) -> Response:
 def _public_tool_record_payload(row: ToolRecord) -> dict:
     """Return public tool data without private write diagnostics."""
     out = common.tool_record_payload(row)
-    for key in ("lastError", "toolhubResponse", "validationErrors"):
-        out.pop(key, None)
+    write_policy.redact_diagnostics(out)
     return out
 
 

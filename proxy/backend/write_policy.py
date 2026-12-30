@@ -7,12 +7,35 @@ from typing import Literal
 MAX_DESCRIPTION = 5000
 MAX_URL = 2000
 
+DIAGNOSTIC_KEYS = frozenset(
+    {
+        "lastError",
+        "last_error",
+        "toolhubResponse",
+        "last_toolhub_response",
+        "validationErrors",
+        "validation_errors",
+    }
+)
+
+
+def redact_diagnostics(payload: dict) -> None:
+    """Remove private response fields, including legacy patch spellings."""
+    for key in DIAGNOSTIC_KEYS:
+        payload.pop(key, None)
+
+
 META_KEYS = {
+    *DIAGNOSTIC_KEYS,
+    "sync_status",
+    "last_synced_at",
+    "base_revision",
+    "field_statuses",
+    "review_status",
     "source",
     "syncStatus",
     "syncLabel",
     "lastSyncedAt",
-    "lastError",
     "createdByUserId",
     "created_by_user_id",
     "deletedAt",
@@ -20,8 +43,6 @@ META_KEYS = {
     "officialId",
     "officialName",
     "visibility",
-    "toolhubResponse",
-    "validationErrors",
     "viewerOwned",
     "baseRevision",
     "fieldStatuses",

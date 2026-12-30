@@ -385,3 +385,21 @@ def test_failed_batch_does_not_retry_per_row_or_poison_later_reads(monkeypatch) 
     assert reads == 1
     assert activity_privacy.public_activity_rows(rows) == [tool, visible]
     assert reads == 2
+
+
+def test_shared_feeds_hide_private_reports_and_failed_writes():
+    from backend.activity_policy import public_activity_rows
+
+    official = {"target": {"type": "tool"}, "officialStatus": "official"}
+    rows = [
+        {"target": {"type": "source_analysis", "label": "private"}},
+        {"content_type": "source-analysis", "content_title": "private"},
+        {"object_type": "source_analysis"},
+        {"content_type": "tool", "official_status": "local_fallback"},
+        {"target": {"type": "crawler_url"}, "officialStatus": "local_fallback"},
+        {"target": {"type": "tool"}, "syncStatus": "local_draft"},
+        {"content_type": "tool", "sync_status": "sync_error"},
+        {"target": {"type": "crawler_url", "label": "private"}, "officialStatus": "discarded"},
+        official,
+    ]
+    assert public_activity_rows(rows, set()) == [official]

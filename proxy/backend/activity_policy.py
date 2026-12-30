@@ -46,6 +46,10 @@ def _content_id(row: dict[str, object]) -> str:
     return "" if identifier is None else str(identifier).strip()
 
 
+def _object_keys(row: dict) -> set[str]:
+    return {_key(row.get("content_type")), _key(row.get("object_type")), _key(_target_type(row))}
+
+
 def is_private_list_activity(row: object, published: Container[str]) -> bool:
     """Return whether one list activity row names a list the public cannot see.
 
@@ -62,7 +66,7 @@ def is_private_list_activity(row: object, published: Container[str]) -> bool:
     """
     if not isinstance(row, dict):
         return False
-    object_keys = {_key(row.get("content_type")), _key(row.get("object_type")), _key(_target_type(row))}
+    object_keys = _object_keys(row)
     if not object_keys & LIST_OBJECT_KEYS:
         return False
     official_status = row.get("officialStatus")
@@ -78,7 +82,7 @@ def is_private_preference_activity(row: object) -> bool:
     """Return whether one activity row reveals a favorite preference."""
     if not isinstance(row, dict):
         return False
-    object_keys = {_key(row.get("content_type")), _key(row.get("object_type")), _key(_target_type(row))}
+    object_keys = _object_keys(row)
     if any(key in PRIVATE_OBJECT_KEYS or "favorite" in key or "favourite" in key for key in object_keys if key):
         return True
     action_keys = {_key(row.get("action")), _key(row.get("comment"))}
@@ -96,6 +100,12 @@ def is_private_preference_activity(row: object) -> bool:
 
 def is_private_activity(row: object, published: Container[str]) -> bool:
     """Return whether one activity row must stay out of every shared feed."""
+    if isinstance(row, dict):
+        statuses = {_key(row.get(key)) for key in ("officialStatus", "official_status", "syncStatus", "sync_status")}
+        if statuses & {"local_draft", "local_fallback", "sync_error", "discarded"} or "source_analysis" in _object_keys(
+            row
+        ):
+            return True
     return is_private_preference_activity(row) or is_private_list_activity(row, published)
 
 
