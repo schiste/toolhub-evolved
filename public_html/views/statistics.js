@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { mountJsonReport } from "../lib/organisms/json-report.js";
 import { t } from "../lib/core/i18n.js";
@@ -78,11 +79,11 @@ function histogramNote(note) {
 
 /**
  * @param {string} title @param {string} intro
- * @param {Array<{ key?: string, label?: string, count?: number }>} rows
+ * @param {unknown} rows
  * @param {Record<string, string>} [notes] hover text keyed by row key
  */
 function histogram(title, intro, rows, notes = {}) {
-	const values = Array.isArray(rows) ? rows : [];
+	const values = isJsonArray(rows) ? rows.filter((row) => isJsonRecord(row)) : [];
 	const maximum = Math.max(1, ...values.map((row) => Number(row.count) || 0));
 	return `<figure class="statistics-histogram">
 		<figcaption><h3>${esc(title)}</h3><p>${esc(intro)}</p></figcaption>
@@ -90,7 +91,7 @@ function histogram(title, intro, rows, notes = {}) {
 			.map((row) => {
 				const note = notes[String(row.key ?? "")];
 				return `<li>
-					<div><span>${esc(row.label || humanize(row.key || ""))}${note ? histogramNote(note) : ""}</span><strong>${esc(count(row.count))}</strong></div>
+					<div><span>${esc(row.label || humanize(String(row.key || "")))}${note ? histogramNote(note) : ""}</span><strong>${esc(count(row.count))}</strong></div>
 					<meter min="0" max="${esc(String(maximum))}" value="${esc(String(Number(row.count) || 0))}">${esc(count(row.count))}</meter>
 				</li>`;
 			})
@@ -104,6 +105,19 @@ function histogram(title, intro, rows, notes = {}) {
 // questions -- how well the registered catalogue is documented, and how far the
 // wikis have got with tools nobody registered -- and read as one page they hide
 // each other behind an average.
+/** @param {unknown} value */
+function fields(value) {
+	return isJsonRecord(value) ? value : {};
+}
+/** @param {unknown} value */
+function metricValues(value) {
+	const metric = fields(value);
+	return {
+		count: Number(metric.count) || 0,
+		missingCount: Number(metric.missingCount) || 0,
+		percent: Number(metric.percent) || 0
+	};
+}
 const LENS_ALL = "all";
 const LENSES = [
 	{ key: LENS_ALL, label: () => t("statistics.lensAll", "Everything") },
@@ -156,13 +170,13 @@ function rememberLens(lens) {
  * to the combined document would then label whole-catalog numbers "wiki", so
  * the control is withheld instead and the page reads exactly as it used to.
  *
- * @param {any} data @param {string} lens
+ * @param {Record<string,unknown>} data @param {string} lens
  */
 function lensDocument(data, lens) {
-	const lenses = data?.lenses;
-	const offered = LENSES.every((entry) => entry.key === LENS_ALL || lenses?.[entry.key]);
+	const lenses = fields(data?.lenses);
+	const offered = LENSES.every((entry) => entry.key === LENS_ALL || isJsonRecord(lenses[entry.key]));
 	const report = lens === LENS_ALL || !offered ? data : lenses[lens];
-	return { report: report || {}, offered, lens: offered ? lens : LENS_ALL };
+	return { report: fields(report), offered, lens: offered ? lens : LENS_ALL };
 }
 
 /** @param {string} lens */
@@ -178,12 +192,17 @@ function lensControl(lens) {
 	</fieldset>`;
 }
 
-/** @param {Record<string, number> | undefined} values */
+/** @param {unknown} values */
 function breakdown(values) {
-	const rows = Object.entries(values || {}).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+	const rows = Object.entries(fields(values))
+		.map(([key, value]) => ({ key, value: Number(value) || 0 }))
+		.sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
 	return rows.length > 0
 		? `<dl class="statistics-breakdown">${rows
-				.map(([label, value]) => `<div><dt>${esc(humanize(label))}</dt><dd>${esc(count(value))}</dd></div>`)
+				.map(
+					({ key: label, value }) =>
+						`<div><dt>${esc(humanize(label))}</dt><dd>${esc(count(value))}</dd></div>`
+				)
 				.join("")}</dl>`
 		: `<p class="empty">${esc(t("statistics.noEvidence", "No evidence has been indexed yet."))}</p>`;
 }
@@ -194,21 +213,21 @@ function breakdown(values) {
  * Only `generatedAt` is read from the payload itself: it stamps the snapshot,
  * not the subset being shown, and all three lenses were built in the same pass.
  *
- * @param {any} data @param {string} [lens]
+ * @param {Record<string,unknown>} data @param {string} [lens]
  */
 export function statisticsHTML(data, lens = LENS_ALL) {
 	const view = lensDocument(data, lens);
 	const report = view.report;
-	const catalog = report.catalog || {};
-	const identities = report.identities || {};
-	const relationshipMetrics = report.relationshipMetrics || {};
-	const peopleMetrics = relationshipMetrics.people || {};
-	const rowMetrics = relationshipMetrics.rows || {};
-	const newVerification = relationshipMetrics.newlyVerifiedTools?.last24Hours || {};
-	const evidenceFreshness = relationshipMetrics.evidenceFreshness || {};
-	const sources = report.sources || {};
-	const distributions = report.distributions || {};
-	const definitions = report.definitions || {};
+	const catalog = fields(report.catalog);
+	const identities = fields(report.identities);
+	const relationshipMetrics = fields(report.relationshipMetrics);
+	const peopleMetrics = fields(relationshipMetrics.people);
+	const rowMetrics = fields(relationshipMetrics.rows);
+	const newVerification = fields(fields(relationshipMetrics.newlyVerifiedTools).last24Hours);
+	const evidenceFreshness = fields(relationshipMetrics.evidenceFreshness);
+	const sources = fields(report.sources);
+	const distributions = fields(report.distributions);
+	const definitions = fields(report.definitions);
 	return `<div class="statistics-report" data-statistics-lens="${esc(view.lens)}">
 		<header class="statistics-report__head">
 			<div><p class="statistics-report__eyebrow">${esc(t("statistics.eyebrow", "Catalog quality ledger"))}</p>
@@ -220,8 +239,8 @@ export function statisticsHTML(data, lens = LENS_ALL) {
 
 		<dl class="statistics-ledger" aria-label="${esc(t("statistics.catalogOverview", "Catalog overview"))}">
 			<div><dt>${esc(t("statistics.totalTools", "Total tools"))}</dt><dd>${esc(count(catalog.totalTools))}</dd></div>
-			<div><dt>${esc(t("statistics.verifiedAuthorCoverage", "Verified author coverage"))}</dt><dd>${esc(`${catalog.verifiedAuthors?.percent || 0}%`)}</dd></div>
-			<div class="statistics-ledger__attention"><dt>${esc(t("statistics.needAuthorVerification", "Need author verification"))}</dt><dd>${esc(count(catalog.verifiedAuthors?.missingCount))}</dd></div>
+			<div><dt>${esc(t("statistics.verifiedAuthorCoverage", "Verified author coverage"))}</dt><dd>${esc(`${fields(catalog.verifiedAuthors).percent || 0}%`)}</dd></div>
+			<div class="statistics-ledger__attention"><dt>${esc(t("statistics.needAuthorVerification", "Need author verification"))}</dt><dd>${esc(count(fields(catalog.verifiedAuthors).missingCount))}</dd></div>
 			<div><dt>${esc(t("statistics.unresolvedAttributions", "Unresolved author tools"))}</dt><dd>${esc(count(catalog.unresolvedAuthorTools))}</dd></div>
 		</dl>
 
@@ -229,9 +248,9 @@ export function statisticsHTML(data, lens = LENS_ALL) {
 			<div class="statistics-section__head"><div><p>${esc(t("statistics.sectionOne", "01 · Relationships"))}</p><h2 id="statistics-trust-title">${esc(t("statistics.trustTitle", "Who is connected to each tool?"))}</h2></div>
 			<p>${esc(t("statistics.trustIntro", "Listed names and verified relationships are counted separately so attribution is never presented as proof."))}</p></div>
 			<div class="statistics-quality">
-				${qualityRow(t("statistics.listedAuthors", "Listed authors"), definitions.listedAuthor || "Canonical records containing author metadata.", catalog.listedAuthors || {})}
-				${qualityRow(t("statistics.verifiedAuthors", "Verified authors"), definitions.verifiedAuthor || "Current author relationships backed by stable evidence.", catalog.verifiedAuthors || {})}
-				${qualityRow(t("statistics.verifiedMaintainers", "Verified maintainers"), definitions.verifiedMaintainer || "Current maintenance relationships backed by access evidence.", catalog.verifiedMaintainers || {})}
+				${qualityRow(t("statistics.listedAuthors", "Listed authors"), (typeof definitions.listedAuthor === "string" && definitions.listedAuthor) || "Canonical records containing author metadata.", metricValues(catalog.listedAuthors))}
+				${qualityRow(t("statistics.verifiedAuthors", "Verified authors"), (typeof definitions.verifiedAuthor === "string" && definitions.verifiedAuthor) || "Current author relationships backed by stable evidence.", metricValues(catalog.verifiedAuthors))}
+				${qualityRow(t("statistics.verifiedMaintainers", "Verified maintainers"), (typeof definitions.verifiedMaintainer === "string" && definitions.verifiedMaintainer) || "Current maintenance relationships backed by access evidence.", metricValues(catalog.verifiedMaintainers))}
 			</div>
 			<dl class="statistics-ledger statistics-ledger--compact" aria-label="${esc(t("statistics.relationshipMetricOverview", "Relationship metric overview"))}">
 				<div><dt>${esc(t("statistics.verifiedPeople", "People with a verified relationship"))}</dt><dd>${esc(count(peopleMetrics.withAnyVerifiedRelationship))}</dd></div>
@@ -242,8 +261,8 @@ export function statisticsHTML(data, lens = LENS_ALL) {
 				<div><dt>${esc(t("statistics.evidenceExpiring", "Evidence expiring within 72h"))}</dt><dd>${esc(count(evidenceFreshness.expiringWithin72Hours))}</dd></div>
 			</dl>
 			<div class="statistics-columns">
-				<div><h3>${esc(t("statistics.authorEvidence", "Author relationship evidence"))}</h3>${breakdown(report.relationships?.authors)}</div>
-				<div><h3>${esc(t("statistics.maintainerEvidence", "Maintainer relationship evidence"))}</h3>${breakdown(report.relationships?.maintainers)}</div>
+				<div><h3>${esc(t("statistics.authorEvidence", "Author relationship evidence"))}</h3>${breakdown(fields(report.relationships).authors)}</div>
+				<div><h3>${esc(t("statistics.maintainerEvidence", "Maintainer relationship evidence"))}</h3>${breakdown(fields(report.relationships).maintainers)}</div>
 			</div>
 		</section>
 
@@ -251,13 +270,11 @@ export function statisticsHTML(data, lens = LENS_ALL) {
 			<div class="statistics-section__head"><div><p>${esc(t("statistics.sectionTwo", "02 · Documentation"))}</p><h2 id="statistics-metadata-title">${esc(t("statistics.metadataTitle", "Is the catalog useful at a glance?"))}</h2></div>
 			<p>${esc(t("statistics.metadataIntro", "Coverage is measured field by field. A core-complete record has a title, description, tool URL, and listed author."))}</p></div>
 			<div class="statistics-metadata">
-				<div class="statistics-metadata__lead"><span>${esc(t("statistics.coreComplete", "Core-complete tools"))}</span>${coverageMetric(catalog.coreMetadataComplete || {})}</div>
-				${(report.metadata || [])
+				<div class="statistics-metadata__lead"><span>${esc(t("statistics.coreComplete", "Core-complete tools"))}</span>${coverageMetric(metricValues(catalog.coreMetadataComplete))}</div>
+				${(isJsonArray(report.metadata) ? report.metadata.filter((row) => isJsonRecord(row)) : [])
 					.map(
-						(
-							/** @type {{ key?: string, label?: string, count?: number, missingCount?: number, percent?: number }} */ metric
-						) =>
-							`<div><span>${esc(metric.label || humanize(metric.key || ""))}</span>${coverageMetric(metric)}</div>`
+						(metric) =>
+							`<div><span>${esc(metric.label || humanize(String(metric.key || "")))}</span>${coverageMetric(metricValues(metric))}</div>`
 					)
 					.join("")}
 			</div>
@@ -344,7 +361,7 @@ function mountStatistics() {
 	// view. Switching lens is a re-render of markup already in memory, not a
 	// request: all three documents arrived together, so the page never waits
 	// and never shows a figure from one lens beside a figure from another.
-	/** @type {any} */
+	/** @type {Record<string,unknown>|null} */
 	let payload = null;
 	// A shared link decides the opening lens; anything else opens combined.
 	let lens = lensFromLocation();
@@ -370,7 +387,9 @@ function mountStatistics() {
 	// to them would be thrown away with the markup it was on.
 	root.addEventListener("change", (event) => {
 		const option = event.target;
-		if (!(option instanceof HTMLInputElement) || !option.hasAttribute("data-statistics-lens-option")) return;
+		if (!payload || !(option instanceof HTMLInputElement) || !option.hasAttribute("data-statistics-lens-option")) {
+			return;
+		}
 		lens = option.value;
 		rememberLens(lens);
 		root.innerHTML = statisticsHTML(payload, lens);

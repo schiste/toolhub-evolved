@@ -312,3 +312,8 @@ test("the wait is a skeleton of the report, announced but not written out", () =
 	assert.equal(body.querySelectorAll(".workers-card--skeleton").length, 6);
 	assert.equal(region.querySelector(".spinner"), null);
 });
+
+test("a malformed worker does not hide valid peers", async () => {
+	const html = await render({ ...payload([]), workers: [null, worker()] });
+	assert.match(html, /catalog-sync/);
+});

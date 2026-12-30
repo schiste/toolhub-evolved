@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { mountJsonReport } from "../lib/organisms/json-report.js";
 import { t } from "../lib/core/i18n.js";
@@ -119,7 +120,7 @@ function bucketBlurb(bucket) {
 
 /**
  * One stacked bar of per-bucket counts, plus the unfilled remainder.
- * @param {Record<string, number>} primary @param {number} total @param {number} filled
+ * @param {Record<string,unknown>} primary @param {number} total @param {number} filled
  */
 function stackedBar(primary, total, filled) {
 	if (!total) return "";
@@ -138,7 +139,7 @@ function stackedBar(primary, total, filled) {
 	return `<div class="data-layer-bar" role="img" aria-label="${esc(barLabel(primary, missing))}">${segments}${rest}</div>`;
 }
 
-/** @param {Record<string, number>} primary @param {number} missing */
+/** @param {Record<string,unknown>} primary @param {number} missing */
 function barLabel(primary, missing) {
 	const parts = BUCKETS.filter((bucket) => (Number(primary?.[bucket]) || 0) > 0).map(
 		(bucket) => `${bucketLabel(bucket)} ${count(primary[bucket])}`
@@ -147,16 +148,18 @@ function barLabel(primary, missing) {
 	return parts.join(", ");
 }
 
-/** @param {any} payload */
+/** @param {Record<string,unknown>} payload */
 function legendHTML(payload) {
-	const sources = payload?.sourcesByBucket || {};
-	const confidence = payload?.sourceConfidence || {};
+	const sources = isJsonRecord(payload?.sourcesByBucket) ? payload.sourcesByBucket : {};
+	const confidence = isJsonRecord(payload?.sourceConfidence) ? payload.sourceConfidence : {};
 	return `<section class="data-layer-legend" aria-labelledby="data-layer-legend-title">
 		<h2 id="data-layer-legend-title">${esc(t("dataLayer.legendTitle", "Where a value can come from"))}</h2>
 		<p class="data-layer-legend__intro">${esc(t("dataLayer.legendIntro", "Each field is attributed to the single highest-confidence source that supplied its effective value."))}</p>
 		<dl class="data-layer-legend__list">
 			${BUCKETS.map((bucket) => {
-				const names = Array.isArray(sources[bucket]) ? sources[bucket] : [];
+				const names = isJsonArray(sources[bucket])
+					? sources[bucket].filter((name) => typeof name === "string")
+					: [];
 				const chips = names
 					.map(
 						(name) =>
@@ -172,11 +175,11 @@ function legendHTML(payload) {
 	</section>`;
 }
 
-/** @param {any} payload */
+/** @param {Record<string,unknown>} payload */
 function summaryHTML(payload) {
-	const overall = payload?.overall || {};
+	const overall = isJsonRecord(payload?.overall) ? payload.overall : {};
 	const tools = Number(payload?.tools) || 0;
-	const primary = overall?.primary || {};
+	const primary = isJsonRecord(overall.primary) ? overall.primary : {};
 	const filled = Number(overall?.filled) || 0;
 	const slots = Number(overall?.slots) || 0;
 	return `<section class="data-layer-summary" aria-labelledby="data-layer-summary-title">
@@ -197,11 +200,10 @@ function summaryHTML(payload) {
 	</section>`;
 }
 
-/** @param {any} payload */
+/** @param {Record<string,unknown>&{fields:Record<string,unknown>[]}} payload */
 function fieldsHTML(payload) {
 	const tools = Number(payload?.tools) || 0;
-	/** @type {any[]} */
-	const fields = Array.isArray(payload?.fields) ? payload.fields : [];
+	const fields = payload.fields;
 	const rows = fields
 		.map(
 			(entry) => `<tr>
@@ -211,7 +213,7 @@ function fieldsHTML(payload) {
 					${entry?.kind === "list" ? `<span class="data-layer-tag">${esc(t("dataLayer.listField", "list"))}</span>` : ""}
 				</th>
 				<td class="data-layer-cell--figure"><strong>${esc(`${Number(entry?.percent) || 0}%`)}</strong><span>${esc(`${count(entry?.filled)} / ${count(tools)}`)}</span></td>
-				<td class="data-layer-cell--bar">${stackedBar(entry?.primary || {}, tools, Number(entry?.filled) || 0)}</td>
+				<td class="data-layer-cell--bar">${stackedBar(isJsonRecord(entry.primary) ? entry.primary : {}, tools, Number(entry?.filled) || 0)}</td>
 			</tr>`
 		)
 		.join("");
@@ -236,9 +238,9 @@ function fieldsHTML(payload) {
 	</section>`;
 }
 
-/** @param {any} payload */
+/** @param {Record<string,unknown>} payload */
 export function dataLayerHTML(payload) {
-	const fields = Array.isArray(payload?.fields) ? [...payload.fields] : [];
+	const fields = isJsonArray(payload?.fields) ? payload.fields.filter((row) => isJsonRecord(row)) : [];
 	// Sorting here rather than in the snapshot: the payload is a stable
 	// document other clients read by field name, and the ordering is a
 	// presentation choice this page makes.

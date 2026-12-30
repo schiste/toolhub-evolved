@@ -362,3 +362,8 @@ test("a time histogram that never reaches 2021 carries no note", () => {
 	);
 	assert.deepEqual(rows, []);
 });
+
+test("a non-object lens does not replace the combined statistics", () => {
+	const html = statisticsHTML({ ...payload, lenses: { ...payload.lenses, wiki: "invalid" } }, "wiki");
+	assert.match(html, /data-statistics-lens="all"/);
+});

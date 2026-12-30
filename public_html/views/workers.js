@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { mountJsonReport } from "../lib/organisms/json-report.js";
 import { t } from "../lib/core/i18n.js";
 import { formatCount as count } from "../lib/core/util.js";
 import { button } from "../lib/atoms/button.js";
 import { loadingRegion, skeletonLine } from "../lib/molecules/skeleton.js";
+
+/** @param {unknown} rows */
+function workerRecords(rows) {
+	return isJsonArray(rows) ? rows.filter((row) => isJsonRecord(row)) : [];
+}
 
 export const STYLESHEET = "/styles/workers.css";
 
@@ -115,7 +121,7 @@ function duration(value) {
 	return t("workers.minutes", "$1m", Math.round(seconds / SECONDS_PER_MINUTE));
 }
 
-/** @param {Array<{ startedAt?: string, durationSeconds?: number, succeeded?: boolean }>} runs */
+/** @param {Record<string,unknown>[]} runs */
 function sparkline(runs) {
 	if (!Array.isArray(runs) || runs.length === 0) {
 		return `<p class="workers-runs__empty">${esc(t("workers.noRuns", "No runs recorded yet."))}</p>`;
@@ -141,7 +147,7 @@ function sparkline(runs) {
 	</div>`;
 }
 
-/** @param {Record<string, any>} worker */
+/** @param {Record<string, unknown>} worker */
 function note(worker) {
 	const text = String(worker.description || "");
 	const clamped = text.length > NOTE_CLAMP_CHARS;
@@ -156,7 +162,7 @@ function note(worker) {
 	</div>`;
 }
 
-/** @param {Record<string, any>} worker */
+/** @param {Record<string, unknown>} worker */
 function workerRow(worker) {
 	const status = String(worker.status || "unknown");
 	const failed = worker.lastRunSucceeded === false;
@@ -181,15 +187,15 @@ function workerRow(worker) {
 						: t("workers.runOk", "Succeeded")
 			)}</dd></div>
 		</dl>
-		${sparkline(worker.recentRuns)}
+		${sparkline(workerRecords(worker.recentRuns))}
 	</article>`;
 }
 
-/** @param {Record<string, any>} payload */
+/** @param {Record<string, unknown>} payload */
 function workersHTML(payload) {
-	const workers = Array.isArray(payload?.workers) ? payload.workers : [];
-	const counts = payload?.counts && typeof payload.counts === "object" ? payload.counts : {};
-	const definitions = payload?.definitions && typeof payload.definitions === "object" ? payload.definitions : {};
+	const workers = workerRecords(payload?.workers);
+	const counts = isJsonRecord(payload?.counts) ? payload.counts : {};
+	const definitions = isJsonRecord(payload?.definitions) ? payload.definitions : {};
 	const sorted = [...workers].sort(
 		(a, b) => rank(String(a.status)) - rank(String(b.status)) || String(a.name).localeCompare(String(b.name))
 	);
@@ -327,20 +333,20 @@ const SPARK_HEIGHT = 28;
  * Flattened one level deep: jobs group their numbers (`counts`, `projection`),
  * and a page that only read top-level scalars would show almost nothing.
  *
- * @param {Record<string, any> | null | undefined} summary
+ * @param {unknown} summary
  * @returns {{ work: Array<[string, number]>, coverage: Array<[string, number]>, notes: Array<[string, string]> }}
  */
 function splitSummary(summary) {
 	/** @type {Array<[string, number]>} */ const work = [];
 	/** @type {Array<[string, number]>} */ const coverage = [];
 	/** @type {Array<[string, string]>} */ const notes = [];
-	if (!summary || typeof summary !== "object") return { work, coverage, notes };
+	if (!isJsonRecord(summary)) return { work, coverage, notes };
 	for (const [key, value] of Object.entries(summary)) {
 		if (typeof value === "number" && Number.isFinite(value)) {
 			work.push([key, value]);
 		} else if (typeof value === "string" || typeof value === "boolean") {
 			notes.push([key, String(value)]);
-		} else if (value && typeof value === "object" && !Array.isArray(value)) {
+		} else if (isJsonRecord(value)) {
 			for (const [inner, nested] of Object.entries(value)) {
 				if (typeof nested !== "number" || !Number.isFinite(nested)) continue;
 				if (key === COVERAGE_GROUP) coverage.push([inner, nested]);
@@ -501,11 +507,11 @@ function runsHTML(runs) {
 </section>`;
 }
 
-/** @param {Record<string, any>} payload */
+/** @param {Record<string, unknown>} payload */
 function workerHTML(payload) {
-	const worker = payload?.worker && typeof payload.worker === "object" ? payload.worker : {};
+	const worker = isJsonRecord(payload?.worker) ? payload.worker : {};
 	const status = String(worker.status || "unknown");
-	const rawRuns = Array.isArray(payload?.runs) ? payload.runs : [];
+	const rawRuns = workerRecords(payload?.runs);
 	const runs = rawRuns.map((run) => ({
 		startedAt: String(run?.startedAt || ""),
 		durationSeconds: Number(run?.durationSeconds) || 0,
@@ -516,7 +522,7 @@ function workerHTML(payload) {
 		reported: Boolean(run?.summary),
 		...splitSummary(run?.summary)
 	}));
-	const definitions = payload?.definitions && typeof payload.definitions === "object" ? payload.definitions : {};
+	const definitions = isJsonRecord(payload?.definitions) ? payload.definitions : {};
 	const explanation = definitions[status];
 	return `<div class="workers-page__inner worker-page__inner">
 	<nav class="worker-back"><a href="/workers">${esc(t("worker.backToAll", "← All workers"))}</a></nav>
