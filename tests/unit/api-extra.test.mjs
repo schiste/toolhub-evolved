@@ -1486,3 +1486,265 @@ test("an invalidated background refresh cannot emit a completion event or erase 
 		vi.useRealTimers();
 	}
 });
+
+function partialResponse(cancel) {
+	return new Response(
+		new ReadableStream({
+			start(controller) {
+				controller.enqueue(new TextEncoder().encode('{"ok":'));
+			},
+			cancel
+		})
+	);
+}
+
+for (const source of ["catalog", "backend", "preflight"]) {
+	test(`${source} partial bodies time out, release their stream and permit a new shared read`, async () => {
+		vi.useFakeTimers();
+		const cancel = vi.fn();
+		const url = "/v1/catalog/recent/?page_size=30";
+		const partial = partialResponse(cancel);
+		const read = () =>
+			source === "backend" ? api.backendGetJson("/v1/home/") : api.apiGet("/recent/", { page_size: "30" });
+		const fetcher = vi.fn(async () => Response.json({ ok: true }));
+		globalThis.fetch = fetcher;
+		if (source === "preflight") vi.stubGlobal("__preflight", new Map([[url, Promise.resolve(partial)]]));
+		else fetcher.mockResolvedValueOnce(partial);
+		try {
+			const both = [read(), read()].map((request) => assert.rejects(request, { name: "TimeoutError" }));
+			await vi.advanceTimersByTimeAsync(api.READ_TIMEOUT_MS - 1);
+			assert.equal(partial.body.locked, true);
+			await vi.advanceTimersByTimeAsync(1);
+			await Promise.all(both);
+			assert.equal(cancel.mock.calls.length, 1);
+			assert.equal(partial.body.locked, false);
+			assert.equal(vi.getTimerCount(), 0);
+			assert.deepEqual(await read(), { ok: true });
+			assert.equal(fetcher.mock.calls.length, source === "preflight" ? 1 : 2);
+		} finally {
+			api.clearApiCache();
+			vi.unstubAllGlobals();
+			vi.useRealTimers();
+		}
+	});
+}
+
+test("a stalled refresh reports failure and frees its slot for the next revalidation", async () => {
+	vi.useFakeTimers();
+	const events = [];
+	const handler = (event) => events.push(event.detail.state);
+	document.addEventListener("toolhub:api-cache-refresh", handler);
+	try {
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValueOnce(Response.json({ version: 1 }))
+			.mockResolvedValueOnce(partialResponse(vi.fn()))
+			.mockResolvedValueOnce(Response.json({ version: 2 }));
+		const read = () => api.apiGet("/recent/");
+		await read();
+		vi.setSystemTime(Date.now() + 6 * 60_000);
+		assert.deepEqual(await read(), { version: 1 });
+		await vi.advanceTimersByTimeAsync(api.READ_TIMEOUT_MS);
+		assert.deepEqual(events, ["start", "error"]);
+		await read();
+		await vi.advanceTimersByTimeAsync(1);
+		assert.deepEqual(events, ["start", "error", "start", "success"]);
+		assert.deepEqual(await read(), { version: 2 });
+	} finally {
+		document.removeEventListener("toolhub:api-cache-refresh", handler);
+		api.clearApiCache();
+		vi.useRealTimers();
+	}
+});
+
+test("aborting a subscriber preserves the shared backend read and rejects pre-aborted requests", async () => {
+	const caller = new AbortController();
+	const path = "/v1/home/";
+	const pending = Promise.withResolvers();
+	globalThis.fetch = vi.fn(() => pending.promise);
+	const first = api.backendGetJson(path, caller.signal);
+	const second = api.backendGetJson(path);
+	caller.abort();
+	await assert.rejects(first, { name: "AbortError" });
+	assert.equal(fetch.mock.calls[0][1].signal.aborted, false);
+	pending.resolve(Response.json({ ok: true }));
+	assert.deepEqual(await second, { ok: true });
+	await assert.rejects(api.backendGetJson("/v1/user/", caller.signal), { name: "AbortError" });
+	assert.equal(fetch.mock.calls.length, 1);
+});
+
+test("aborting a private body or tool projection stops work without starting a fallback", async () => {
+	const { wikiRoster } = await import("../../public_html/lib/core/user-script-directory.js");
+	for (const read of [
+		wikiRoster,
+		(signal) => api.backendGetJson("/v1/user/", signal),
+		(signal) => api.getTool("observer", signal)
+	]) {
+		const caller = new AbortController();
+		const cancel = vi.fn();
+		const partial = partialResponse(cancel);
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValueOnce(partial)
+			.mockResolvedValueOnce(Response.json({ name: "observer" }));
+		const request = read(caller.signal);
+		await tick();
+		assert.ok(partial.body.locked);
+		caller.abort();
+		await assert.rejects(request, { name: "AbortError" });
+		assert.equal(cancel.mock.calls.length, 1);
+		assert.ok(fetch.mock.calls[0][1].signal.aborted);
+		assert.ok(!fetch.mock.calls.some(([url]) => url.includes("/canonical/")));
+		assert.equal(api.INDEX.observer, undefined);
+	}
+});
+
+for (const phase of ["headers", "body"]) {
+	test(`writing stops at the deadline during ${phase} without replay or asserting failure upstream`, async () => {
+		vi.useFakeTimers();
+		const cancel = vi.fn();
+		const pending = Promise.withResolvers();
+		globalThis.fetch = vi.fn(() =>
+			phase === "headers" ? pending.promise : Promise.resolve(partialResponse(cancel))
+		);
+		try {
+			const request = api.backendWriteJson("POST", "/v1/write/lists/", { title: "draft" }, "secret");
+			const rejection = assert.rejects(request, (error) => {
+				assert.equal(error.name, "TimeoutError");
+				assert.match(api.backendErrorExplanation(error), /unconfirmed/);
+				assert.doesNotMatch(api.backendErrorExplanation(error), /no official change/i);
+				return true;
+			});
+			await vi.advanceTimersByTimeAsync(api.WRITE_TIMEOUT_MS);
+			await rejection;
+			assert.equal(fetch.mock.calls.length, 1);
+			assert.ok(fetch.mock.calls[0][1].signal.aborted);
+			assert.equal(vi.getTimerCount(), 0);
+			if (phase === "headers") {
+				pending.resolve(partialResponse(cancel));
+				await Promise.resolve();
+			}
+			assert.equal(cancel.mock.calls.length, 1);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+}
+
+test("consumed, malformed and locked responses do not report false response-close failures", async () => {
+	const failures = [];
+	const handler = (event) => failures.push(event.detail.operation);
+	window.addEventListener("toolhub:operation-failed", handler);
+	try {
+		const locked = new Response("owned elsewhere", { status: 500 });
+		const reader = locked.body.getReader();
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValueOnce(Response.json({ ok: true }))
+			.mockResolvedValueOnce(new Response("{"))
+			.mockResolvedValueOnce(new Response("{"))
+			.mockResolvedValueOnce(locked)
+			.mockResolvedValueOnce({ ok: false, body: { cancel: () => Promise.reject(new Error("broken")) } });
+		const write = () => api.backendWriteJson("POST", "/v1/write/tools/", {}, "csrf");
+		assert.deepEqual(await write(), { ok: true });
+		await assert.rejects(write(), /Unable to confirm/);
+		await assert.rejects(api.apiGet("/malformed/"), SyntaxError);
+		await api.backendGetJson("/v1/locked/");
+		reader.releaseLock();
+		assert.deepEqual(failures, []);
+		await api.backendGetJson("/v1/unread/");
+		assert.deepEqual(failures, ["response-close"]);
+	} finally {
+		window.removeEventListener("toolhub:operation-failed", handler);
+	}
+});
+
+test("targeted invalidation drops unused preflights, preserves other claims and propagates claimed errors", async () => {
+	const recent = "/v1/catalog/recent/?page_size=30";
+	const late = Promise.withResolvers();
+	const error = new Error("offline");
+	const other = "/v1/workers/";
+	const started = new Map([
+		[recent, late.promise],
+		[
+			other,
+			Promise.resolve().then(() => {
+				throw error;
+			})
+		]
+	]);
+	vi.stubGlobal("__preflight", started);
+	const cancel = vi.fn();
+	try {
+		api.invalidateToolApiCache("changed");
+		assert.deepEqual([...started.keys()], [other]);
+		late.resolve(partialResponse(cancel));
+		await assert.rejects(api.backendGetJson(other), error);
+		assert.equal(cancel.mock.calls.length, 1);
+	} finally {
+		vi.unstubAllGlobals();
+	}
+});
+
+for (const idle of [true, false]) {
+	test(`flush and clear retire ${idle ? "idle" : "timeout"} writes without displacing later work`, async () => {
+		vi.useFakeTimers();
+		const callbacks = [];
+		const cancel = vi.fn();
+		const writes = vi.spyOn(localStorage, "setItem");
+		vi.stubGlobal("requestIdleCallback", idle ? (callback) => callbacks.push(callback) : undefined);
+		vi.stubGlobal("cancelIdleCallback", cancel);
+		globalThis.fetch = async () => Response.json({ ok: true });
+		try {
+			await api.apiGet("/first/");
+			api.flushApiCache();
+			assert.equal(vi.getTimerCount(), 0);
+			assert.equal(writes.mock.calls.length, 1);
+			await api.apiGet("/second/");
+			if (idle) callbacks[0]();
+			assert.equal(writes.mock.calls.length, 1);
+			if (idle) callbacks[1]();
+			else await vi.advanceTimersByTimeAsync(500);
+			assert.equal(writes.mock.calls.length, 2);
+			await api.apiGet("/third/");
+			api.clearApiCache();
+			assert.equal(vi.getTimerCount(), 0);
+			if (idle) {
+				assert.deepEqual(cancel.mock.calls, [[1], [3]]);
+				callbacks[2]();
+			}
+			await vi.advanceTimersByTimeAsync(500);
+			assert.equal(writes.mock.calls.length, 2);
+		} finally {
+			writes.mockRestore();
+			vi.unstubAllGlobals();
+			vi.useRealTimers();
+		}
+	});
+}
+
+test("a transport that already aborted its stream does not emit a second close failure", async () => {
+	const caller = new AbortController();
+	const closed = vi.fn();
+	const onFailure = (event) => {
+		if (event.detail.operation === "response-close") closed();
+	};
+	window.addEventListener("toolhub:operation-failed", onFailure);
+	try {
+		globalThis.fetch = async (_path, { signal }) =>
+			new Response(
+				new ReadableStream({
+					start(controller) {
+						signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+					}
+				})
+			);
+		const request = api.backendGetJson("/v1/me/", caller.signal);
+		await Promise.resolve();
+		caller.abort();
+		await assert.rejects(request, { name: "AbortError" });
+		assert.equal(closed.mock.calls.length, 0);
+	} finally {
+		window.removeEventListener("toolhub:operation-failed", onFailure);
+	}
+});

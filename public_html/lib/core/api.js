@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { reportFailure, runTask } from "./failures.js";
-import { BackendError } from "./backend-errors.js";
+import { BackendError, WriteTimeoutError } from "./backend-errors.js";
 export { backendErrorMessage, backendErrorExplanation } from "./backend-errors.js";
-import { isJsonRecord, isJsonArray } from "./json.js";
+import { isJsonRecord, isJsonArray, parseJson } from "./json.js";
 import { INDEX, isNewTool, newToolBase, normalizeTool, readTool } from "./tool-normalizer.js";
 import {
 	API_BASE,
@@ -32,6 +32,13 @@ import { publicApiCacheClear, publicApiCacheLoad, publicApiCacheSave, recentOwne
 export { INDEX, isNewTool, localToolBase, newToolBase, normalizeList, normalizeTool } from "./tool-normalizer.js";
 
 export const READ_TIMEOUT_MS = 12_000;
+// Allow for multiple upstream operations (Toolhub's request timeout is 20s).
+export const WRITE_TIMEOUT_MS = 60_000;
+
+/** @typedef {Promise<Response> & {controller?: AbortController, expiry?: number}} Preflight */
+function shellReads() {
+	return /** @type {{ __preflight?: Map<string, Preflight> }} */ (globalThis).__preflight;
+}
 
 /**
  * A read index.html started before this bundle existed.
@@ -47,20 +54,23 @@ export const READ_TIMEOUT_MS = 12_000;
  * Single use. A Response body can only be read once, and a retry after a failed
  * preflight has to go back to the network rather than replay the failure.
  * @param {RequestInfo | URL} input
- * @returns {Promise<Response> | undefined}
+ * @returns {Preflight | undefined}
  */
 function takePreflight(input) {
-	const started = /** @type {{ __preflight?: Map<string, Promise<Response>> }} */ (globalThis).__preflight;
+	const started = shellReads();
 	if (!started || typeof input !== "string") return undefined;
 	const warm = started.get(input);
-	if (warm) started.delete(input);
+	if (warm) {
+		started.delete(input);
+		if (warm.expiry !== undefined) clearTimeout(warm.expiry);
+	}
 	return warm;
 }
 
 /** @param {Response} response */
 function discardResponseBody(response) {
 	const body = response.body;
-	if (!body || typeof body.cancel !== "function") return;
+	if (!body || response.bodyUsed || body.locked || typeof body.cancel !== "function") return;
 	try {
 		runTask("response-close", Promise.resolve(body.cancel()), false);
 	} catch {
@@ -68,63 +78,132 @@ function discardResponseBody(response) {
 	}
 }
 
+/** @param {(url: string) => boolean} predicate */
+function retireShellReads(predicate) {
+	const started = shellReads();
+	if (!started) return;
+	for (const url of started.keys()) {
+		if (!predicate(url)) continue;
+		const warm = takePreflight(url);
+		if (!warm) continue;
+		warm.controller?.abort();
+		// An older shell may lack a controller. Release a late response as well.
+		// Only abandoned reads take this path. Claimed failures reach their caller.
+		warm.then(discardResponseBody, () => undefined);
+	}
+}
+
 /**
- * Bound every read that can gate route or account rendering. Timeout failures
- * reject through the existing error paths, so the UI can recover instead of
- * leaving its initial busy state in place forever.
+ * Stop one subscriber even if the underlying operation is shared or ignores
+ * its signal. A continuing request always has a rejection handler.
+ * @template T
+ * @param {Promise<T>} request
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<T>}
+ */
+function observeRequest(request, signal) {
+	if (!signal) return request;
+	return new Promise((resolve, reject) => {
+		const stop = () => reject(signal.reason);
+		if (signal.aborted) stop();
+		else signal.addEventListener("abort", stop, { once: true });
+		request.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+	});
+}
+
+/**
+ * Own the reader so abort also closes streams supplied by an earlier shell
+ * or a custom requester. Cancelling response.body after json() has locked it
+ * cannot interrupt an unfinished read.
+ * @param {Response} response
+ * @param {AbortSignal} signal
+ * @param {"json"|"text"} [format]
+ * @returns {Promise<unknown>}
+ */
+async function readResponseBody(response, signal, format = "json") {
+	if (!response.body?.getReader) {
+		const release = () => discardResponseBody(response);
+		signal.addEventListener("abort", release, { once: true });
+		try {
+			return await (format === "text" ? response.text() : response.json());
+		} finally {
+			signal.removeEventListener("abort", release);
+			if (!signal.aborted) release();
+		}
+	}
+	const reader = response.body.getReader();
+	const cancel = () => {
+		reader.cancel(signal.reason).catch((error) => {
+			// A native fetch may have already errored its stream on this same abort.
+			if (error === signal.reason || (isJsonRecord(error) && error.name === "AbortError")) return;
+			reportFailure("response-close");
+		});
+	};
+	signal.addEventListener("abort", cancel, { once: true });
+	try {
+		const decoder = new TextDecoder();
+		let text = "";
+		for (;;) {
+			const { value, done } = await reader.read();
+			signal.throwIfAborted();
+			if (done) break;
+			text += decoder.decode(value, { stream: true });
+		}
+		text += decoder.decode();
+		return format === "text" ? text : parseJson(text);
+	} finally {
+		signal.removeEventListener("abort", cancel);
+		reader.releaseLock();
+	}
+}
+
+/**
+ * Keep the same deadline and caller cancellation from dispatch through the
+ * last body byte. The raw Response API explicitly transfers ownership at headers.
+ * @template T
+ * @param {RequestInfo | URL} input
+ * @param {RequestInit} init
+ * @param {(response: Response, signal: AbortSignal) => T | Promise<T>} consume
+ * @param {boolean} [write]
+ * @param {() => Promise<Response>} [requester]
+ * @returns {Promise<T>}
+ */
+async function requestWithDeadline(input, init, consume, write = false, requester) {
+	const callerSignal = init.signal;
+	callerSignal?.throwIfAborted();
+	const warm = write || requester ? undefined : takePreflight(input);
+	const controller = warm?.controller ?? new AbortController();
+	const abortFromCaller = () => controller.abort(callerSignal?.reason);
+	callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
+	const timer = setTimeout(
+		() => {
+			controller.abort(write ? new WriteTimeoutError() : new DOMException("Read timed out", "TimeoutError"));
+		},
+		write ? WRITE_TIMEOUT_MS : READ_TIMEOUT_MS
+	);
+	try {
+		const request = warm ?? requester?.() ?? fetch(input, { ...init, signal: controller.signal });
+		const result = request.then((response) => {
+			if (controller.signal.aborted) {
+				discardResponseBody(response);
+				throw controller.signal.reason;
+			}
+			return consume(response, controller.signal);
+		});
+		return await observeRequest(result, controller.signal);
+	} finally {
+		clearTimeout(timer);
+		callerSignal?.removeEventListener("abort", abortFromCaller);
+	}
+}
+
+/**
  * @param {RequestInfo | URL} input
  * @param {RequestInit} [init]
  * @returns {Promise<Response>}
  */
 export function fetchRead(input, init = {}) {
-	const controller = new AbortController();
-	const callerSignal = init.signal;
-	let timedOut = false;
-	const abortFromCaller = () => controller.abort(callerSignal?.reason);
-	if (callerSignal?.aborted) abortFromCaller();
-	else callerSignal?.addEventListener("abort", abortFromCaller, { once: true });
-	const timer = setTimeout(() => {
-		timedOut = true;
-		controller.abort();
-	}, READ_TIMEOUT_MS);
-	const warm = takePreflight(input);
-	let warmClaimed = false;
-	// A preflight runs on its own connection and cannot be cancelled from here,
-	// so the timeout is honoured by abandoning it rather than aborting it. The
-	// orphaned response body is cancelled when it eventually arrives.
-	const warmResponse = warm
-		? warm.then((response) => {
-				if (!warmClaimed && controller.signal.aborted) discardResponseBody(response);
-				return response;
-			})
-		: null;
-	const request = warm
-		? Promise.race([
-				warmResponse,
-				new Promise((_resolve, reject) => {
-					if (controller.signal.aborted) {
-						reject(controller.signal.reason);
-					} else {
-						controller.signal.addEventListener("abort", () => reject(controller.signal.reason), {
-							once: true
-						});
-					}
-				})
-			])
-		: fetch(input, { ...init, signal: controller.signal });
-	return request
-		.then((response) => {
-			warmClaimed = true;
-			return response;
-		})
-		.catch((error) => {
-			if (timedOut) throw new DOMException("Read timed out", "TimeoutError");
-			throw error;
-		})
-		.finally(() => {
-			clearTimeout(timer);
-			callerSignal?.removeEventListener("abort", abortFromCaller);
-		});
+	return requestWithDeadline(input, init, (response) => response);
 }
 
 /* ================================================================= LOCAL CATALOG API
@@ -175,7 +254,8 @@ const activeRefreshes = new Set();
 // A tool read can outlive its shared fetch while waiting for a projection.
 let toolGeneration = 0;
 let apiCacheLoaded = false;
-let apiPersistScheduled = false;
+/** @type {{idle: boolean, handle: number} | null} */
+let apiPersistence = null;
 
 /**
  * Keep process-local caches bounded as well as their localStorage projection.
@@ -211,6 +291,7 @@ function sleep(ms) {
 }
 /** @param {(url: string) => boolean} predicate */
 function invalidateApiCacheWhere(predicate) {
+	retireShellReads(predicate);
 	loadPersistentApiCache();
 	let removed = 0;
 	for (const url of apiCache.keys()) {
@@ -316,8 +397,14 @@ function serializeApiCache() {
 	}
 	return `{"entries":[${parts.join(",")}]}`;
 }
+function cancelApiPersistence() {
+	const pending = apiPersistence;
+	if (!pending) return;
+	apiPersistence = null;
+	if (pending.idle) cancelIdleCallback(pending.handle);
+	else clearTimeout(pending.handle);
+}
 function writeApiCacheToStorage() {
-	apiPersistScheduled = false;
 	try {
 		publicApiCacheSave(serializeApiCache());
 	} catch {
@@ -334,15 +421,20 @@ function writeApiCacheToStorage() {
  * write instead of one per response.
  */
 function persistApiCache() {
-	if (apiPersistScheduled) return;
-	apiPersistScheduled = true;
-	if (typeof requestIdleCallback === "function") {
-		requestIdleCallback(writeApiCacheToStorage, {
-			timeout: API_PERSIST_IDLE_TIMEOUT_MS
-		});
-	} else {
-		setTimeout(writeApiCacheToStorage, API_PERSIST_FALLBACK_MS);
-	}
+	if (apiPersistence) return;
+	const pending = {
+		idle: typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function",
+		handle: 0
+	};
+	const save = () => {
+		if (apiPersistence !== pending) return;
+		apiPersistence = null;
+		writeApiCacheToStorage();
+	};
+	apiPersistence = pending;
+	pending.handle = pending.idle
+		? requestIdleCallback(save, { timeout: API_PERSIST_IDLE_TIMEOUT_MS })
+		: setTimeout(save, API_PERSIST_FALLBACK_MS);
 }
 /**
  * Write any queued cache payload to storage now.
@@ -353,7 +445,9 @@ function persistApiCache() {
  * need the write to have happened.
  */
 export function flushApiCache() {
-	if (apiPersistScheduled) writeApiCacheToStorage();
+	if (!apiPersistence) return;
+	cancelApiPersistence();
+	writeApiCacheToStorage();
 }
 if (typeof addEventListener === "function") {
 	// pagehide, not unload: it fires for bfcache navigations too, and is the
@@ -382,42 +476,33 @@ export class ApiError extends Error {
  * @returns {Promise<{ data: Reply, serverCache: string, noStore: boolean }>}
  */
 async function fetchJson(url, attempts = API_RETRIES) {
-	let lastError;
-	for (let attempt = 1; attempt <= attempts; attempt += 1) {
-		let res;
+	for (let attempt = 1; ; attempt += 1) {
+		const state = { received: false };
 		try {
-			res = await fetchRead(url, { headers: { Accept: "application/json" } });
-			markFrontendTimingOnce("first-api-response", {
-				url,
-				status: res.status,
-				cache: responseHeader(res, SERVER_CACHE_HEADER)
-			});
-		} catch (error) {
-			lastError = error; // network-layer failure → retry
-			if (error && typeof error === "object" && "name" in error && error.name === "TimeoutError") {
-				throw error;
-			}
-			if (attempt >= attempts) throw error;
-			await sleep(200 * 2 ** (attempt - 1));
-			continue;
-		}
-		if (res.ok) {
-			try {
+			return await requestWithDeadline(url, { headers: { Accept: "application/json" } }, async (res, signal) => {
+				state.received = true;
+				markFrontendTimingOnce("first-api-response", {
+					url,
+					status: res.status,
+					cache: responseHeader(res, SERVER_CACHE_HEADER)
+				});
+				if (!res.ok) {
+					discardResponseBody(res);
+					throw new ApiError(res.status, url);
+				}
 				return {
-					data: readReply(await res.json(), url),
+					data: readReply(await readResponseBody(res, signal), url),
 					serverCache: responseHeader(res, SERVER_CACHE_HEADER),
 					noStore: /(?:^|[,\s])no-store\b/i.test(responseHeader(res, "Cache-Control"))
 				};
-			} catch (error) {
-				discardResponseBody(res);
-				throw error;
-			}
+			});
+		} catch (error) {
+			if (attempt >= attempts || (isJsonRecord(error) && error.name === "TimeoutError")) throw error;
+			// Only connection failures and transient HTTP statuses merit a retry.
+			if (state.received && !(error instanceof ApiError && RETRYABLE_STATUS.has(error.status))) throw error;
+			await sleep(200 * 2 ** (attempt - 1));
 		}
-		discardResponseBody(res);
-		if (!RETRYABLE_STATUS.has(res.status) || attempt >= attempts) throw new ApiError(res.status, url);
-		await sleep(200 * 2 ** (attempt - 1));
 	}
-	throw lastError;
 }
 /**
  * @param {string} url
@@ -486,6 +571,8 @@ export async function apiGet(path, params) {
 					ageMs: Math.round(age)
 				});
 				runTask("cache-refresh", apiFetch(url, { background: true }), false);
+			} else {
+				retireShellReads((key) => key === url);
 			}
 			return hit.data;
 		}
@@ -513,21 +600,51 @@ export function apiCached(path, params) {
 	return Date.now() - hit.ts <= policy.freshMs + policy.staleIfErrorMs;
 }
 /**
- * Fetch a same-origin JSON URL and expose the raw Response. This keeps
- * network ownership in core while letting developer tools inspect status and
- * headers that apiGet intentionally abstracts away.
- *
+ * A raw caller takes ownership at headers. Internal callers request the body
+ * explicitly to retain the transport deadline while inspecting status/headers.
+ * @overload
  * @param {string} url
  * @param {RequestInit} [init]
  * @returns {Promise<Response>}
  */
-export function apiGetResponse(url, init = {}) {
-	return fetchRead(url, {
-		...init,
-		headers: { ...init.headers, Accept: "application/json" }
-	});
+/**
+ * @overload
+ * @param {string} url
+ * @param {RequestInit} init
+ * @param {"text"} format
+ * @param {(url: string) => Promise<Response>} [requester]
+ * @returns {Promise<{response: Response, body: string}>}
+ */
+/**
+ * @overload
+ * @param {string} url
+ * @param {RequestInit} init
+ * @param {"json"} format
+ * @returns {Promise<{response: Response, body: unknown}>}
+ */
+/**
+ * @param {string} url
+ * @param {RequestInit} [init]
+ * @param {"json"|"text"} [format]
+ * @param {(url: string) => Promise<Response>} [requester]
+ */
+export function apiGetResponse(url, init = {}, format, requester) {
+	const options = { ...init, headers: { ...init.headers, Accept: "application/json" } };
+	if (!format) return fetchRead(url, options);
+	return requestWithDeadline(
+		url,
+		options,
+		async (response, signal) => ({
+			response,
+			body: await readResponseBody(response, signal, format)
+		}),
+		false,
+		requester && (() => requester(url))
+	);
 }
 export function clearApiCache() {
+	cancelApiPersistence();
+	retireShellReads(() => true);
 	toolGeneration++;
 	for (const name of Object.keys(INDEX)) delete INDEX[name];
 	apiCache.clear();
@@ -695,16 +812,21 @@ export async function paginate(
 }
 /**
  * @param {string} name
+ * @param {AbortSignal} [signal]
  * @returns {Promise<Tool | null>}
  */
-export async function getTool(name) {
+export async function getTool(name, signal) {
+	signal?.throwIfAborted();
 	const generation = toolGeneration;
-	const projectionPending = backendGetJson(`/v1/catalog/tools/${encodeURIComponent(name)}/projection/`).catch(() => {
-		reportFailure("tool-projection");
-		return null;
-	});
+	const projectionPending = backendGetJson(`/v1/catalog/tools/${encodeURIComponent(name)}/projection/`, signal).catch(
+		() => {
+			if (!signal?.aborted) reportFailure("tool-projection");
+			return null;
+		}
+	);
 	const withProjection = async (/** @type {Record<string,unknown>} */ raw) => {
 		const projection = await projectionPending;
+		signal?.throwIfAborted();
 		const normalize = generation === toolGeneration ? normalizeTool : readTool;
 		if (!projection || !projection.record) return normalize(raw);
 		return normalize({
@@ -717,8 +839,9 @@ export async function getTool(name) {
 		});
 	};
 	try {
-		return withProjection(await apiGet(`/tools/${encodeURIComponent(name)}/`));
+		return withProjection(await observeRequest(apiGet(`/tools/${encodeURIComponent(name)}/`), signal));
 	} catch (error) {
+		signal?.throwIfAborted();
 		// A real 404 means the tool is absent → null (caller shows "not found").
 		// Any other failure (5xx, network, parse) is an outage, not an absence —
 		// rethrow so the router's error boundary surfaces it instead of the page
@@ -731,8 +854,10 @@ export async function getTool(name) {
 				names: [name],
 				limit: 1
 			},
-			generation
+			generation,
+			signal
 		).catch(() => {
+			signal?.throwIfAborted();
 			reportFailure("cached-tool");
 			return [];
 		});
@@ -772,9 +897,10 @@ export async function getToolsByName(names = []) {
  * expressed no preference, which the API reads as every kind.
  * @param {{ names?: string[], q?: string, limit?: number, includeArchived?: boolean, statuses?: string[] | null }} [options]
  * @param {number} [generation]
+ * @param {AbortSignal} [signal]
  * @returns {Promise<Tool[]>}
  */
-export async function cachedCanonicalTools(options = {}, generation = toolGeneration) {
+export async function cachedCanonicalTools(options = {}, generation = toolGeneration, signal) {
 	const params = new URLSearchParams();
 	const names = (options.names || []).filter(Boolean);
 	if (names.length > 0) params.set("names", names.join(","));
@@ -785,7 +911,8 @@ export async function cachedCanonicalTools(options = {}, generation = toolGenera
 	// fallback answers the reader's filters or it answers a different question.
 	if (options.statuses) params.set("status", options.statuses.join(","));
 	params.set("limit", String(options.limit || names.length || 24));
-	const data = await backendGetJson(`/v1/canonical/tools/?${params.toString()}`);
+	const data = await backendGetJson(`/v1/canonical/tools/?${params.toString()}`, signal);
+	signal?.throwIfAborted();
 	const rows = isJsonArray(data?.results) ? data.results : [];
 	return rows
 		.map((row) => {
@@ -807,40 +934,38 @@ export function backendErrorBody(error) {
 }
 /**
  * @param {string} path
+ * @param {AbortSignal} [signal]
  * @returns {Promise<Record<string,unknown>|null>} parsed JSON, or null on any non-2xx status
  */
-export async function backendGetJson(path) {
+export async function backendGetJson(path, signal) {
+	signal?.throwIfAborted();
 	const freshMs = backendGetFreshMs(path);
 	if (freshMs > 0) {
 		const cached = backendGetCache.get(path);
-		if (cached && Date.now() - cached.ts < freshMs) return cached.data;
+		if (cached && Date.now() - cached.ts < freshMs) {
+			retireShellReads((key) => key === path);
+			return cached.data;
+		}
 		const inflight = backendGetInflight.get(path);
-		if (inflight) return inflight;
+		if (inflight) return observeRequest(inflight, signal);
 	}
 	/** @type {Promise<Record<string,unknown>|null>} */
-	const request = fetchRead(path, { headers: { Accept: "application/json" } })
-		.then((res) => {
-			if (res.ok) {
-				return res
-					.json()
-					.then((/** @type {unknown} */ value) => {
-						if (value === null) return null;
-						if (
-							!isJsonRecord(value) ||
-							(path.startsWith("/v1/canonical/tools/") && !isJsonArray(value.results))
-						) {
-							throw new TypeError("Invalid collection response");
-						}
-						return value;
-					})
-					.catch((error) => {
-						discardResponseBody(res);
-						throw error;
-					});
+	const request = requestWithDeadline(
+		path,
+		{ headers: { Accept: "application/json" }, signal: freshMs > 0 ? undefined : signal },
+		async (res, requestSignal) => {
+			if (!res.ok) {
+				discardResponseBody(res);
+				return null;
 			}
-			discardResponseBody(res);
-			return null;
-		})
+			const value = await readResponseBody(res, requestSignal);
+			if (value === null) return null;
+			if (!isJsonRecord(value) || (path.startsWith("/v1/canonical/tools/") && !isJsonArray(value.results))) {
+				throw new TypeError("Invalid collection response");
+			}
+			return value;
+		}
+	)
 		.then((data) => {
 			if (backendGetInflight.get(path) === request) {
 				setBoundedCacheEntry(backendGetCache, path, { data, ts: Date.now() });
@@ -850,8 +975,9 @@ export async function backendGetJson(path) {
 		.finally(() => {
 			if (backendGetInflight.get(path) === request) backendGetInflight.delete(path);
 		});
-	if (freshMs > 0) backendGetInflight.set(path, request);
-	return request;
+	if (freshMs <= 0) return request;
+	backendGetInflight.set(path, request);
+	return observeRequest(request, signal);
 }
 /**
  * @param {string} method
@@ -861,34 +987,29 @@ export async function backendGetJson(path) {
  * @returns {Promise<unknown>}
  */
 export async function backendWriteJson(method, path, body, csrf) {
-	const res = await fetch(path, {
-		method,
-		headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-		body: body === undefined ? undefined : JSON.stringify(body)
-	});
-	try {
-		/** @type {unknown} */
-		const data =
-			res.status === 204
-				? null
-				: await res.json().catch((cause) => {
-						if (res.ok) {
-							throw new Error("Unable to confirm the write response.", {
-								cause
-							});
-						}
-						const error = new BackendError(res.status, path, null);
-						error.cause = cause;
-						throw error;
-					});
-		if (!res.ok) throw new BackendError(res.status, path, data);
-		return data;
-	} finally {
-		// Writes usually have a small JSON response, but error pages and proxies
-		// can leave an unread stream. Release it even when parsing or error
-		// construction fails so a burst of writes cannot retain connections.
-		discardResponseBody(res);
-	}
+	return requestWithDeadline(
+		path,
+		{
+			method,
+			headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+			body: body === undefined ? undefined : JSON.stringify(body)
+		},
+		async (res, signal) => {
+			if (res.status === 204) {
+				discardResponseBody(res);
+				return null;
+			}
+			const data = await readResponseBody(res, signal).catch((cause) => {
+				if (res.ok) throw new Error("Unable to confirm the write response.", { cause });
+				const error = new BackendError(res.status, path, null);
+				error.cause = cause;
+				throw error;
+			});
+			if (!res.ok) throw new BackendError(res.status, path, data);
+			return data;
+		},
+		true
+	);
 }
 /**
  * @param {string} path

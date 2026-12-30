@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { isJsonArray, isJsonRecord } from "./json.js";
+export class WriteTimeoutError extends Error {
+	constructor() {
+		super("The write timed out. Its outcome is unconfirmed. Check Toolhub before trying again.");
+		this.name = "TimeoutError";
+	}
+}
 export class BackendError extends Error {
 	/**
 	 * @param {number} status
@@ -34,6 +40,7 @@ export function backendErrorMessage(error) {
  * @returns {string}
  */
 export function backendErrorExplanation(error) {
+	if (error instanceof WriteTimeoutError) return error.message;
 	const isBackendError = error instanceof BackendError;
 	const object = isJsonRecord(error) ? error : null;
 	const payload = isBackendError ? error.body : object;

@@ -523,3 +523,45 @@ test("later drafts survive an earlier successful list and tool response", async 
 	assert.equal(store.demoListGet("draft").title, "Later");
 	assert.equal(store.toolEditsMap().a.title, "New title");
 });
+
+for (const signOut of [false, true]) {
+	test(`timed-out official writes release actions and ${signOut ? "revoke queued work on sign-out" : "resume the queue without replay"}`, async () => {
+		const { serversync, api, session } = await load();
+		const { exclusiveAction, hasPendingActions } = await import("../../public_html/lib/core/failures.js");
+		mockFetch({
+			"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token" } },
+			"/v1/overlay/": { json: {} }
+		});
+		await serversync.initServerSync();
+		vi.useFakeTimers();
+		try {
+			globalThis.fetch = vi
+				.fn()
+				.mockReturnValueOnce(new Promise(() => {}))
+				.mockResolvedValueOnce({ ok: true, status: 204 });
+			const send = (title) => serversync.officialWrite("POST", "/v1/write/lists/", { title });
+			const completed = Promise.withResolvers();
+			exclusiveAction("test-write", async () => {
+				await assert.rejects(send("first"), { name: "TimeoutError" });
+				completed.resolve();
+			})();
+			const next = send("next");
+			const checked = signOut ? assert.rejects(next, /Session changed/) : next;
+			await flush();
+			assert.ok(hasPendingActions());
+			assert.equal(fetch.mock.calls.length, 1);
+			if (signOut) session.setServerUser(null);
+			await vi.advanceTimersByTimeAsync(api.WRITE_TIMEOUT_MS);
+			await Promise.all([checked, completed.promise]);
+			assert.equal(hasPendingActions(), false);
+			assert.deepEqual(
+				fetch.mock.calls.map(([, options]) => JSON.parse(options.body).title),
+				signOut ? ["first"] : ["first", "next"]
+			);
+			assert.equal(vi.getTimerCount(), 0);
+		} finally {
+			session.setServerUser(null);
+			vi.useRealTimers();
+		}
+	});
+}
