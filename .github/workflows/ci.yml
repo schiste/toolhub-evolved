@@ -162,6 +162,8 @@ jobs:
               run: time python tools/check_resources.py
             - name: Check database reads in jobs
               run: time python -S tools/check_job_queries.py
+            - name: Check SQL and response projections
+              run: time python -S tools/check_payloads.py
             - name: Check database reads in backend modules
               run: |
                   time python -S tools/check_catalog_queries.py
