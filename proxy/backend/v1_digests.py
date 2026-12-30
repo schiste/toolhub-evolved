@@ -15,6 +15,7 @@ from backend import db, digest_opt_in, digest_repository, identity_graph
 from backend.digest_delivery import public_base_url, read_subscription_token
 from backend.digest_health import status_counts
 from backend.digests import CADENCES, DEFAULT_LANGUAGE, LIFTWING_AUTHOR, WEBSITE_VISIBLE_STATUSES
+from backend.failure_reporting import report_failure
 from backend.models import (
     DigestEdition,
     DigestEditionTool,
@@ -24,7 +25,6 @@ from backend.models import (
 from backend.public_identity import WikimediaIdentityProvider
 from backend.request_body import json_object
 from backend.security import current_user_id, login_required, write_guard
-from backend.sync import clean_error
 from backend.wikimedia_delivery import WikimediaAPIError, WikimediaClient, clean_wiki_domain
 
 _DigestResponse: TypeAlias = Response | tuple[Response, int]
@@ -277,8 +277,10 @@ def subscriptions_post() -> tuple[Response, int]:  # noqa: PLR0911 - each upstre
                 {"error": f"{identity.username} does not have an account on {settings.domain}"}
             ), HTTP_BAD_REQUEST
     except WikimediaAPIError as exc:
-        _log.warning("digest subscription refused: Wikimedia identity check failed")
-        return jsonify({"error": clean_error(str(exc)), "code": exc.code}), HTTP_BAD_GATEWAY
+        report_failure("digest_identity_check")
+        return jsonify(
+            {"error": "Wikimedia identity check failed. Try again later.", "code": exc.code}
+        ), HTTP_BAD_GATEWAY
     now = utcnow()
     with db.session_scope() as session:
         subscription = digest_repository.get_or_create_subscription(session, uid, settings)

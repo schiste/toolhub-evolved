@@ -2289,8 +2289,9 @@ def test_digest_subscription_handles_local_identity_and_confirmation_failures(mo
         headers={"X-CSRF-Token": "token"},
     )
     assert broken.status_code == 502
-    assert "identity check failed" in caplog.text
+    assert "digest_identity_check" in caplog.text
     assert "API unavailable" not in caplog.text
+    assert "API unavailable" not in broken.get_data(as_text=True)
     assert "en.wikipedia.org" not in caplog.text
     assert broken.get_json()["code"] == "readonly"
 

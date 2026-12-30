@@ -26,6 +26,7 @@ from backend import (
 )
 from backend import v1_common as common
 from backend import v1_compat as compat
+from backend.failure_reporting import report_failure
 from backend.models import (
     User,
     utcnow,
@@ -38,7 +39,6 @@ from backend.sync import (
     SYNC_EVOLVED_REAL,
     SYNC_LOCAL_FALLBACK,
     SYNC_OFFICIAL,
-    clean_error,
     clean_int,
 )
 from backend.v1_policy import (
@@ -221,8 +221,9 @@ def _create_toolinfo_enrichment(
     result: dict[str, object] = {"url": toolinfo_url, "ok": False, "matched": False, "enrichedFields": []}
     try:
         data = _fetch_toolinfo_json_once(toolinfo_url)
-    except (requests.RequestException, ValueError) as exc:
-        result["lastError"] = clean_error(str(exc)) or "toolinfo fetch failed"
+    except (requests.RequestException, ValueError):
+        report_failure("fetch_create_toolinfo")
+        result["lastError"] = "toolinfo fetch failed"
         return fields, None, result
     item = _matching_toolinfo_item(data, name)
     if item is None:
@@ -260,13 +261,17 @@ def _record_create_toolinfo_evidence(
             },
         )
         if toolinfo_item is not None:
+            # begin_nested flushes pending primary writes before opening its
+            # savepoint. Keep those failures outside the optional proof handler.
+            s.flush()
             try:
-                owner = write_fallbacks.owner(s, user)
-                compat.value("SIGNED_TOOLINFO_PROVIDER").verify(
-                    s, owner, toolinfo=toolinfo_item, evidence_url=toolinfo_url
-                )
+                with s.begin_nested():
+                    owner = write_fallbacks.owner(s, user)
+                    compat.value("SIGNED_TOOLINFO_PROVIDER").verify(
+                        s, owner, toolinfo=toolinfo_item, evidence_url=toolinfo_url
+                    )
             except Exception:  # noqa: BLE001 - evidence collection must not break an already accepted create.
-                return
+                report_failure("verify_create_toolinfo")
         return
     failure = _failure_payload(
         422,
