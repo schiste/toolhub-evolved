@@ -623,7 +623,7 @@ test("mount addtools loads recent local crawler runs", async () => {
 	document.body.innerHTML = r.html;
 	r.mount();
 	await tick();
-	assert.deepEqual(h.backendGetJson.mock.calls[0], ["/v1/crawler/runs/"]);
+	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/crawler/runs/");
 	assert.ok(document.querySelector("[data-crawler-runs]").textContent.includes("Errors"));
 	assert.ok(document.querySelector("[data-crawler-runs]").textContent.includes("2 URLs, 1 added, 0 updated"));
 });
@@ -2520,7 +2520,17 @@ test.each(["verified_maintainer", "contributor", "unavailable"])(
 		if (audience === "unavailable") h.backendGetJson.mockRejectedValueOnce(new Error("offline"));
 		else h.backendGetJson.mockResolvedValueOnce({ audience });
 		await mountToolForm("my-tool");
-		assert.deepEqual(h.backendGetJson.mock.calls[0], ["/v1/tools/my-tool/viewer-context/"]);
+		assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/tools/my-tool/viewer-context/");
 		assert.equal(document.querySelector("[data-tf-official-delete]"), null);
 	}
 );
+
+test("route exit clears the duplicate suggestion debounce before it loads the shared index", async () => {
+	vi.useFakeTimers();
+	await mountToolForm(null);
+	setVal("tf-title", "citation");
+	document.querySelector("#tf-title").dispatchEvent(new Event("input", { bubbles: true }));
+	document.dispatchEvent(new Event("toolhub:route-render-start"));
+	await flushDebounce();
+	assert.equal(h.getSimilarityIndex.mock.calls.length, 0);
+});

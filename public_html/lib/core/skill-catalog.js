@@ -34,12 +34,12 @@ function isSkillCard(value) {
 	);
 }
 
-/** @param {string} q @param {number|"preview"} page */
-export async function searchSkills(q, page) {
+/** @param {string} q @param {number|"preview"} page @param {AbortSignal} [signal] */
+export async function searchSkills(q, page, signal) {
 	const query = new URLSearchParams({ artifact_type: "skill", q });
 	if (page === "preview") query.set("page_size", "3");
 	else query.set("page", String(page));
-	const data = await backendGetJson(`${ARTIFACTS_PATH}?${query}`);
+	const data = await backendGetJson(`${ARTIFACTS_PATH}?${query}`, signal);
 	if (
 		!data ||
 		typeof data.count !== "number" ||
@@ -86,8 +86,8 @@ function isSkillDetail(value) {
 	);
 }
 
-/** @param {string} id */
-export async function skillDetail(id) {
-	const data = await backendGetJson(`${ARTIFACTS_PATH}${encodeURIComponent(id)}/`);
+/** @param {string} id @param {AbortSignal} [signal] */
+export async function skillDetail(id, signal) {
+	const data = await backendGetJson(`${ARTIFACTS_PATH}${encodeURIComponent(id)}/`, signal);
 	return isSkillDetail(data) ? data : null;
 }

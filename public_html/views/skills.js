@@ -32,9 +32,10 @@ function artifactCard(skill, q) {
 		<p dir="auto">${esc(skill.description)}</p>${authors ? `<p>${t("search.skillByline", "By $1", authors)}</p>` : ""}</li>`;
 }
 
-/** @param {string} q */
-export async function searchSkillsPreview(q) {
-	const data = await searchSkills(q, "preview").catch(() => {
+/** @param {string} q @param {AbortSignal} [signal] */
+export async function searchSkillsPreview(q, signal) {
+	const data = await searchSkills(q, "preview", signal).catch(() => {
+		signal?.throwIfAborted();
 		reportFailure("search-skills");
 		return null;
 	});
@@ -53,9 +54,9 @@ export async function searchSkillsPreview(q) {
 	return `<section aria-labelledby="search-skill-results"><h2 id="search-skill-results">${title}</h2>${correction}${results}${count ? `<p><a href="${esc(skillsCatalogHref({ q }))}">${esc(count)}</a></p>` : ""}</section>`;
 }
 
-/** @param {string} id @param {string} q */
-async function viewSkill(id, q) {
-	const skill = await skillDetail(id);
+/** @param {string} id @param {string} q @param {AbortSignal} [signal] */
+async function viewSkill(id, q, signal) {
+	const skill = await skillDetail(id, signal);
 	const back = `<p><a href="${esc(skillsCatalogHref({ q }))}">${t("search.browseAiSkills", "Browse AI skills")}</a></p>`;
 	if (!skill) {
 		const title = t("skills.unavailable", "Skill snapshot unavailable");
@@ -91,13 +92,13 @@ async function viewSkill(id, q) {
 	};
 }
 
-/** @param {URLSearchParams} params */
-export async function viewSkillsCatalog(params) {
+/** @param {URLSearchParams} params @param {AbortSignal} [signal] */
+export async function viewSkillsCatalog(params, signal) {
 	const q = (params.get("q") || "").trim();
 	const id = params.get("artifact_id");
-	if (id) return viewSkill(id, q);
+	if (id) return viewSkill(id, q, signal);
 	const page = Math.max(1, Math.min(10000, Number.parseInt(params.get("page") || "1", 10) || 1));
-	const data = await searchSkills(q, page);
+	const data = await searchSkills(q, page, signal);
 	if (!data) throw new Error(t("skills.catalogUnavailable", "Could not load the skills catalog."));
 	const title = t("search.browseAiSkills", "Browse AI skills");
 	const toolsHref = q ? `/search?artifact_type=tool&q=${encodeURIComponent(q)}` : "/search";

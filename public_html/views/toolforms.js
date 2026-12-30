@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { isOfficialWikiTarget, exceedsWikiLimit } from "../lib/core/tool-validation.js";
 import { toolActionAudience, mayDeleteOfficialTool } from "../lib/core/tool-detail.js";
 import { actionHandler, exclusiveAction, reportFailure } from "../lib/core/failures.js";
@@ -583,13 +584,15 @@ function renderDuplicates(tools) {
 /**
  * @param {() => void} fn
  * @param {number} wait
+ * @param {AbortSignal} signal
  * @returns {() => void}
  */
-function debounce(fn, wait) {
+function debounce(fn, wait, signal) {
 	let timer = 0;
+	signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
 	return () => {
 		window.clearTimeout(timer);
-		timer = window.setTimeout(fn, wait);
+		if (!signal.aborted) timer = window.setTimeout(fn, wait);
 	};
 }
 
@@ -605,9 +608,11 @@ function setupDuplicateSuggestions() {
 		return indexPromise;
 	};
 	let revision = 0;
+	const signal = routeSignal();
+	const current = () => !signal.aborted && document.contains(titleEl);
 	const update = debounce(
 		actionHandler("tool-duplicates", async () => {
-			if (!document.contains(titleEl)) return;
+			if (!current()) return;
 			const queryRevision = revision;
 			const typedTitle = fieldValue("tf-title");
 			const typedName = normStr(fieldValue("tf-name"));
@@ -624,7 +629,7 @@ function setupDuplicateSuggestions() {
 				reportFailure("tool-similarity");
 				indexPromise = null;
 			}
-			if (queryRevision !== revision || !document.contains(titleEl)) return;
+			if (queryRevision !== revision || !current()) return;
 			if (!index || !Array.isArray(index.tools)) {
 				renderDuplicates([]);
 				return;
@@ -655,7 +660,8 @@ function setupDuplicateSuggestions() {
 			}
 			renderDuplicates(candidates.slice(0, 5));
 		}),
-		300
+		300,
+		signal
 	);
 	const changed = () => {
 		revision++;
@@ -762,8 +768,8 @@ function setupToolCoreSubmit(form, { editing, name, current, changeReview }) {
 
 // Create/edit a tool's CORE fields. With a Toolhub session this publishes to
 // official Toolhub first; a rejected write is kept as an Evolved-local draft.
-/** @param {string | null} [name] */
-export async function viewToolForm(name = null) {
+/** @param {string | null} [name] @param {AbortSignal} [signal] */
+export async function viewToolForm(name = null, signal) {
 	const editing = name !== null;
 	/** @type {FormTool} */
 	let cur =
@@ -787,8 +793,8 @@ export async function viewToolForm(name = null) {
 	let canDelete = false;
 	if (editing) {
 		const [fetched, audience] = await Promise.all([
-			getTool(name),
-			existingOfficialTool && officialWriteAvailable() ? toolActionAudience(name) : "contributor"
+			getTool(name, signal),
+			existingOfficialTool && officialWriteAvailable() ? toolActionAudience(name, signal) : "contributor"
 		]);
 		canDelete = mayDeleteOfficialTool(audience, officialWriteAvailable(), existingOfficialTool);
 		if (!fetched) return viewNotFound();
@@ -1331,12 +1337,14 @@ export function toolRegistrationWorkspace() {
 		const renderUrlList = () => {
 			list.replaceChildren(...addToolUrlRows(discoveryMisses));
 		};
-		recentCrawlerRuns()
+		const signal = routeSignal();
+		recentCrawlerRuns(signal)
 			.then((rows) => {
-				if (box?.isConnected) box.innerHTML = addToolCrawlerRunRows(rows);
+				if (!signal.aborted && box?.isConnected) box.innerHTML = addToolCrawlerRunRows(rows);
 				return undefined;
 			})
 			.catch(() => {
+				if (signal.aborted) return;
 				reportFailure("crawler-runs");
 				if (box?.isConnected) box.textContent = t("worker.errorTitle", "This worker's history is unavailable");
 			});
@@ -1501,9 +1509,9 @@ export function toolRegistrationWorkspace() {
 
 // Edit a tool's COMMUNITY ANNOTATIONS. With a Toolhub session this writes
 // official annotations first and falls back to the Evolved overlay if rejected.
-/** @param {string} name */
-export async function viewAnnotationsEdit(name) {
-	const fetched = await getTool(name);
+/** @param {string} name @param {AbortSignal} [signal] */
+export async function viewAnnotationsEdit(name, signal) {
+	const fetched = await getTool(name, signal);
 	if (!fetched) return viewNotFound();
 	const cur = fetched;
 	const annotationMeta = cur.annotated
