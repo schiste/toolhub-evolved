@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $input, dirAttrs, esc, textAttrs } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
 import {
@@ -180,7 +181,7 @@ function setupListDelete(work, officialEditing) {
 /**
  * @param {string} html
  * @param {string} label
- * @param {Record<string, any> | null} meta
+ * @param {Record<string, unknown> | null} meta
  * @returns {string}
  */
 function withFieldProvenance(html, label, meta) {
@@ -191,9 +192,9 @@ function withFieldProvenance(html, label, meta) {
 export async function viewLists() {
 	// Stryker disable next-line ObjectLiteral: `{}` is equivalent to `{ results: [] }` because the value is read as `.results || []`.
 	const data = await apiGet("/lists/", { page_size: "30" }).catch(() => ({ results: [] }));
-	const live = (data.results || []).map((/** @type {any} */ list) => normalizeList(list));
+	const live = (data.results || []).filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
 	// Signed-in local Evolved lists appear first, clearly tagged.
-	const mine = signedIn() ? demoLists().map((/** @type {any} */ list) => listCardData(list)) : [];
+	const mine = signedIn() ? demoLists().map((list) => listCardData(list)) : [];
 	const all = [...mine, ...live];
 	const html = `
 	<div class="container page">
@@ -218,7 +219,7 @@ export async function viewList(id) {
 	if (isDemo) {
 		const d = demoListGet(id);
 		if (!d) return viewNotFound();
-		tools = /** @type {Tool[]} */ (await getToolsByName(d.tools));
+		tools = /** @type {Tool[]} */ (await getToolsByName(d.tools ?? []));
 		l = {
 			title: d.title || t("lists.untitledList", "Untitled list"),
 			description: d.description || "",
@@ -260,7 +261,7 @@ export async function viewList(id) {
 }
 // Evolved-local list drafts/fallbacks for the signed-in user.
 export function viewMyLists() {
-	const cards = demoLists().map((/** @type {any} */ list) => listCardData(list));
+	const cards = demoLists().map((list) => listCardData(list));
 	const createButton = button(t("lists.createAList", "Create a list"), {
 		variant: "primary",
 		href: "/lists/create",
@@ -355,46 +356,43 @@ export function viewListEdit(id) {
 
 /**
  * @param {string} fallbackId
- * @param {any} raw
+ * @param {unknown} raw
  * @returns {{ id: string, title: string, description: string, tools: string[] } | null}
  */
 function officialListSource(fallbackId, raw) {
-	if (!raw || typeof raw !== "object") return null;
+	if (!isJsonRecord(raw)) return null;
 	return {
 		id: String(raw.id ?? fallbackId),
-		title: raw.title || "",
-		description: raw.description || "",
-		tools: (raw.tools || [])
-			.map((/** @type {string | { name?: string }} */ tool) => (typeof tool === "string" ? tool : tool.name))
+		title: typeof raw.title === "string" ? raw.title : "",
+		description: typeof raw.description === "string" ? raw.description : "",
+		tools: (isJsonArray(raw.tools) ? raw.tools : [])
+			.map((tool) =>
+				typeof tool === "string" ? tool : isJsonRecord(tool) && typeof tool.name === "string" ? tool.name : ""
+			)
 			.filter(Boolean)
 	};
 }
 
 /**
- * @param {{ id: string, title: string, description: string, tools: string[] }} src
+ * @param {Parameters<typeof listCardData>[0]} src
  * @param {{ editing: boolean, officialEditing: boolean }} options
  * @returns {{ title: string, html: string, mount: () => void }}
  */
 function renderListEdit(src, { editing, officialEditing }) {
-	const metaSource =
-		/** @type {{ syncStatus?: string, lastError?: string, validationErrors?: any[], reviewStatus?: string }} */ (
-			src
-		);
 	const work = {
-		id: src.id,
+		id: String(src.id),
 		title: src.title || "",
 		description: src.description || "",
-		// Stryker disable next-line ArrayDeclaration: demoListNew()/demoListGet() always provide a tools array, so the `|| []` fallback is never taken — equivalent.
 		tools: [...(src.tools || [])]
 	};
 	const listMeta = editing
 		? officialEditing
 			? { syncStatus: SYNC_STATUS.official }
 			: {
-					syncStatus: metaSource.syncStatus || SYNC_STATUS.localDraft,
-					lastError: metaSource.lastError,
-					validationErrors: metaSource.validationErrors,
-					reviewStatus: metaSource.reviewStatus
+					syncStatus: src.syncStatus || SYNC_STATUS.localDraft,
+					lastError: src.lastError,
+					validationErrors: src.validationErrors,
+					reviewStatus: src.reviewStatus
 				}
 		: null;
 	const listState = listMeta ? syncState(listMeta) : null;
@@ -495,7 +493,7 @@ function renderListEdit(src, { editing, officialEditing }) {
 			resultsEl.innerHTML = `<p class="le__searching">${t("lists.searching", "Searching…")}</p>`;
 			try {
 				const data = await apiGet("/search/tools/", { q, page_size: "8" });
-				const rows = (data.results || []).map((/** @type {any} */ tool) => normalizeTool(tool));
+				const rows = (data.results || []).map((tool) => normalizeTool(tool));
 				resultsEl.innerHTML =
 					rows.length > 0
 						? rows

@@ -6,7 +6,7 @@ import { SYNC_STATUS } from "../core/store.js";
 import { avatar } from "../atoms/avatar.js";
 import { syncBadge } from "../molecules/sync-status.js";
 
-/** @param {ToolList} l */
+/** @param {{id:string|number,title?:string,description?:string,tools?:string[]} & import("../core/store.js").SyncMeta} l */
 export function listCardData(l) {
 	/** @type {{ id: ToolList["id"], title: string, description: string, toolCount: number, local: boolean, syncStatus: string, lastError?: string, reviewStatus?: string, validationErrors?: unknown[] }} */
 	const out = {
