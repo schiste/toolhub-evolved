@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { fmt, formats } from "./i18n.js";
 // Small generic helpers shared across core modules.
 
 // Lazily build + cache an async result. The builder runs at most once; its
@@ -57,17 +58,15 @@ export function fromCsv(s) {
 /* The statistics and data-layer reports both print catalogue counts and the
    moment their snapshot was taken, and each had grown its own byte-identical
    copy of these two. The only thing that differed was the message key for an
-   unreadable date, so the fallback arrives as an argument: util.js is generic
-   and stays out of the i18n catalogue. */
+   unreadable date, so the fallback arrives as an argument: the caller controls
+   the translation while the app controls the locale. */
 /** @param {unknown} value @returns {string} */
 export function formatCount(value) {
-	return new Intl.NumberFormat().format(Number(value) || 0);
+	return fmt(value);
 }
 
 /** @param {unknown} value @param {string} unavailable @returns {string} */
 export function formatDateTime(value, unavailable) {
 	const date = new Date(String(value || ""));
-	return Number.isNaN(date.getTime())
-		? unavailable
-		: new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeStyle: "short" }).format(date);
+	return Number.isNaN(date.getTime()) ? unavailable : formats.snapshot.format(date);
 }

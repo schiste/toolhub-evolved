@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { createFormatters } from "./formatters.js";
 import { reportFailure } from "./failures.js";
 import { isJsonRecord } from "./json.js";
 import { cleanLangCode, esc } from "./dom.js";
@@ -484,10 +485,7 @@ export function localizedField(value, fallbackLang) {
 	}
 	return { value, lang: fallback };
 }
-const numberFmt = new Intl.NumberFormat(LOCALE);
-const relativeTimeFmt = new Intl.RelativeTimeFormat(LOCALE, { numeric: "auto" });
-const dateTimeFmt = new Intl.DateTimeFormat(LOCALE, { dateStyle: "medium", timeStyle: "short" });
-const dateFmt = new Intl.DateTimeFormat(LOCALE, { dateStyle: "long" });
+export const formats = createFormatters(LOCALE);
 /**
  * Format an instant as a plain date, with no time of day.
  *
@@ -501,7 +499,7 @@ const dateFmt = new Intl.DateTimeFormat(LOCALE, { dateStyle: "long" });
 export function calendarDate(iso) {
 	if (!iso) return "";
 	const date = new Date(iso);
-	return Number.isNaN(date.getTime()) ? "" : dateFmt.format(date);
+	return Number.isNaN(date.getTime()) ? "" : formats.date.format(date);
 }
 /** @param {string} locale */
 export function localeDir(locale) {
@@ -513,7 +511,7 @@ export function applyLocaleAttrs() {
 }
 /** @param {unknown} n */
 export function fmt(n) {
-	return numberFmt.format(Number(n) || 0);
+	return formats.number.format(Number(n) || 0);
 }
 /** @param {string | null | undefined} iso */
 export function relativeTime(iso) {
@@ -522,10 +520,10 @@ export function relativeTime(iso) {
 	if (Number.isNaN(date.getTime())) return "";
 	const delta = date.getTime() - Date.now();
 	const abs = Math.abs(delta);
-	if (abs < 86400000) return relativeTimeFmt.format(0, "day");
-	if (abs < 30 * 86400000) return relativeTimeFmt.format(Math.round(delta / 86400000), "day");
-	if (abs < 365 * 86400000) return relativeTimeFmt.format(Math.round(delta / (30 * 86400000)), "month");
-	return relativeTimeFmt.format(Math.round(delta / (365 * 86400000)), "year");
+	if (abs < 86400000) return formats.relative.format(0, "day");
+	if (abs < 30 * 86400000) return formats.relative.format(Math.round(delta / 86400000), "day");
+	if (abs < 365 * 86400000) return formats.relative.format(Math.round(delta / (30 * 86400000)), "month");
+	return formats.relative.format(Math.round(delta / (365 * 86400000)), "year");
 }
 /** @param {string | null | undefined} iso */
 export function relTime(iso) {
@@ -543,7 +541,7 @@ export function timeTag(iso, cls, text) {
 	if (Number.isNaN(date.getTime())) return "";
 	const label = text || relativeTime(iso);
 	const classAttr = cls ? ` class="${esc(cls)}"` : "";
-	return `<time${classAttr} datetime="${esc(date.toISOString())}" title="${esc(dateTimeFmt.format(date))}">${esc(label)}</time>`;
+	return `<time${classAttr} datetime="${esc(date.toISOString())}" title="${esc(formats.dateTime.format(date))}">${esc(label)}</time>`;
 }
 /**
  * @param {string | null | undefined} iso
