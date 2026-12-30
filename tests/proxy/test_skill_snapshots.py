@@ -256,3 +256,24 @@ def test_reviewed_snapshot_rejects_malformed_author_metadata(meta):
     candidate.snapshot.manifest[0]["_meta"] = meta
     with pytest.raises(skill_snapshots.BundleError, match="attribution"):
         skill_snapshots._source_authors(candidate.snapshot)
+
+
+def test_git_inventory_stops_if_the_output_pipe_is_missing(monkeypatch, tmp_path):
+    class MissingOutput:
+        stdout = None
+        killed = False
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def kill(self):
+            self.killed = True
+
+    process = MissingOutput()
+    monkeypatch.setattr(publish_skill.subprocess, "Popen", lambda *_args, **_kwargs: process)
+    with pytest.raises(publish_skill.BundleError, match="output"):
+        publish_skill._inventory(tmp_path, "HEAD")
+    assert process.killed

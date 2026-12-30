@@ -43,6 +43,10 @@ def _inventory(repo: Path, tree: str) -> list[bytes]:
         stderr=subprocess.DEVNULL,
         env={**git_environment(), **_LOCAL_GIT_ENV},
     ) as process:
+        if process.stdout is None:
+            process.kill()
+            msg = "Git did not provide an inventory output pipe"
+            raise BundleError(msg)
         blob = process.stdout.read(budget + 1)
         if len(blob) > budget:
             process.kill()

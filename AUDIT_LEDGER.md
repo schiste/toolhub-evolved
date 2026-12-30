@@ -12,7 +12,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 ## Wave 2 — Trust and architectural boundaries
 
 - [x] #11 Configuration hygiene and secret isolation (Green)
-- [ ] #5 Type safety and boundary validation (Green)
+- [x] #5 Type safety and boundary validation (Green)
 - [ ] #12 Redundant defensive checks (Green)
 - [ ] #14 Architectural layer boundaries (Red)
 
@@ -604,3 +604,11 @@ PR #767 landed the browser budgets at `667c047c1a0227c65b9d83cfee399f006c5fd3ae`
 - Phase D. All 87 modules passed with zero diagnostics. The ingress gate took 0.97 seconds. Ruff, spelling, static checks, the dependency audit and 696 focused tests passed. Reproduced the reviewer case, then passed 31 targeted tests and repeated the overlay compiler check. Review covered public record fields, retained account data, write ownership, visibility defaults and retry ordering. Two upstream LDAP deprecation warnings remain. Jobs, routes and provider type checks are still open.
 - #779 CI blocker. The JS job failed and the dependency gate reproduced GHSA-p9q2-3w37-w9wr in five development copies of minimatch 11.0.10. See `package.json:58,61` and `package-lock.json:1876,3689,6048,6118,6227`. Update the overrides and affected resolutions within the current major to avoid excessive CPU during pattern compilation.
 - #779 dependency repair. Consolidated the five copies on minimatch 11.0.31. Reviewed the lockfile changes to brace expansion and glob matching. No production libraries changed. Both clean installs passed, npm reported zero vulnerabilities, and all 1,547 browser tests, TypeScript and ESLint passed. The original job log was inaccessible, so confirm the diagnosis against fresh CI.
+
+### Whole backend compiler and final typed boundaries
+
+- #779 merged at `0545efa2237bec47a6f64c1660d5524fc0bfc16a` after eight passing checks, including JS quality with the patched dependencies.
+- Phase B. The fast syntax gate identified the remaining import at `proxy/job_watchdog.py:21`. It catches alias imports and qualified types, ignores prose and replaces the narrower write-only check. Retain the write flag and decoder rules. The full compiler reported 68 errors in 24 files.
+- Phase C. Type job reports, proxy inputs, publication, wiki registry, provider and protocol data. Validate outgoing JSON values and ownership evidence. Keep legacy null placeholders and avoid shared caching of results with related artifacts. Check moderation row types before serialization. CI prohibits explicit any types across all 177 backend modules. The stricter compiler mode covers 17 boundary modules.
+- Phase D. The ingress gate passed in 0.78 seconds. All 20 gate tests and 499 focused checks including those tests passed. MyPy reported zero errors across the backend. The isolated suite passed 4,296 tests with 38 skips and two LDAP deprecation warnings. Coverage reached all 23,620 measured statements and 6,642 branches. Compared the changed files with that run. Ruff, workflow formatting, production spelling and static checks passed. An extra spelling scan of the Python checker reported the same five existing uses of the standard import alias field. Reviewed cache eligibility, error propagation, write authorization, proxy behavior and public payload shapes.
+- Scope. Browser compiler checks and the syntax gates protect the audited production sources. The inline hashed route hint remains separate. These checks do not prove every runtime value or third-party dependency is sound.
