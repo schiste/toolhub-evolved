@@ -226,3 +226,11 @@ test("Tab stays inside the dialog and ignores non-tab option buttons", () => {
 	assert.equal(event.defaultPrevented, true);
 	assert.equal(document.activeElement, $("[data-command-close]"));
 });
+
+test("reinstalling the palette leaves only the current click listener", () => {
+	const beforeOpen = vi.fn();
+	initCommandPalette({ beforeOpen });
+	initCommandPalette({ beforeOpen });
+	click($("#command-palette-trigger"));
+	assert.equal(beforeOpen.mock.calls.length, 1);
+});

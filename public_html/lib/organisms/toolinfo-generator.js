@@ -398,11 +398,14 @@ function mountForm(root, entry, identity) {
 		const { record, errors } = refresh();
 		if (errors.length > 0) return;
 		const url = URL.createObjectURL(new Blob([toolinfoJson(record)], { type: "application/json" }));
-		const link = document.createElement("a");
-		link.href = url;
-		link.download = "toolinfo.json";
-		link.click();
-		URL.revokeObjectURL(url);
+		try {
+			const link = document.createElement("a");
+			link.href = url;
+			link.download = "toolinfo.json";
+			link.click();
+		} finally {
+			URL.revokeObjectURL(url);
+		}
 	});
 	form.querySelector("[data-toolinfo-reset]")?.addEventListener("click", () => {
 		root.innerHTML = formHtml(entry, identity);

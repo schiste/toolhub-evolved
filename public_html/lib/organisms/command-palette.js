@@ -461,38 +461,56 @@ function trapTab(event) {
 	wrapTabFocus(event, focusable);
 }
 
+/** @type {AbortController | undefined} */
+let installation;
+
 /**
  * @param {{ beforeOpen?: () => void }} [options]
  * @returns {void}
  */
 export function initCommandPalette(options = {}) {
+	installation?.abort();
+	installation = new AbortController();
+	const { signal } = installation;
 	beforeOpen = typeof options.beforeOpen === "function" ? options.beforeOpen : null;
 	const trigger = $("[aria-controls='command-palette']");
 	const field = input();
 	const root = palette();
 	if (!root || !field) return;
 	syncCommandPaletteChrome();
-	trigger?.addEventListener("click", () => openCommandPalette());
-	field.addEventListener("input", () => {
-		activeIndex = 0;
-		render();
-	});
-	root.addEventListener("keydown", (event) => {
-		trapTab(event);
-		onPaletteKeydown(event);
-	});
-	root.addEventListener("click", (event) => {
-		if (event.target === root || event.target?.closest("[data-command-close]")) {
+	trigger?.addEventListener("click", () => openCommandPalette(), { signal });
+	field.addEventListener(
+		"input",
+		() => {
+			activeIndex = 0;
+			render();
+		},
+		{ signal }
+	);
+	root.addEventListener(
+		"keydown",
+		(event) => {
+			trapTab(event);
+			onPaletteKeydown(event);
+		},
+		{ signal }
+	);
+	root.addEventListener(
+		"click",
+		(event) => {
+			if (event.target === root || event.target?.closest("[data-command-close]")) {
+				event.preventDefault();
+				closeCommandPalette();
+				return;
+			}
+			const item = event.target?.closest("[data-command-index]");
+			if (!item) return;
 			event.preventDefault();
-			closeCommandPalette();
-			return;
-		}
-		const item = event.target?.closest("[data-command-index]");
-		if (!item) return;
-		event.preventDefault();
-		const index = Number.parseInt(/** @type {HTMLElement} */ (item).dataset.commandIndex || "", 10);
-		if (Number.isInteger(index) && currentItems[index]) activate(currentItems[index]);
-	});
+			const index = Number.parseInt(/** @type {HTMLElement} */ (item).dataset.commandIndex || "", 10);
+			if (Number.isInteger(index) && currentItems[index]) activate(currentItems[index]);
+		},
+		{ signal }
+	);
 	document.addEventListener(
 		"keydown",
 		(event) => {
@@ -501,8 +519,10 @@ export function initCommandPalette(options = {}) {
 			event.stopPropagation();
 			openCommandPalette();
 		},
-		true
+		{ capture: true, signal }
 	);
-	document.addEventListener("toolhub:route-render-start", () => closeCommandPalette({ restoreFocus: false }));
+	document.addEventListener("toolhub:route-render-start", () => closeCommandPalette({ restoreFocus: false }), {
+		signal
+	});
 	render();
 }
