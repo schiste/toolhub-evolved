@@ -13,17 +13,13 @@ conclusion from a quiet result.
 """
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import ColumnElement, func, select
-from sqlalchemy.orm import InstrumentedAttribute, Session
 
-from backend import db, security
+from backend import db, directory_repository, security
 from backend import userscript_coverage as coverage_index
 from backend import userscript_directory as directory
-from backend import userscript_projection as projection
 from backend import v1_common as common
 from backend.models import (
     UserScriptDirectoryEntry,
-    UserScriptDirectoryMember,
 )
 
 v1_userscripts_bp = Blueprint("v1_userscripts", __name__)
@@ -114,31 +110,7 @@ def v1_userscripts_directory() -> Response | tuple[Response, int]:
     owner = str(request.args.get("owner") or "").strip()
     limit, offset = _limit(request.args.get("limit", "")), _offset(request.args.get("offset", ""))
     with db.session_scope() as s:
-        where = [UserScriptDirectoryEntry.tier == tier]
-        if wiki:
-            where.append(UserScriptDirectoryEntry.wiki == wiki)
-        if owner:
-            where.append(UserScriptDirectoryEntry.owner == owner)
-        order: list[ColumnElement[int] | InstrumentedAttribute[int]] = (
-            [UserScriptDirectoryEntry.position]
-            if wiki
-            else [
-                UserScriptDirectoryEntry.demand.desc(),
-                # A tiebreak so paging is stable rather than merely sorted, and
-                # `id` rather than anything meaningful because the index has to
-                # carry it: (wiki, title) is 3068 bytes under utf8mb4 and puts
-                # the key over MariaDB's limit. Descending like `demand`, since
-                # one index is scanned in one direction and mixing the two would
-                # put a filesort over the whole tier in front of every page.
-                # Which row wins a tie is arbitrary either way -- what matters
-                # is that it wins it the same way on every page of one reading.
-                UserScriptDirectoryEntry.id.desc(),
-            ]
-        )
-        total = int(s.execute(select(func.count(UserScriptDirectoryEntry.id)).where(*where)).scalar() or 0)
-        rows = s.execute(
-            select(UserScriptDirectoryEntry).where(*where).order_by(*order).limit(limit).offset(offset)
-        ).scalars()
+        total, rows = directory_repository.page(s, tier=tier, wiki=wiki, owner=owner, window=(limit, offset))
         results = [_entry(row) for row in rows]
         # A cross-wiki read has no single coverage record to disclose, and
         # inventing one by merging 897 of them here would duplicate what the
@@ -167,32 +139,6 @@ def _script_id(raw: str) -> int:
         return 0
 
 
-def _asked_for(
-    s: Session, script_id: int, wiki: str, title: str
-) -> tuple[UserScriptDirectoryEntry | None, UserScriptDirectoryMember | None]:
-    """Find the entry a caller named, or the member row explaining why there is none.
-
-    Two ways in, and the identity is the better one. A title is what a reader
-    has to hand, but it moves: a page renamed on the wiki is a different title
-    for the same script, and a title reused after a deletion is the same title
-    for a different one. The id is neither.
-    """
-    where_entry: tuple[ColumnElement[bool], ...]
-    where_member: tuple[ColumnElement[bool], ...]
-    if script_id:
-        where_entry = (UserScriptDirectoryEntry.script_id == script_id,)
-        where_member = (UserScriptDirectoryMember.script_id == script_id,)
-    else:
-        where_entry = (UserScriptDirectoryEntry.wiki == wiki, UserScriptDirectoryEntry.title == title)
-        where_member = (UserScriptDirectoryMember.wiki == wiki, UserScriptDirectoryMember.title == title)
-    row = s.execute(select(UserScriptDirectoryEntry).where(*where_entry)).scalars().first()
-    if row is not None:
-        return (row, None)
-    # A page can be real and still have no entry: it folded onto another script.
-    # Saying which one is more useful than a bare 404.
-    return (None, s.execute(select(UserScriptDirectoryMember).where(*where_member)).scalars().first())
-
-
 @v1_userscripts_bp.route("/v1/userscripts/script/")
 def v1_userscripts_script() -> Response | tuple[Response, int]:
     """One script, by identity or by title, with every page the collapse filed under it.
@@ -210,7 +156,7 @@ def v1_userscripts_script() -> Response | tuple[Response, int]:
     if not script_id and not (wiki and title):
         return jsonify({"error": "id, or wiki and title, are required"}), 400
     with db.session_scope() as s:
-        row, member = _asked_for(s, script_id, wiki, title)
+        row, member = directory_repository.resolve(s, script_id, wiki, title)
         if row is None:
             if member is None:
                 return jsonify({"error": "no such script in the directory"}), 404
@@ -224,15 +170,7 @@ def v1_userscripts_script() -> Response | tuple[Response, int]:
         wiki, title = row.wiki, row.title
         members = [
             {"id": int(member.script_id) if member.script_id else 0, "title": member.title, "relation": member.relation}
-            for member in s.execute(
-                select(UserScriptDirectoryMember)
-                .where(
-                    UserScriptDirectoryMember.wiki == wiki,
-                    UserScriptDirectoryMember.origin_title == title,
-                    UserScriptDirectoryMember.relation != projection.RELATION_ORIGINAL,
-                )
-                .order_by(UserScriptDirectoryMember.relation, UserScriptDirectoryMember.title)
-            ).scalars()
+            for member in directory_repository.members(s, wiki, title)
         ]
         entry = _entry(row)
         disclosed = coverage_index.coverage(s, wiki)

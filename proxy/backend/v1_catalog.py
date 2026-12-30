@@ -10,7 +10,6 @@ reloading backend.v1 keeps working.
 from collections.abc import Mapping
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import select
 
 from backend import (
     activity_privacy,
@@ -18,22 +17,16 @@ from backend import (
     catalog_projection,
     catalog_read,
     catalog_schema,
+    curation_repository,
     db,
     tool_assets,
     wiki_user_script_edits,
 )
 from backend import v1_common as common
-from backend.models import (
-    CanonicalToolCache,
-    CatalogCuration,
-    User,
-    utcnow,
-)
 from backend.request_body import json_object
 from backend.security import login_required, write_guard
 from backend.sync import (
     REVIEW_APPROVED,
-    REVIEW_PENDING,
     SOURCE_LOCAL,
     SYNC_EVOLVED_REAL,
     public_owner_proof,
@@ -173,7 +166,7 @@ def v1_catalog_tool_icon(name: str) -> Response:
 def v1_catalog_curation(curation_id: int) -> Response:
     """Return one approved public correction referenced by provenance."""
     with db.session_scope() as s:
-        row = s.get(CatalogCuration, curation_id)
+        row = curation_repository.by_id(s, curation_id)
         if row is None or row.deleted_at is not None or row.review_status != REVIEW_APPROVED:
             return common.deny(common.HTTP_NOT_FOUND, "catalog curation not found")
         payload = common.moderation_item("catalog-curations", row)["data"]
@@ -199,17 +192,9 @@ def v1_catalog_curation_create(name: str) -> Response:
         return common.bad("rationale is required", [{"field": "rationale", "message": "Explain the correction."}])
     user = common.require_policy_or_abort(authz.ACTION_PUBLIC_WRITE)
     with db.session_scope() as s:
-        if s.get(CanonicalToolCache, clean_name) is None:
+        if curation_repository.canonical(s, clean_name) is None:
             return common.deny(common.HTTP_NOT_FOUND, "canonical tool not found")
-        row = CatalogCuration(
-            tool_name=clean_name,
-            created_by_user_id=user.id,
-            patch=patch,
-            rationale=rationale,
-            review_status=REVIEW_PENDING,
-        )
-        s.add(row)
-        s.flush()
+        row = curation_repository.propose(s, curation_repository.Proposal(clean_name, user.id, patch, rationale))
         item = common.moderation_item("catalog-curations", row)
         common.emit_structured_activity(
             s,
@@ -235,8 +220,8 @@ def v1_catalog_owner_edits_context(name: str) -> Response:
     user_id = common.current_user_id()
     wiki_client = WikimediaClient()
     with db.session_scope() as s:
-        user = s.get(User, user_id)
-        canonical = s.get(CanonicalToolCache, clean_name)
+        user = curation_repository.editor(s, user_id)
+        canonical = curation_repository.canonical(s, clean_name)
         if user is None:
             return common.deny(common.HTTP_UNAUTHORIZED, "sign in required")
         if canonical is None:
@@ -252,19 +237,7 @@ def v1_catalog_owner_edits_context(name: str) -> Response:
                 "reason": "wikimedia_identity_unavailable",
                 "ownerProof": {},
             }
-        rows = list(
-            s.execute(
-                select(CatalogCuration)
-                .where(
-                    CatalogCuration.tool_name == clean_name,
-                    CatalogCuration.created_by_user_id == user.id,
-                    CatalogCuration.edit_kind == wiki_user_script_edits.OWNER_EDIT_KIND,
-                    CatalogCuration.deleted_at.is_(None),
-                )
-                .order_by(CatalogCuration.created_at.desc(), CatalogCuration.id.desc())
-                .limit(50)
-            ).scalars()
-        )
+        rows = curation_repository.owner_history(s, clean_name, user.id)
         items = []
         for row in rows:
             item = common.moderation_item("catalog-curations", row)
@@ -305,8 +278,8 @@ def v1_catalog_owner_edit_create(name: str) -> Response:  # noqa: PLR0911 - fail
     wiki_client = WikimediaClient()
     try:
         with db.session_scope() as s:
-            signed_user = s.get(User, user.id)
-            canonical = s.get(CanonicalToolCache, clean_name)
+            signed_user = curation_repository.editor(s, user.id)
+            canonical = curation_repository.canonical(s, clean_name)
             if signed_user is None:
                 return common.deny(common.HTTP_UNAUTHORIZED, "sign in required")
             if canonical is None:
@@ -317,26 +290,8 @@ def v1_catalog_owner_edit_create(name: str) -> Response:  # noqa: PLR0911 - fail
             proof = context.get("ownerProof")
             if context["canEdit"] is not True or not isinstance(proof, dict) or not proof:
                 return common.deny(common.HTTP_FORBIDDEN, "verified Wikimedia ownership of this script is required")
-            now = utcnow()
-            owner_proof = dict(proof)
-            owner_proof["verifiedAt"] = now.isoformat(timespec="seconds") + "Z"
-            record = canonical.record if isinstance(canonical.record, dict) else {}
-            base_values = {field: record.get(field) for field in patch}
-            row = CatalogCuration(
-                tool_name=clean_name,
-                created_by_user_id=signed_user.id,
-                patch=patch,
-                edit_kind=wiki_user_script_edits.OWNER_EDIT_KIND,
-                owner_proof=owner_proof,
-                base_values=base_values,
-                base_source_values=dict(base_values),
-                rationale=rationale,
-                review_status=REVIEW_PENDING,
-                created_at=now,
-                modified_at=now,
-            )
-            s.add(row)
-            s.flush()
+            proposal = curation_repository.Proposal(clean_name, signed_user.id, patch, rationale)
+            row = curation_repository.propose_owner_edit(s, proposal, canonical, proof)
             item = common.moderation_item("catalog-curations", row)
             common.emit_structured_activity(
                 s,
