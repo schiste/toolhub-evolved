@@ -228,6 +228,7 @@ async function enrichRecentOwnersProgressively(names, signal, table, onOwner) {
 	for (let i = 0; i < names.length; i += RECENT_OWNER_FETCH_BATCH) {
 		if (!current()) return;
 		const batch = names.slice(i, i + RECENT_OWNER_FETCH_BATCH);
+		// eslint-disable-next-line no-await-in-loop -- Pace owner enrichment to the endpoint rate limit and stop when detached.
 		const results = await lookupRecentOwners(batch, signal);
 		if (!current()) return;
 		for (const { name, owner, deferred } of results) {

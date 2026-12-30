@@ -93,7 +93,8 @@ export function loadRouteModule(specifier, loader, retryLoader = undefined) {
 	// path, so the sheet downloads while the module does instead of after it.
 	// Failure is ignored on purpose: loadRouteStyle resolves either way, and
 	// the await in loadViewStyles is what decides whether we paint.
-	const sheet = ROUTE_STYLES[specifier];
+	// The legacy members route renders the people view but owns its own mount.
+	const sheet = ROUTE_STYLES[specifier === "./members.js" ? "./authors.js" : specifier];
 	if (sheet) void loadRouteStyle(sheet);
 	const cached = routeModules.get(specifier);
 	if (cached) return /** @type {ModuleResult<T>} */ (cached);

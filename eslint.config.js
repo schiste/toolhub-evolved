@@ -290,6 +290,7 @@ export default [
 			...sharedRules,
 			...importRules,
 			"no-restricted-syntax": ["error", ...BROWSER_SYNTAX],
+			"no-await-in-loop": "error",
 			"import/no-cycle": "error",
 			"import/no-restricted-paths": ["error", { zones: LAYER_ZONES }],
 			"no-restricted-imports": [
