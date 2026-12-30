@@ -639,3 +639,15 @@ def test_the_encoded_gerrit_path_reaches_the_api_as_one_project():
     assert ref is not None
     assert ref.path == "mediawiki/extensions/GWToolset"
     assert source_hosts.project_url(ref).endswith("/projects/mediawiki%2Fextensions%2FGWToolset")
+
+
+def test_github_metadata_preserves_zero_when_adjacent_fields_are_malformed():
+    ref = source_hosts.project_ref("https://github.com/example/sample")
+    assert ref is not None
+    metadata = source_hosts.metadata_from_payload(
+        ref, {"stargazers_count": 0, "forks_count": False, "archived": "false", "license": ["MIT"]}
+    )
+    assert metadata.star_count == 0
+    assert metadata.fork_count is None
+    assert metadata.archived is None
+    assert metadata.license_id is None

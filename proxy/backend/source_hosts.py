@@ -30,7 +30,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import quote, unquote, urlparse
 
 from backend import json_boundary, wiki_sources
@@ -269,7 +269,7 @@ def _flag(value: object) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def _mapping(value: object) -> dict[str, Any]:
+def _mapping(value: object) -> dict[str, object]:
     """Return a nested object, or an empty one, so lookups never branch twice."""
     return value if isinstance(value, dict) else {}
 
@@ -490,7 +490,7 @@ def commit_count_url(ref: ProjectRef) -> str:
     return f"{ref.api_base}/projects/{ref.encoded_path}/repository/commits?per_page=1"
 
 
-def _github_metadata(payload: dict[str, Any]) -> HostMetadata:
+def _github_metadata(payload: dict[str, object]) -> HostMetadata:
     return HostMetadata(
         archived=_flag(payload.get("archived")),
         default_branch=_text(payload.get("default_branch")),
@@ -506,7 +506,7 @@ def _github_metadata(payload: dict[str, Any]) -> HostMetadata:
     )
 
 
-def _gitlab_metadata(payload: dict[str, Any]) -> HostMetadata:
+def _gitlab_metadata(payload: dict[str, object]) -> HostMetadata:
     # GitLab has no homepage field, and last_activity_at is its pushed_at: it
     # moves on pushes and on issue activity alike, so it is a weaker freshness
     # signal than GitHub's and should not be read as a commit date.
@@ -524,7 +524,7 @@ def _gitlab_metadata(payload: dict[str, Any]) -> HostMetadata:
     )
 
 
-def _forgejo_metadata(payload: dict[str, Any]) -> HostMetadata:
+def _forgejo_metadata(payload: dict[str, object]) -> HostMetadata:
     # Forgejo's repository record carries no license, so license_id stays None
     # rather than being guessed from the repository's files.
     return HostMetadata(
@@ -541,7 +541,7 @@ def _forgejo_metadata(payload: dict[str, Any]) -> HostMetadata:
     )
 
 
-def _bitbucket_metadata(payload: dict[str, Any]) -> HostMetadata:
+def _bitbucket_metadata(payload: dict[str, object]) -> HostMetadata:
     # Bitbucket has no stars, no topics, no license, and no archive flag. Its
     # record is mostly description and dates, which is exactly the case
     # HostMetadata's optional fields exist for.
@@ -554,7 +554,7 @@ def _bitbucket_metadata(payload: dict[str, Any]) -> HostMetadata:
     )
 
 
-def _gerrit_metadata(payload: dict[str, Any]) -> HostMetadata:
+def _gerrit_metadata(payload: dict[str, object]) -> HostMetadata:
     # Gerrit publishes a lifecycle state and a description, and nothing else
     # this module models. READ_ONLY and HIDDEN both mean no further work is
     # expected, which is what archived is asking.
@@ -565,7 +565,7 @@ def _gerrit_metadata(payload: dict[str, Any]) -> HostMetadata:
     )
 
 
-def _mediawiki_metadata(payload: dict[str, Any]) -> HostMetadata:
+def _mediawiki_metadata(payload: dict[str, object]) -> HostMetadata:
     """Read the one fact a bare page record answers: when it was last edited.
 
     Almost every field stays None, and that is the honest answer rather than a

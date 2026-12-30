@@ -7,7 +7,7 @@ import hashlib
 import json
 import sys
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import urlparse, urlunparse
 
 from sqlalchemy import and_, func, or_, select
@@ -49,7 +49,17 @@ from backend.sync import (
 )
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
     from sqlalchemy.orm import Session
+
+
+class _Generation(NamedTuple):
+    """The two feed fields required for projection freshness checks."""
+
+    content_hash: str
+    fetched_at: datetime
+
 
 SOURCE_AUTHOR_ATTESTATION = "toolinfo_source_attestation"
 SOURCE_TARGET_MEMBERSHIP = "toolinfo_target_toolforge"
@@ -102,11 +112,11 @@ class SourceAttestationBusyError(RuntimeError):
 STRONG_CONTROL_METHODS = {AUTHOR_CLAIM_TOOLINFO_URL_CONTROL}
 
 
-def _clean(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - stored/external JSON
+def _clean(value: object, limit: int = 255) -> str:
     return " ".join(str(value or "").split()).strip()[:limit]
 
 
-def _normalized_identity(value: Any) -> str:  # noqa: ANN401 - identity labels
+def _normalized_identity(value: object) -> str:
     clean = _clean(value).replace("_", " ")
     prefix, separator, remainder = clean.partition(":")
     if separator and prefix.casefold() == "user":
@@ -263,7 +273,7 @@ def _resolve_attestation(  # noqa: PLR0915 - explicit precedence is the source-c
     controller_person_id = None
     method = ""
     confidence = 0
-    evidence: dict[str, Any] = {"sourceUrl": source.url}
+    evidence: dict[str, object] = {"sourceUrl": source.url}
     if len(proof_people) == 1:
         classification = CLASS_SINGLE
         status = STATUS_VERIFIED
@@ -402,7 +412,7 @@ def _record_conflict(  # noqa: PLR0913, PLR0917 - conflict provenance remains ex
         "sourceId": source.id,
         "sourceUrl": source.url,
         "authorLabel": label,
-        "candidatePersonIds": [s.get(Person, person_id).public_id for person_id in sorted(person_ids)],
+        "candidatePersonIds": [s.get_one(Person, person_id).public_id for person_id in sorted(person_ids)],
     }
     if row is None:
         s.add(
@@ -505,16 +515,16 @@ def _refresh_bindings(  # noqa: C901, PLR0913, PLR0915, PLR0917 - one pass appli
 
 def _observations_for_tool(  # noqa: PLR0913, PLR0917 - preloaded indexes prevent per-tool queries
     tool_name: str,
-    record: dict[str, Any] | None,
+    record: dict[str, object] | None,
     items: list[tuple[ToolinfoSourceItem, ToolinfoSource]],
     bindings: dict[tuple[int, str], ToolinfoAuthorBinding],
     members_by_project: dict[str, list[tuple[ToolforgeAccountProjection, PersonAccountBinding]]],
     projects_by_uid: dict[str, set[str]],
     identities: dict[int, dict[str, str]],
     display_names: dict[int, str],
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    authors: list[dict[str, Any]] = []
-    maintainers: list[dict[str, Any]] = []
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    authors: list[dict[str, object]] = []
+    maintainers: list[dict[str, object]] = []
     runtime_projects = {project.casefold() for project in canonical_tools.runtime_host_project_names(record)}
     for item, source in items:
         if not isinstance(item.payload, dict):
@@ -556,8 +566,8 @@ def _observations_for_tool(  # noqa: PLR0913, PLR0917 - preloaded indexes preven
         if source_project and source_project.casefold() not in mapped_projects:
             project_mappings.append((source_project, MAPPING_REGISTERED_SOURCE_HOST))
         for project, mapping_method in project_mappings:
-            for account, binding in members_by_project.get(project.casefold(), []):
-                assert binding.person_id is not None  # noqa: S101 - index contains only bound accounts
+            for account, account_binding in members_by_project.get(project.casefold(), []):
+                assert account_binding.person_id is not None  # noqa: S101 - index contains only bound accounts
                 # A feed's host names who controls the feed, not who runs the tools it
                 # lists. Publishing a toolinfo file from a project one belongs to would
                 # otherwise make every member of that project a proven maintainer of
@@ -572,10 +582,10 @@ def _observations_for_tool(  # noqa: PLR0913, PLR0917 - preloaded indexes preven
                 maintainers.append(
                     {
                         "display_name": display_names.get(
-                            binding.person_id,
+                            account_binding.person_id,
                             account.developer_username or account.uid,
                         ),
-                        **identities.get(binding.person_id, {}),
+                        **identities.get(account_binding.person_id, {}),
                         "relationship_type": PERSON_REL_MAINTAINER,
                         "method": METHOD_TARGET_MEMBERSHIP,
                         "evidence_key": f"{source.id}:{project}:{account.uid_number}"[:255],
@@ -590,7 +600,7 @@ def _observations_for_tool(  # noqa: PLR0913, PLR0917 - preloaded indexes preven
                             "toolforgeUidNumber": account.uid_number,
                             "toolforgeDeveloperUsername": account.developer_username,
                             "toolforgeShellUsername": account.uid,
-                            "identityBindingMethod": binding.proof_method,
+                            "identityBindingMethod": account_binding.proof_method,
                         },
                         "checked_at": source.last_fetched_at or item.last_seen_at,
                     }
@@ -641,7 +651,7 @@ def refresh_tool_names(s: Session, tool_names: list[str]) -> dict[str, int]:
     names = sorted({_clean(name) for name in tool_names if _clean(name)})
     if not names:
         return {"tools": 0, "authorEvidence": 0, "maintainerEvidence": 0}
-    canonical = dict(
+    canonical: dict[str, dict[str, object]] = dict(
         s.execute(
             select(CanonicalToolCache.tool_name, CanonicalToolCache.record).where(
                 CanonicalToolCache.tool_name.in_(names)
@@ -706,7 +716,7 @@ def _catalog_anchor_fingerprint(s: Session) -> str:
     """Hash every input the catalog anchor reads, so an unchanged run writes nothing."""
     digest = hashlib.sha256(RULES_VERSION.encode())
 
-    def absorb(value: Any) -> None:  # noqa: ANN401 - hashes arbitrary projected inputs
+    def absorb(value: object) -> None:
         digest.update(json.dumps(value, sort_keys=True, default=str, separators=(",", ":")).encode())
 
     for tool_name, record in s.execute(
@@ -724,27 +734,27 @@ def _catalog_anchor_fingerprint(s: Session) -> str:
         .order_by(ToolRelationshipEvidence.tool_name, ToolRelationshipEvidence.person_id)
     ):
         absorb(list(row))
-    for row in s.execute(select(Person.id, Person.display_name).order_by(Person.id)):
-        absorb(list(row))
-    for row in s.execute(
+    for person in s.execute(select(Person.id, Person.display_name).order_by(Person.id)):
+        absorb(list(person))
+    for identifier in s.execute(
         select(PersonIdentifier.person_id, PersonIdentifier.namespace, PersonIdentifier.value)
         .where(PersonIdentifier.is_current.is_(True))
         .order_by(PersonIdentifier.person_id, PersonIdentifier.namespace, PersonIdentifier.value)
     ):
-        absorb(list(row))
+        absorb(list(identifier))
     return digest.hexdigest()
 
 
 def _catalog_anchor_observations(  # noqa: PLR0913, PLR0917 - preloaded indexes prevent per-tool queries
-    record: dict[str, Any],
+    record: dict[str, object],
     candidates: dict[int, set[str]],
     aliases: dict[int, set[str]],
     identities: dict[int, dict[str, str]],
     display_names: dict[int, str],
-    checked_at: Any,  # noqa: ANN401 - datetime, kept untyped like the surrounding writers
-) -> tuple[list[dict[str, Any]], int]:
+    checked_at: datetime,
+) -> tuple[list[dict[str, object]], int]:
     """Match one catalog record's author labels against the people verified on that tool."""
-    observations: list[dict[str, Any]] = []
+    observations: list[dict[str, object]] = []
     ambiguous = 0
     for assertion in toolinfo_authors.author_assertions(record):
         label = _normalized_identity(assertion.display_name)
@@ -817,8 +827,9 @@ def refresh_catalog_anchor(s: Session) -> dict[str, int]:
 
     checked_at = utcnow()
     ambiguous = 0
-    observations_by_tool: dict[str, list[dict[str, Any]]] = {}
-    for tool_name, record in s.execute(select(CanonicalToolCache.tool_name, CanonicalToolCache.record)):
+    observations_by_tool: dict[str, list[dict[str, object]]] = {}
+    for catalog_row in s.execute(select(CanonicalToolCache.tool_name, CanonicalToolCache.record)):
+        tool_name, record = catalog_row[0], catalog_row[1]
         candidates = {
             person_id: sources
             for person_id, sources in corroborators.get(tool_name, {}).items()
@@ -1030,13 +1041,13 @@ def _content_changed_source_ids(s: Session) -> set[int]:
         )
         .label("generation_rank"),
     ).subquery()
-    generations: dict[int, list[Any]] = defaultdict(list)
+    generations: dict[int, list[_Generation]] = defaultdict(list)
     for row in s.execute(
         select(ranked.c.source_id, ranked.c.content_hash, ranked.c.fetched_at)
         .where(ranked.c.generation_rank <= GENERATION_COMPARISON_DEPTH)
         .order_by(ranked.c.source_id, ranked.c.generation_rank)
     ):
-        generations[int(row.source_id)].append(row)
+        generations[int(row.source_id)].append(_Generation(row.content_hash, row.fetched_at))
     changed: set[int] = set()
     for source_id in s.execute(select(ToolinfoSource.id)).scalars():
         recent = generations.get(source_id, [])
@@ -1050,7 +1061,7 @@ def _content_changed_source_ids(s: Session) -> set[int]:
     return changed
 
 
-def _identity_changed_source_ids(s: Session, changed_since: Any | None) -> set[int]:  # noqa: ANN401
+def _identity_changed_source_ids(s: Session, changed_since: datetime | None) -> set[int]:
     if changed_since is None:
         return set()
     identifiers = list(
@@ -1094,7 +1105,7 @@ def _identity_changed_source_ids(s: Session, changed_since: Any | None) -> set[i
     return source_ids
 
 
-def refresh_incremental(s: Session, *, identity_changed_since: Any | None = None) -> dict[str, int]:  # noqa: ANN401
+def refresh_incremental(s: Session, *, identity_changed_since: datetime | None = None) -> dict[str, int]:
     """Refresh only changed feeds and sources affected by new stable identities."""
     rules = s.get(ApiCacheMeta, RULES_META_KEY)
     if rules is None or rules.value != RULES_VERSION:
