@@ -9,7 +9,7 @@ if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 from sqlalchemy import func, select
 
-from backend import v1_common as common
+from backend import write_policy
 from backend.models import CrawlerUrl, Favorite, ToolList, ToolOverlay, ToolRecord, User, utcnow
 from backend.sync import (
     REVIEW_OPEN,
@@ -18,6 +18,7 @@ from backend.sync import (
     SOURCE_OFFICIAL,
     SYNC_LOCAL_FALLBACK,
     SYNC_OFFICIAL,
+    VISIBILITY_PRIVATE,
     clean_error,
     clean_review_status,
 )
@@ -41,7 +42,7 @@ def _sync_metadata(
     row.validation_errors = failure["validationErrors"] if failure else None
 
 
-def store_tool_record_fallback(s: Session, user: User, name: str, fields: dict, failure: dict) -> dict:
+def store_tool_record_fallback(s: Session, user: User, name: str, fields: dict, failure: dict) -> ToolRecord:
     """Create or update one local net-new tool fallback."""
     row = s.execute(
         select(ToolRecord).where(ToolRecord.tool_name == name, ToolRecord.user_id == user.id)
@@ -52,11 +53,11 @@ def store_tool_record_fallback(s: Session, user: User, name: str, fields: dict, 
     row.created_by_user_id = row.created_by_user_id or user.id
     row.record = fields
     row.modified_at = utcnow()
-    row.visibility = common.VISIBILITY_PRIVATE
+    row.visibility = VISIBILITY_PRIVATE
     _sync_metadata(row, sync_status=SYNC_LOCAL_FALLBACK, failure=failure, toolhub_body=None)
     row.review_status = clean_review_status(row.review_status, REVIEW_PENDING)
     row.deleted_at = None
-    return common.tool_record_payload(row)
+    return row
 
 
 def store_tool_overlay_fallback(  # noqa: PLR0913, PLR0917 - the adapter keeps persistence inputs explicit
@@ -66,7 +67,7 @@ def store_tool_overlay_fallback(  # noqa: PLR0913, PLR0917 - the adapter keeps p
     kind: str,
     patch: dict,
     failure: dict,
-) -> dict:
+) -> ToolOverlay:
     """Create or update one local edit/annotation fallback."""
     row = s.execute(
         select(ToolOverlay).where(
@@ -79,12 +80,12 @@ def store_tool_overlay_fallback(  # noqa: PLR0913, PLR0917 - the adapter keeps p
         row = ToolOverlay(kind=kind, tool_name=name, user_id=user.id, created_by_user_id=user.id)
         s.add(row)
     row.created_by_user_id = row.created_by_user_id or user.id
-    row.patch = common.data_patch(patch)
+    row.patch = write_policy.data_patch(patch)
     row.modified_at = utcnow()
     _sync_metadata(row, sync_status=SYNC_LOCAL_FALLBACK, failure=failure, toolhub_body=None)
     row.review_status = clean_review_status(row.review_status, REVIEW_OPEN)
     row.deleted_at = None
-    return common.with_common_meta(row.patch, row)
+    return row
 
 
 def store_list_row(  # noqa: PLR0913 - lifecycle metadata is explicit at this boundary
@@ -132,10 +133,10 @@ def store_crawler_url_row(  # noqa: PLR0913 - lifecycle metadata is explicit at 
     """Persist the common official/local lifecycle for one crawler URL."""
     row = s.execute(select(CrawlerUrl).where(CrawlerUrl.user_id == user.id, CrawlerUrl.url == url)).scalar_one_or_none()
     if row is None:
-        row = CrawlerUrl(user_id=user.id, created_by_user_id=user.id, url=url[: common.MAX_URL])
+        row = CrawlerUrl(user_id=user.id, created_by_user_id=user.id, url=url[: write_policy.MAX_URL])
         s.add(row)
     row.created_by_user_id = row.created_by_user_id or user.id
-    row.url = url[: common.MAX_URL]
+    row.url = url[: write_policy.MAX_URL]
     row.official_crawler_url_id = official_id
     row.enabled = True
     _sync_metadata(row, sync_status=sync_status, failure=failure, toolhub_body=toolhub_body)

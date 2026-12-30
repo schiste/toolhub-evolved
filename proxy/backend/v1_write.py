@@ -14,23 +14,19 @@ from uuid import uuid4
 
 import requests
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import delete, or_, select
-from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from backend import (
     authz,
     db,
     toolinfo_discovery,
+    write_fallbacks,
+    write_persistence,
+    write_removals,
 )
 from backend import v1_common as common
 from backend import v1_compat as compat
 from backend.models import (
-    CrawlerUrl,
-    Favorite,
-    ToolList,
-    ToolOverlay,
-    ToolRecord,
     User,
     utcnow,
 )
@@ -65,11 +61,21 @@ from backend.write_lifecycle import official_success_response as _official_succe
 from backend.write_lifecycle import validation_errors as _validation_errors  # noqa: F401
 from backend.write_persistence import store_crawler_url_row as _store_crawler_url_row
 from backend.write_persistence import store_list_row as _store_list_row
-from backend.write_persistence import store_tool_overlay_fallback as _store_tool_overlay_fallback
-from backend.write_persistence import store_tool_record_fallback as _store_tool_record_fallback
 from backend.write_persistence import upsert_favorite as _upsert_favorite
 
 v1_write_bp = Blueprint("v1_write", __name__)
+
+
+def _store_tool_record_fallback(s: Session, owner: User, name: str, fields: WriteData, attempt: WriteData) -> WriteData:
+    row = write_persistence.store_tool_record_fallback(s, owner, name, fields, attempt)
+    return common.tool_record_payload(row)
+
+
+def _store_tool_overlay_fallback(  # noqa: PLR0913, PLR0917 - preserve write callback arguments
+    s: Session, owner: User, name: str, kind: str, fields: WriteData, attempt: WriteData
+) -> WriteData:
+    row = write_persistence.store_tool_overlay_fallback(s, owner, name, kind, fields, attempt)
+    return common.with_common_meta(row.patch, row)
 
 
 def _string_list(value: object) -> list[str]:
@@ -255,7 +261,7 @@ def _record_create_toolinfo_evidence(
         )
         if toolinfo_item is not None:
             try:
-                owner = s.get(User, user.id) or user
+                owner = write_fallbacks.owner(s, user)
                 compat.value("SIGNED_TOOLINFO_PROVIDER").verify(
                     s, owner, toolinfo=toolinfo_item, evidence_url=toolinfo_url
                 )
@@ -368,17 +374,7 @@ def _write_tool_core(route_name: str | None = None) -> Response:
     assert fields is not None  # noqa: S101 - _validated_tool_write returned no denial
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
     with db.session_scope() as s:
-        local_new = (
-            route_name is not None
-            and s.execute(
-                select(ToolRecord.id).where(
-                    ToolRecord.tool_name == name,
-                    ToolRecord.user_id == user.id,
-                    ToolRecord.deleted_at.is_(None),
-                )
-            ).first()
-            is not None
-        )
+        local_new = route_name is not None and write_fallbacks.has_active_tool(s, user, name)
     create_like = route_name is None or local_new
     method = "POST" if create_like else "PUT"
     path = "/api/tools/" if create_like else common.upstream_path(f"tools/{name}/")
@@ -390,14 +386,8 @@ def _write_tool_core(route_name: str | None = None) -> Response:
     )
 
     def on_success(s: Session, owner: User, attempt: WriteData) -> None:
-        s.execute(delete(ToolRecord).where(ToolRecord.tool_name == name, ToolRecord.user_id == owner.id))
-        s.execute(
-            delete(ToolOverlay).where(
-                ToolOverlay.tool_name == name,
-                ToolOverlay.user_id == owner.id,
-                ToolOverlay.kind == "edits",
-            )
-        )
+        write_removals.remove_tool(s, owner, name)
+        write_removals.remove_overlay(s, owner, name, "edits")
         _record_create_toolinfo_evidence(s, owner, toolinfo_url, toolinfo_item, crawler_fetch)
         common.emit_structured_activity(
             s,
@@ -482,8 +472,8 @@ def write_tool_update(name: str) -> Response:
     if not attempt["ok"]:
         return _official_failure_response(attempt)
     with db.session_scope() as s:
-        s.execute(delete(ToolRecord).where(ToolRecord.tool_name == clean_name, ToolRecord.user_id == user.id))
-        s.execute(delete(ToolOverlay).where(ToolOverlay.tool_name == clean_name, ToolOverlay.user_id == user.id))
+        write_removals.remove_tool(s, user, clean_name)
+        write_removals.remove_all_overlays(s, user, clean_name)
         common.emit_structured_activity(
             s,
             user,
@@ -511,13 +501,7 @@ def write_annotations_update(name: str) -> Response:
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
 
     def on_success(s: Session, owner: User, attempt: WriteData) -> None:
-        s.execute(
-            delete(ToolOverlay).where(
-                ToolOverlay.kind == "annos",
-                ToolOverlay.tool_name == clean_name,
-                ToolOverlay.user_id == owner.id,
-            )
-        )
+        write_removals.remove_overlay(s, owner, clean_name, "annos")
         common.emit_structured_activity(
             s,
             owner,
@@ -643,12 +627,7 @@ def write_list_update(list_id: str) -> Response:
     if not attempt["ok"]:
         return _official_failure_response(attempt)
     with db.session_scope() as s:
-        rows = s.execute(
-            select(ToolList).where(
-                ToolList.user_id == user.id,
-                or_(ToolList.client_id == str(list_id), ToolList.official_list_id == official_id),
-            )
-        ).scalars()
+        rows = write_fallbacks.lists_for_deletion(s, user, list_id, official_id)
         now = utcnow()
         for row in rows:
             row.deleted_at = now
@@ -732,7 +711,7 @@ def write_favorite_delete(tool_name: str) -> Response:
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
 
     def remove_favorite(s: Session, owner: User, attempt: WriteData, *, status: str) -> WriteData:
-        s.execute(delete(Favorite).where(Favorite.user_id == owner.id, Favorite.tool_name == name))
+        write_removals.remove_favorite(s, owner, name)
         if status == SYNC_OFFICIAL:
             local = {"name": name, "deleted": True, "syncStatus": SYNC_OFFICIAL}
         else:
@@ -846,12 +825,7 @@ def write_crawler_url_delete(url_id: int) -> Response:
     if not attempt["ok"]:
         return _official_failure_response(attempt)
     with db.session_scope() as s:
-        rows = s.execute(
-            select(CrawlerUrl).where(
-                CrawlerUrl.user_id == user.id,
-                CrawlerUrl.official_crawler_url_id == url_id,
-            )
-        ).scalars()
+        rows = write_fallbacks.urls_for_deletion(s, user, url_id)
         now = utcnow()
         for row in rows:
             row.enabled = False
@@ -878,12 +852,7 @@ def _tool_fallback_kind() -> tuple[str | None, Response | None]:
     return kind, None
 
 
-def _deleted_rows(result: object) -> int:
-    """Require the driver result that reports an affected row count."""
-    if not isinstance(result, CursorResult):
-        msg = "missing DELETE row count"
-        raise TypeError(msg)
-    return result.rowcount
+_deleted_rows = write_removals.deleted_rows
 
 
 def _discard_response() -> Response:
@@ -894,27 +863,14 @@ def _load_tool_retry(clean_name: str, kind: str, user: User) -> tuple[WriteData,
     """Load only the caller's active fallback and its official destination."""
     with db.session_scope() as s:
         if kind == "new":
-            row = s.execute(
-                select(ToolRecord).where(
-                    ToolRecord.tool_name == clean_name,
-                    ToolRecord.user_id == user.id,
-                    ToolRecord.deleted_at.is_(None),
-                )
-            ).scalar_one_or_none()
+            row = write_fallbacks.active_tool(s, user, clean_name)
             if row is None:
                 return None
             fields = row.record if isinstance(row.record, dict) else {}
             method, path = "POST", "/api/tools/"
         else:
             overlay_kind = TOOL_OVERLAY_KIND_BY_FALLBACK[kind]
-            overlay = s.execute(
-                select(ToolOverlay).where(
-                    ToolOverlay.kind == overlay_kind,
-                    ToolOverlay.tool_name == clean_name,
-                    ToolOverlay.user_id == user.id,
-                    ToolOverlay.deleted_at.is_(None),
-                )
-            ).scalar_one_or_none()
+            overlay = write_fallbacks.active_overlay(s, user, clean_name, overlay_kind)
             if overlay is None:
                 return None
             fields = overlay.patch if isinstance(overlay.patch, dict) else {}
@@ -951,15 +907,9 @@ def write_tool_retry(name: str) -> Response:
 
     def on_success(s: Session, owner: User, attempt: WriteData) -> None:
         if kind == "new":
-            s.execute(delete(ToolRecord).where(ToolRecord.tool_name == clean_name, ToolRecord.user_id == owner.id))
+            write_removals.remove_tool(s, owner, clean_name)
         else:
-            s.execute(
-                delete(ToolOverlay).where(
-                    ToolOverlay.kind == TOOL_OVERLAY_KIND_BY_FALLBACK[kind],
-                    ToolOverlay.tool_name == clean_name,
-                    ToolOverlay.user_id == owner.id,
-                )
-            )
+            write_removals.remove_overlay(s, owner, clean_name, TOOL_OVERLAY_KIND_BY_FALLBACK[kind])
         common.emit_structured_activity(
             s,
             owner,
@@ -1015,17 +965,9 @@ def write_tool_fallback_discard(name: str) -> Response:
     assert kind is not None  # noqa: S101 - err covers invalid kinds
     with db.session_scope() as s:
         if kind == "new":
-            result = s.execute(
-                delete(ToolRecord).where(ToolRecord.tool_name == clean_name, ToolRecord.user_id == user.id)
-            )
+            result = write_removals.remove_tool(s, user, clean_name)
         else:
-            result = s.execute(
-                delete(ToolOverlay).where(
-                    ToolOverlay.kind == TOOL_OVERLAY_KIND_BY_FALLBACK[kind],
-                    ToolOverlay.tool_name == clean_name,
-                    ToolOverlay.user_id == user.id,
-                )
-            )
+            result = write_removals.remove_overlay(s, user, clean_name, TOOL_OVERLAY_KIND_BY_FALLBACK[kind])
         if _deleted_rows(result) == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(
@@ -1046,13 +988,7 @@ def write_list_retry(client_id: str) -> Response:
     """Retry publishing one local list fallback."""
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
     with db.session_scope() as s:
-        row = s.execute(
-            select(ToolList).where(
-                ToolList.client_id == client_id,
-                ToolList.user_id == user.id,
-                ToolList.deleted_at.is_(None),
-            )
-        ).scalar_one_or_none()
+        row = write_fallbacks.active_list(s, user, client_id)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         if not authz.can(user, authz.ACTION_PRIVATE_WRITE, row):
@@ -1125,13 +1061,7 @@ def write_list_fallback_discard(client_id: str) -> Response:
     """Discard one local list fallback."""
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
     with db.session_scope() as s:
-        row = s.execute(
-            select(ToolList).where(
-                ToolList.client_id == client_id,
-                ToolList.user_id == user.id,
-                ToolList.deleted_at.is_(None),
-            )
-        ).scalar_one_or_none()
+        row = write_fallbacks.active_list(s, user, client_id)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         row.deleted_at = utcnow()
@@ -1154,13 +1084,7 @@ def write_crawler_url_retry(local_id: int) -> Response:
     """Retry publishing one crawler URL fallback."""
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
     with db.session_scope() as s:
-        row = s.execute(
-            select(CrawlerUrl).where(
-                CrawlerUrl.id == local_id,
-                CrawlerUrl.user_id == user.id,
-                CrawlerUrl.enabled.is_(True),
-            )
-        ).scalar_one_or_none()
+        row = write_fallbacks.enabled_url(s, user, local_id)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         if not authz.can(user, authz.ACTION_PRIVATE_WRITE, row):
@@ -1211,7 +1135,7 @@ def write_crawler_url_fallback_discard(local_id: int) -> Response:
     """Discard one local crawler URL fallback."""
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
     with db.session_scope() as s:
-        result = s.execute(delete(CrawlerUrl).where(CrawlerUrl.id == local_id, CrawlerUrl.user_id == user.id))
+        result = write_removals.remove_url(s, user, local_id)
         if _deleted_rows(result) == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(
@@ -1235,9 +1159,7 @@ def write_favorite_retry(tool_name: str) -> Response:
         return common.bad("favorite needs a tool name")
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
     with db.session_scope() as s:
-        row = s.execute(
-            select(Favorite).where(Favorite.user_id == user.id, Favorite.tool_name == name)
-        ).scalar_one_or_none()
+        row = write_fallbacks.favorite(s, user, name)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         if not authz.can(user, authz.ACTION_PRIVATE_WRITE, row):
@@ -1294,7 +1216,7 @@ def write_favorite_fallback_discard(tool_name: str) -> Response:
         return common.bad("favorite needs a tool name")
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
     with db.session_scope() as s:
-        result = s.execute(delete(Favorite).where(Favorite.user_id == user.id, Favorite.tool_name == name))
+        result = write_removals.remove_favorite(s, user, name)
         if _deleted_rows(result) == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(
