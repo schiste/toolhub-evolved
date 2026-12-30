@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { actionHandler } from "../lib/core/failures.js";
 import { fetchToolGraph } from "../lib/core/graph-data.js";
 /** @import {GraphPayload,LegendEntry,GroupCoverage} from "../lib/core/graph-data.js" */
 import { esc } from "../lib/core/dom.js";
@@ -214,7 +215,10 @@ export function viewGraph() {
 			const empty = /** @type {HTMLElement | null} */ (graph.querySelector("[data-graph-empty]"));
 			if (empty) empty.hidden = next.nodes.length > 0;
 			if (next.nodes.length > 0) {
-				currentHandle = forceGraph(target, next, { onSelect: openQuickView, height: 560 });
+				currentHandle = forceGraph(target, next, {
+					onSelect: actionHandler("graph-quickview", openQuickView),
+					height: 560
+				});
 				target.forceGraphHandle = currentHandle;
 			} else {
 				target.innerHTML = "";

@@ -96,11 +96,15 @@ test("viewGraph: a populated map renders the legend, truncated note, canvas, and
 	assert.equal(document.querySelector("[data-graph-note]")?.textContent, "Showing the 2 best-documented tools.");
 	assert.equal(document.querySelector("[data-graph-empty]")?.hidden, true);
 	assert.equal(forceGraphMod.forceGraph.mock.calls.length, 1);
-	assert.deepEqual(forceGraphMod.forceGraph.mock.calls[0], [
-		target,
-		g,
-		{ onSelect: quickview.openQuickView, height: 560 }
-	]);
+	const { onSelect } = forceGraphMod.forceGraph.mock.calls[0][2];
+	assert.deepEqual(forceGraphMod.forceGraph.mock.calls[0], [target, g, { onSelect, height: 560 }]);
+	const failure = vi.fn();
+	window.addEventListener("toolhub:operation-failed", failure, { once: true });
+	quickview.openQuickView.mockRejectedValueOnce(new Error("private"));
+	assert.equal(onSelect("selected-tool"), undefined);
+	await Promise.resolve();
+	assert.deepEqual(quickview.openQuickView.mock.calls.at(-1), ["selected-tool"]);
+	assert.deepEqual(failure.mock.calls[0][0].detail, { operation: "graph-quickview", visible: true });
 	assert.equal(target.forceGraphHandle, handle);
 	document.querySelector('[data-graph-action="zoom-in"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	document.querySelector('[data-graph-action="zoom-out"]')?.dispatchEvent(new MouseEvent("click", { bubbles: true }));

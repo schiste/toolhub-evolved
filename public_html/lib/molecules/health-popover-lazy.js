@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "../core/failures.js";
 // Fills in score-popover breakdowns after the route has rendered.
 //
 // Cards are served a summary without the breakdown: it is most of the payload
@@ -91,6 +92,7 @@ export function initLazyHealthPopovers() {
 	document.addEventListener("toolhub:route-render-end", () => {
 		whenIdle(() => {
 			hydrateHealthPopovers().catch(() => {
+				reportFailure("health-popover");
 				// The breakdown is additive; a card without it still shows its score.
 			});
 		});
