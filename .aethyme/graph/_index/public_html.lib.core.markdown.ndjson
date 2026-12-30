@@ -2,7 +2,6 @@
 {"module":"public_html.lib.core.markdown","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5spwm34suno64l7oooqjd7gqwa","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mli5gsbq7evxs2y2c2czsxpzhi","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nvela6xdqhe5uodugvnrxc6zhu","file":"public_html/lib/core/markdown.js"}
-{"module":"public_html.lib.core.markdown","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:x2447itaictgbxyk437vcxkuiy","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"blockquoteMatch","kind":"function","node_id":"function:schiste/toolhub-evolved:fbncmiyqkxv5gpl2vcf5ihgk2e","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"blockquoteMatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cpizutaapbcparfafg22ea7nme","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"blockquoteMatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ybgqoyqfuhhdcqxwgz3cud6vbm","file":"public_html/lib/core/markdown.js"}
@@ -29,6 +28,7 @@
 {"module":"public_html.lib.core.markdown","symbol":"itemLines.push","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jkvn4awpa4dgsdmvsp3vjbcjvm","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"items.join","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:etu37ml676b6zpyxspta4g5k3q","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"items.push","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5a4gc27wmuwfnkdnyrdp75dxby","file":"public_html/lib/core/markdown.js"}
+{"module":"public_html.lib.core.markdown","symbol":"line.trim","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fr7vxf7kcrnpsl7mcugx6trce4","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"linkHtml","kind":"function","node_id":"function:schiste/toolhub-evolved:klgchuzylflpgdaxcer4tzbyc4","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"matcher","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wrqrz3arujmiwh2jwjkmo4lu64","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"next.trim","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p54uksl5nutcuf5iljyhshcrxq","file":"public_html/lib/core/markdown.js"}
