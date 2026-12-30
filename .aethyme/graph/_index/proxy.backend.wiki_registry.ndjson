@@ -1,5 +1,6 @@
 {"module":"proxy.backend.wiki_registry","symbol":"BATCH","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:pambtfhtpxvtxqwfk72iqhxohi","file":"proxy/backend/wiki_registry.py"}
 {"module":"proxy.backend.wiki_registry","symbol":"TYPE_CHECKING","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4zigcea3vmaln3gsxnkxsn27ni","file":"proxy/backend/wiki_registry.py"}
+{"module":"proxy.backend.wiki_registry","symbol":"TypedDict","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:q3j3f3yvciv36xik3cwx7k43au","file":"proxy/backend/wiki_registry.py"}
 {"module":"proxy.backend.wiki_registry","symbol":"WikiProject","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:em6sfildrzjqgx26akraxb3ysu","file":"proxy/backend/wiki_registry.py"}
 {"module":"proxy.backend.wiki_registry","symbol":"WikiProject","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xkya6hf7lbpp7h43lb4crxh3be","file":"proxy/backend/wiki_registry.py"}
 {"module":"proxy.backend.wiki_registry","symbol":"WikiProject.closed.is_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wnypf3iwwal6tjxsgeztfi2shq","file":"proxy/backend/wiki_registry.py"}
@@ -7,6 +8,7 @@
 {"module":"proxy.backend.wiki_registry","symbol":"WikiProject.retired_at.is_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yd66vtd42bbaynyf32serq4hja","file":"proxy/backend/wiki_registry.py"}
 {"module":"proxy.backend.wiki_registry","symbol":"WikiProject.wiki.in_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jblpz3sziqxiv6xe275qgh3fbu","file":"proxy/backend/wiki_registry.py"}
 {"module":"proxy.backend.wiki_registry","symbol":"WikiProject.wiki.notin_","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3bnhxgtep4gxjetumfimagoure","file":"proxy/backend/wiki_registry.py"}
+{"module":"proxy.backend.wiki_registry","symbol":"_RefreshSummary","kind":"class","node_id":"class:schiste/toolhub-evolved:pqfezm2ylfdlwd2vcqfqznv36y","file":"proxy/backend/wiki_registry.py"}
 {"module":"proxy.backend.wiki_registry","symbol":"_apply","kind":"function","node_id":"function:schiste/toolhub-evolved:73xglq2pkfxp6gpnnnhtnody4a","file":"proxy/backend/wiki_registry.py"}
 {"module":"proxy.backend.wiki_registry","symbol":"_apply","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:iovjcesvntao4dyh5vexckpjkm","file":"proxy/backend/wiki_registry.py"}
 {"module":"proxy.backend.wiki_registry","symbol":"_retire","kind":"function","node_id":"function:schiste/toolhub-evolved:olmg2plpmj2why7llkrkued2vm","file":"proxy/backend/wiki_registry.py"}
