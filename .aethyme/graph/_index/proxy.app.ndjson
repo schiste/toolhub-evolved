@@ -6,6 +6,7 @@
 {"module":"proxy.app","symbol":"Response","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hxsatghsjklz43mvxoq5mdfcla","file":"proxy/app.py"}
 {"module":"proxy.app","symbol":"Response","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lmki27fa5k2bvwhxyvb3jg2f74","file":"proxy/app.py"}
 {"module":"proxy.app","symbol":"UPSTREAM","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:auztm6k5spza2cmnwyms53eude","file":"proxy/app.py"}
+{"module":"proxy.app","symbol":"WerkzeugResponse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:a4mt52ajcimt7tfkl4nxujqcsi","file":"proxy/app.py"}
 {"module":"proxy.app","symbol":"_BODILESS_STATUSES","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:veil3w7uoct3565dt4uhep3ppu","file":"proxy/app.py"}
 {"module":"proxy.app","symbol":"_CACHE_HEADER","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:pdp7jmmtlxnqulix7xoqo7cq6u","file":"proxy/app.py"}
 {"module":"proxy.app","symbol":"_COMPRESSIBLE_TYPES","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:nfzua56q4pk6ydmte6s33y2fa4","file":"proxy/app.py"}

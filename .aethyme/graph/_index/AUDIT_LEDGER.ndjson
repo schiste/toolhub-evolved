@@ -38,3 +38,4 @@
 {"module":"AUDIT_LEDGER","symbol":"Wave 2 — Trust and architectural boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fucxorgmkndhpuzycjnwon7zza","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 3 — Domain correctness and concurrency","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cva56h36vmylzbaswskjjdjjwe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 4 — Latency, CPU and memory","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:vg7rld2roxnmp4jc2mulrwgd3a","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Whole backend compiler and final typed boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:i5gto22uqw3qflpaxyupftsbp4","file":"AUDIT_LEDGER.md"}
