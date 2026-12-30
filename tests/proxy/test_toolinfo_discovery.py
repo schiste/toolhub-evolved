@@ -859,6 +859,7 @@ def test_refresh_known_discoveries_handles_stale_rows_and_missing_urls(monkeypat
 
 
 def test_normalized_metadata_preserves_legacy_strings_and_never_promotes_false_flags():
+    assert toolinfo_discovery.normalize_record({"name": "abc"}) is None
     base = {"name": "alpha", "title": "Alpha", "description": "Catalog tool", "url": "https://example.org"}
     record = toolinfo_discovery.normalize_record({
         **base, "experimental": "false", "deprecated": False, "license": ["unexpected"],
@@ -872,3 +873,32 @@ def test_normalized_metadata_preserves_legacy_strings_and_never_promotes_false_f
     legacy = toolinfo_discovery.normalize_record({**base, "keywords": ["demo", 7, None], "deprecated": True})
     assert legacy["keywords"] == ["demo", "7"]
     assert legacy["deprecated"] is True
+
+
+def test_discovery_url_change_clears_old_metadata_and_no_url_clears_probe_target():
+    db.configure("sqlite://")
+    db.init_schema()
+    with db.session_scope() as s:
+        old = toolinfo_discovery.upsert_result(
+            s,
+            tool_name="abc",
+            tool_url="https://old.example",
+            result={
+                "status": "found",
+                "toolinfoUrl": "https://old.example/toolinfo.json",
+                "method": "root",
+                "toolNames": ["abc"],
+                "attempts": [{"ok": True}],
+                "toolRecord": {"name": "abc"},
+            },
+        )
+        toolinfo_discovery.upsert_pending(s, tool_name="abc", tool_url="https://new.example")
+        assert old.status == "pending" and old.toolinfo_url is None and old.method is None
+        assert old.tool_names == [] and old.attempts == [] and old.payload is None
+        assert old.checked_at is None
+        stale = toolinfo_discovery.upsert_result(
+            s, tool_name="abc", tool_url="https://old.example", result={"status": "found"}
+        )
+        assert stale.status == "pending" and stale.tool_url == "https://new.example"
+        toolinfo_discovery.upsert_no_url(s, tool_name="abc", last_error="gone")
+        assert old.tool_url == ""

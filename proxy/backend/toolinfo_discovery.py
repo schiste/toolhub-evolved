@@ -9,8 +9,10 @@ from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import requests
 from defusedxml import ElementTree
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import select, update
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from backend import db, graph_enrichment, json_boundary, outbound, toolhub
 from backend.author_claims import dedupe_strings
@@ -340,44 +342,93 @@ def _expiry_for_status(status: str) -> datetime:
     return now
 
 
-def upsert_pending(s: Session, *, tool_name: str, tool_url: str) -> ToolinfoDiscovery:
-    """Ensure one discovered owner tool has a row ready for the background job."""
-    row = s.execute(select(ToolinfoDiscovery).where(ToolinfoDiscovery.tool_name == tool_name)).scalar_one_or_none()
-    if row is None:
-        row = ToolinfoDiscovery(tool_name=tool_name, tool_url=tool_url[:MAX_URL], status=STATUS_PENDING)
-        s.add(row)
-        return row
+def _insert_missing(s: Session, key: InstrumentedAttribute[str], values: dict[str, str]) -> None:
+    """Let the unique index serialize concurrent creators without replacing existing data."""
+    if s.get_bind().dialect.name == "sqlite":
+        statement = sqlite_insert(key.class_).values(**values)
+        s.execute(statement.on_conflict_do_nothing(index_elements=[key]))
+    else:
+        insert = mysql_insert(key.class_).values(**values)
+        s.execute(insert.on_duplicate_key_update(**{key.key: key}))
+
+
+def _locked_candidate(s: Session, tool_name: str) -> ToolinfoDiscovery:
+    _insert_missing(s, ToolinfoDiscovery.tool_name, {"tool_name": tool_name})
+    return s.execute(
+        select(ToolinfoDiscovery)
+        .where(ToolinfoDiscovery.tool_name == tool_name)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one()
+
+
+def _lock_if_current(s: Session, queued: ToolinfoDiscovery) -> ToolinfoDiscovery | None:
+    """Compare and lock in one write, including on SQLite where FOR UPDATE is ignored."""
+    matched = s.connection().execute(
+        update(ToolinfoDiscovery)
+        .where(
+            ToolinfoDiscovery.id == queued.id,
+            ToolinfoDiscovery.tool_name == queued.tool_name,
+            ToolinfoDiscovery.tool_url == queued.tool_url,
+            ToolinfoDiscovery.status == queued.status,
+            ToolinfoDiscovery.checked_at == queued.checked_at,
+            ToolinfoDiscovery.expires_at == queued.expires_at,
+        )
+        .values(id=ToolinfoDiscovery.id)
+    )
+    if matched.rowcount != 1:
+        return None
+    row = s.execute(select(ToolinfoDiscovery).where(ToolinfoDiscovery.id == queued.id).with_for_update()).scalar_one()
+    # MariaDB may compare URL paths case-insensitively under its default collation.
+    return row if row.tool_url == queued.tool_url else None
+
+
+def _pending(row: ToolinfoDiscovery, tool_url: str) -> ToolinfoDiscovery:
     if tool_url and row.tool_url != tool_url[:MAX_URL]:
+        row.expires_at = utcnow() if row.tool_url or row.status != STATUS_PENDING else None
         row.tool_url = tool_url[:MAX_URL]
         row.status = STATUS_PENDING
         row.payload = None
-        row.expires_at = utcnow()
+        row.method = row.toolinfo_url = row.checked_at = row.last_error = None
+        row.tool_names = []
+        row.attempts = []
     return row
+
+
+def upsert_pending(s: Session, *, tool_name: str, tool_url: str) -> ToolinfoDiscovery:
+    """Ensure one discovered owner tool has a row ready for the background job."""
+    return _pending(_locked_candidate(s, tool_name), tool_url)
+
+
+def _no_url(row: ToolinfoDiscovery, last_error: str) -> ToolinfoDiscovery:
+    row.tool_url = ""
+    return _apply_result(row, {"status": STATUS_NO_URL, "lastError": last_error})
 
 
 def upsert_no_url(s: Session, *, tool_name: str, last_error: str) -> ToolinfoDiscovery:
     """Record that Toolhub has no usable URL from which Evolved can discover toolinfo.json."""
-    row = s.execute(select(ToolinfoDiscovery).where(ToolinfoDiscovery.tool_name == tool_name)).scalar_one_or_none()
-    if row is None:
-        row = ToolinfoDiscovery(tool_name=tool_name, tool_url="", status=STATUS_NO_URL)
-        s.add(row)
-    row.status = STATUS_NO_URL
-    row.method = None
-    row.toolinfo_url = None
-    row.tool_names = []
-    row.payload = None
-    row.attempts = []
-    row.checked_at = utcnow()
-    row.expires_at = _expiry_for_status(STATUS_NO_URL)
-    row.last_error = clean_error(last_error)
-    row.source = SOURCE_LOCAL
-    row.sync_status = SYNC_EVOLVED_REAL
-    return row
+    return _no_url(_locked_candidate(s, tool_name), last_error)
 
 
 def upsert_result(s: Session, *, tool_name: str, tool_url: str, result: dict[str, object]) -> ToolinfoDiscovery:
-    """Persist one automated discovery result."""
-    row = upsert_pending(s, tool_name=tool_name, tool_url=tool_url)
+    """Persist a result only for the current candidate URL."""
+    row = _locked_candidate(s, tool_name)
+    if not row.tool_url and row.status == STATUS_PENDING:
+        row.tool_url = tool_url[:MAX_URL]
+    if row.tool_url != tool_url[:MAX_URL]:
+        return row
+    return _apply_result(row, result)
+
+
+def _publish_result(s: Session, queued: ToolinfoDiscovery, result: dict[str, object]) -> bool:
+    row = _lock_if_current(s, queued)
+    if row is None:
+        return False
+    _apply_result(row, result)
+    return True
+
+
+def _apply_result(row: ToolinfoDiscovery, result: dict[str, object]) -> ToolinfoDiscovery:
     status = str(result.get("status") or (STATUS_FOUND if result.get("ok") else STATUS_ERROR))
     row.status = status
     row.method = str(result.get("method") or "") or None
@@ -400,8 +451,8 @@ def ensure_pending_for_candidates(candidates: Mapping[str, Mapping[str, object]]
     """Create pending discovery rows for resolver candidates and return stored payloads."""
     tool_names = list(candidates)
     with db.session_scope() as s:
-        for tool_name, entry in candidates.items():
-            tool = entry.get("tool")
+        for tool_name in sorted(tool_names):  # Consistent lock order across overlapping batches.
+            tool = candidates[tool_name].get("tool")
             tool_url = tool_discovery_candidate_url(tool if isinstance(tool, dict) else {})
             if tool_url:
                 upsert_pending(s, tool_name=tool_name, tool_url=tool_url)
@@ -462,13 +513,34 @@ def _meta_int(s: Session, key: str, default: int) -> int:
         return default
 
 
-def _set_meta_int(s: Session, key: str, value: int) -> None:
-    row = s.get(ToolinfoDiscoveryMeta, key)
-    if row is None:
-        row = ToolinfoDiscoveryMeta(key=key, value=str(value))
-        s.add(row)
-    row.value = str(max(1, value))
-    row.updated_at = utcnow()
+def _set_meta_int(s: Session, key: str, value: int, *, expected: int) -> None:
+    _insert_missing(s, ToolinfoDiscoveryMeta.key, {"key": key, "value": "1"})
+    row = s.get_one(ToolinfoDiscoveryMeta, key, with_for_update=True)
+    if _meta_int(s, key, 1) == expected:
+        row.value = str(max(1, value))
+        row.updated_at = utcnow()
+
+
+def _read_candidate(tool_name: str) -> ToolinfoDiscovery | None:
+    with db.session_scope() as s:
+        return s.scalar(select(ToolinfoDiscovery).where(ToolinfoDiscovery.tool_name == tool_name))
+
+
+def _seed_candidate(
+    s: Session, tool_name: str, tool_url: str, previous: ToolinfoDiscovery | None
+) -> ToolinfoDiscovery | None:
+    if previous is None:
+        row = _locked_candidate(s, tool_name)
+        if row.tool_url or row.status != STATUS_PENDING:
+            return None
+    else:
+        current = _lock_if_current(s, previous)
+        if current is None:
+            return None
+        row = current
+    if not tool_url:
+        return _no_url(row, "official Toolhub record has no URL to probe")
+    return _pending(row, tool_url)
 
 
 def _tool_url_from_listing_row(row: Mapping[str, object]) -> str:
@@ -485,20 +557,15 @@ def _seed_listing_row(row: Mapping[str, object]) -> dict[str, int]:
     tool_name = _clean_tool_name(row.get("name"))
     if not tool_name:
         return {"seeded": 0, "skipped": 1, "errors": 0}
+    before = _read_candidate(tool_name)
     try:
         tool_url = _tool_url_from_listing_row(row)
     except (toolhub.ToolhubAPIError, requests.RequestException, TypeError):
         return {"seeded": 0, "skipped": 1, "errors": 1}
     with db.session_scope() as s:
-        if not tool_url:
-            upsert_no_url(s, tool_name=tool_name, last_error="official Toolhub record has no URL to probe")
+        if _seed_candidate(s, tool_name, tool_url, before) is None or not tool_url:
             return {"seeded": 0, "skipped": 1, "errors": 0}
-        before = s.execute(
-            select(ToolinfoDiscovery).where(ToolinfoDiscovery.tool_name == tool_name)
-        ).scalar_one_or_none()
-        previous_url = before.tool_url if before is not None else None
-        upsert_pending(s, tool_name=tool_name, tool_url=tool_url)
-    return {"seeded": int(before is None or previous_url != tool_url[:MAX_URL]), "skipped": 0, "errors": 0}
+    return {"seeded": int(before is None or before.tool_url != tool_url[:MAX_URL]), "skipped": 0, "errors": 0}
 
 
 def seed_from_toolhub_listing(
@@ -540,17 +607,48 @@ def seed_from_toolhub_listing(
         next_page += 1
 
     with db.session_scope() as s:
-        _set_meta_int(s, TOOLHUB_LIST_CURSOR_KEY, next_page)
+        _set_meta_int(s, TOOLHUB_LIST_CURSOR_KEY, next_page, expected=page)
     return {"seeded": seeded, "skipped": skipped, "errors": errors}
+
+
+def _seed_claims(rows: list[ToolinfoDiscovery], limit: int, now: datetime) -> tuple[int, int, int]:
+    seeded = skipped = errors = 0
+    queued_names = {row.tool_name for row in rows}
+
+    for tool_name in _claim_tool_names(limit):
+        if len(rows) >= limit:
+            break
+        if tool_name in queued_names:
+            continue
+        existing = _read_candidate(tool_name)
+        if existing is not None and existing.expires_at is not None and existing.expires_at > now:
+            continue
+        try:
+            detail = _toolhub_detail_for_name(tool_name)
+        except (toolhub.ToolhubAPIError, requests.RequestException, TypeError):
+            skipped += 1
+            errors += 1
+            continue
+        tool_url = tool_discovery_candidate_url(detail)
+        if not tool_url:
+            skipped += 1
+            continue
+        with db.session_scope() as s:
+            candidate = _seed_candidate(s, tool_name, tool_url, existing)
+            if candidate is None:
+                skipped += 1
+                continue
+            s.flush()
+            s.refresh(candidate)  # Match the database's timestamp precision when publishing.
+            rows.append(candidate)
+        seeded += 1
+    return seeded, skipped, errors
 
 
 def refresh_known_discoveries(limit: int = 100) -> dict[str, int]:
     """Refresh stale/missing discovery rows and seed rows from known author claims."""
-    refreshed = found = missing = errors = seeded = skipped = 0
+    refreshed = found = missing = 0
     listing_summary = seed_from_toolhub_listing(limit=limit)
-    seeded += listing_summary["seeded"]
-    skipped += listing_summary["skipped"]
-    errors += listing_summary["errors"]
     now = utcnow()
     with db.session_scope() as s:
         rows = list(
@@ -566,38 +664,22 @@ def refresh_known_discoveries(limit: int = 100) -> dict[str, int]:
                 .limit(limit)
             ).scalars()
         )
-        queued_names = {row.tool_name for row in rows}
-
-    for tool_name in _claim_tool_names(limit):
-        if len(rows) >= limit:
-            break
-        if tool_name in queued_names:
-            continue
-        with db.session_scope() as s:
-            existing = s.execute(
-                select(ToolinfoDiscovery).where(ToolinfoDiscovery.tool_name == tool_name)
-            ).scalar_one_or_none()
-        if existing is not None and existing.expires_at is not None and existing.expires_at > now:
-            continue
-        try:
-            detail = _toolhub_detail_for_name(tool_name)
-        except (toolhub.ToolhubAPIError, requests.RequestException, TypeError):
-            skipped += 1
-            errors += 1
-            continue
-        tool_url = tool_discovery_candidate_url(detail)
-        if not tool_url:
-            skipped += 1
-            continue
-        with db.session_scope() as s:
-            rows.append(upsert_pending(s, tool_name=tool_name, tool_url=tool_url))
-        seeded += 1
+    seeded, skipped, errors = _seed_claims(rows, limit, now)
+    seeded += listing_summary["seeded"]
+    skipped += listing_summary["skipped"]
+    errors += listing_summary["errors"]
 
     with outbound.managed_session() as session:
         for row in rows[:limit]:
+            with db.session_scope() as s:
+                if _lock_if_current(s, row) is None:
+                    skipped += 1
+                    continue
             result = discover_toolinfo_url(row.tool_url, session, tool_name=row.tool_name)
             with db.session_scope() as s:
-                upsert_result(s, tool_name=row.tool_name, tool_url=row.tool_url, result=result)
+                if not _publish_result(s, row, result):
+                    skipped += 1
+                    continue
             graph_enrichment.refresh_tool_names([row.tool_name])
             refreshed += 1
             if result.get("status") == STATUS_FOUND:
