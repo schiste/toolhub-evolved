@@ -699,3 +699,186 @@ A trial typed lint scan produced 387 candidates. Repeated optional access and fa
 - #781 follow-up. CI exposed parser reuse at `tests/unit/eslint-scope.test.mjs:81,98`. Reproduced both failures with the CI flag. Use a live parser for varying in-memory test inputs. CodeQL flagged `public_html/views/statistics.js:395` and rendering in the account, author and search tests. Reject unlisted filter keys and return only known keys. Encode the five HTML delimiters in a single pass in `public_html/lib/core/dom.js:40`. Verified account field escaping, an invalid statistics selection and 1,551 browser tests in CI mode. Coverage was 92.26% for statements and 83.45% for branches. Type checks, lint, formatting, spelling and 34 build tests passed.
 - The isolated proxy run passed 4,327 tests with 38 skips. It measured 99.61% after a type edit shifted code during collection. Rechecked the affected module on its own with 123 passing tests and full measured coverage. Rely on CI for whole-tree coverage on a fixed revision.
 - #781 browser follow-up. At `public_html/views/skills.js:30` requiring a display field rejected valid author records carrying only a name and hid their profile links. Reproduced the missing link in Chromium and a failing unit test. Allow either string label, validate all supplied fields, and reject authors missing both labels. The original smoke test, 61 search tests, lint and type checks passed. No wire changes.
+
+## Audit #14 — Architectural layer boundaries
+
+### Phase A — Manifest and target interfaces at 6f50bc4
+
+Inspected imports from Flask registration, CLI and application modules, including function-local imports. Type-only imports do not execute. The entry points and thin health checks remain composition code. All five strongly connected components below are high-confidence runtime dependencies, not import-time crashes. Deferred imports mask the risk of initialization order changes. Keep public call signatures, session ownership and transaction timing intact.
+
+- `proxy/backend/digest_delivery.py:14` and `digests.py:1385`. Share marker, text and base URL helpers independently of scheduling and delivery. Keep edition identity stable.
+- `activity_privacy.py:57` and `catalog_read.py:18,416`. Separate published-list lookup from feed filtering. Preserve one read per batch and fail closed on unreadable data.
+- `catalog_projection.py:18,28,29,568,586,599`, `gadget_toolinfo.py:292`, `userscript_toolinfo.py:350`, `inference_enrichment.py:74,84,1370`. Extract status, gadget URL and fingerprint into leaf contracts. Keep post-commit refreshes.
+- `canonical_tools.py:461`, `people_reconcile.py:15,44,91,136`, `identity_graph.py:14`, `source_attestations.py:15`, `public_identity.py:13`, `wikimedia_user_reconciliation.py:14`, `toolhub.py:22`. Split reconciliation queue writes from the consumer. Preserve independent and caller-owned sessions.
+- `people_directory.py:25` and `people_index.py:2510,2530,2540,2555,2568`. Move shared directory contracts and read helpers below the directory adapter. Retain compatibility exports.
+- `userscript_coverage.py:28,130,132,135,285`, `write_persistence.py:12,55,59,82,87,135,138`, `write_lifecycle.py:9–15,55–81,129–163`. Transport imports couple background work and persistence to HTTP. Extract time formatting, shared data contracts and write decisions into framework-free modules. Keep response assembly at the edge.
+- `catalog_schema.py:4,31,38,39,86` and `catalog_read.py:30–36`. Share paging and artifact path constants without importing query execution. `v1_policy.py:9–15,46–54` mixes validation with ORM dispatch. Move the model table to moderation persistence while retaining kind names.
+- Browser graph of 109 files, 522 static, 35 literal dynamic and 21 documentation imports has no cycles. Preserve the router retry at `public_html/views/router.js:92`. Move change descriptions from `lib/molecules/change-review.js:7–14` to `lib/core/toolform-contracts.js:69,153`. Pass favorite status and list choices into `lib/molecules/favbtn.js:13` and `savemenu.js:14`. Isolate formatting in `sync-status.js:5–6` from API and store initialization.
+
+#### Controller inventory
+
+Each entry identifies the function and operation lines. Direct ORM calls risk inconsistent owner filters and transaction boundaries. Move queries and commands behind named per-resource functions taking the existing session and concrete filter inputs. Keep request parsing, authorization and HTTP mapping at the edge. Session-only composition is contextual, not a query violation. Preserve logout epochs, deletion scope, overlay replacement and official-write callbacks. No direct third-party SDK calls confirmed.
+
+```text
+proxy/backend/mcp_server.py:301 _tool_facet_tools (helper) 314:db.session_scope
+proxy/backend/mcp_server.py:337 _tool_list_facet_values (helper) 349:db.session_scope
+proxy/backend/mcp_server.py:673 _skill_page (helper) 677:db.session_scope
+proxy/backend/mcp_server.py:694 _skills_get (helper) 696:db.session_scope
+proxy/backend/mcp_server.py:708 _resources_read (helper) 710:db.session_scope
+proxy/backend/oauth.py:139 oauth_dev_login (route) 146:db.session_scope, 147:s.execute, 147:select, 154:s.add, 155:s.flush
+proxy/backend/oauth.py:225 persist (helper) 226:db.session_scope, 227:s.execute, 227:select, 235:s.add, 236:s.flush
+proxy/backend/oauth.py:309 oauth_logout (route) 325:db.session_scope, 326:s.get
+proxy/backend/security.py:44 _session_epoch_current (helper) 56:db.session_scope, 57:s.get
+proxy/backend/v1.py:463 v1_issue_report (route) 488:db.session_scope, 489:s.get, 496:s.get, 504:s.add
+proxy/backend/v1.py:580 v1_tool_media_delete (route) 585:db.session_scope, 586:s.get
+proxy/backend/v1.py:596 v1_search (route) 603:db.session_scope, 606:s.execute, 607:select
+proxy/backend/v1.py:645 toolinfo_feed (route) 651:db.session_scope, 654:s.execute, 655:select
+proxy/backend/v1_account_links.py:32 account_links_get (route) 37:db.session_scope, 38:session.get
+proxy/backend/v1_account_links.py:48 account_link_challenge_create (route) 57:db.session_scope, 58:session.get
+proxy/backend/v1_account_links.py:75 account_link_challenge_verify (route) 84:db.session_scope, 85:session.get
+proxy/backend/v1_accounts.py:41 v1_accounts (route) 59:db.session_scope
+proxy/backend/v1_accounts.py:83 v1_account (route) 87:db.session_scope
+proxy/backend/v1_author_keys.py:32 v1_author_keys (route) 37:db.session_scope, 40:s.execute, 41:select
+proxy/backend/v1_author_keys.py:51 v1_author_key_create (route) 70:db.session_scope, 71:s.execute, 72:select, 83:s.add, 84:s.flush
+proxy/backend/v1_author_keys.py:93 v1_author_key_revoke (route) 101:db.session_scope, 102:s.execute, 103:select
+proxy/backend/v1_catalog.py:173 v1_catalog_curation (route) 175:db.session_scope, 176:s.get
+proxy/backend/v1_catalog.py:186 v1_catalog_curation_create (route) 201:db.session_scope, 202:s.get, 211:s.add, 212:s.flush
+proxy/backend/v1_catalog.py:230 v1_catalog_owner_edits_context (route) 237:db.session_scope, 238:s.get, 239:s.get, 256:s.execute, 257:select
+proxy/backend/v1_catalog.py:290 v1_catalog_owner_edit_create (route) 307:db.session_scope, 308:s.get, 309:s.get, 338:s.add, 339:s.flush
+proxy/backend/v1_claims.py:47 v1_claim_verify (route) 52:db.session_scope, 53:s.get, 54:s.execute, 55:select, 69:s.get, 103:s.flush
+proxy/backend/v1_claims.py:110 v1_claim_revoke (route) 115:db.session_scope, 116:s.execute, 117:select, 125:s.get
+proxy/backend/v1_common.py:368 latest_public_health_core_statement (helper) 370:select
+proxy/backend/v1_common.py:487 latest_public_health_core (helper) 488:s.execute
+proxy/backend/v1_common.py:648 build_local_tool_summary (helper) 652:s.execute, 653:select, 676:s.execute, 677:select
+proxy/backend/v1_common.py:711 record_successful_toolhub_write (helper) 720:db.session_scope
+proxy/backend/v1_common.py:734 current_policy_user (helper) 738:db.session_scope, 739:s.get
+proxy/backend/v1_common.py:851 emit_structured_activity (helper) 891:s.add
+proxy/backend/v1_common.py:956 create_control_challenge (helper) 981:s.add, 982:s.flush
+proxy/backend/v1_common.py:1081 assemble_overlay (helper) 1082:db.session_scope, 1085:s.execute, 1085:select, 1089:s.execute, 1090:select, 1097:s.execute, 1098:select, 1106:s.execute, 1107:select, 1115:s.execute, 1116:select, 1135:s.execute, 1136:select
+proxy/backend/v1_community.py:55 v1_community (route) 77:db.session_scope
+proxy/backend/v1_crawler.py:49 v1_crawler_runs (route) 51:db.session_scope, 66:s.execute, 67:select
+proxy/backend/v1_digests.py:89 _visible_editions (helper) 96:db.session_scope, 97:select, 104:session.execute
+proxy/backend/v1_digests.py:110 _edition_tool_counts (helper) 115:db.session_scope, 116:session.execute, 117:select
+proxy/backend/v1_digests.py:125 digest_archive (route) 137:db.session_scope, 139:select, 148:session.execute
+proxy/backend/v1_digests.py:166 digest_detail (route) 168:db.session_scope, 169:session.execute, 170:select, 180:session.execute, 181:select
+proxy/backend/v1_digests.py:255 subscriptions_get (route) 257:db.session_scope, 259:session.execute, 260:select
+proxy/backend/v1_digests.py:291 subscriptions_post (route) 297:db.session_scope, 298:session.get, 327:db.session_scope, 328:session.execute, 329:select, 345:session.add, 356:session.flush
+proxy/backend/v1_digests.py:361 _apply_token (helper) 368:db.session_scope, 369:session.get
+proxy/backend/v1_digests.py:394 subscriptions_delete (route) 396:db.session_scope, 397:session.get
+proxy/backend/v1_digests.py:407 digest_status (route) 409:db.session_scope
+proxy/backend/v1_facets.py:34 coverage (helper) 36:s.execute, 36:select
+proxy/backend/v1_facets.py:53 cached_coverage (helper) 64:db.session_scope
+proxy/backend/v1_facets.py:70 cached_facet_values (helper) 87:db.session_scope
+proxy/backend/v1_facets.py:137 dependency_values (helper) 153:s.execute, 154:select
+proxy/backend/v1_facets.py:196 v1_facets_tools (route) 208:db.session_scope
+proxy/backend/v1_me.py:54 v1_me_claims (route) 59:db.session_scope, 61:session.execute, 62:select
+proxy/backend/v1_me.py:91 _canonical_account_tools (helper) 93:db.session_scope, 94:session.get, 106:session.execute, 107:select, 118:session.execute, 119:select, 124:session.execute, 125:select, 145:session.execute, 146:select, 159:session.get, 164:session.execute, 165:select
+proxy/backend/v1_me.py:264 v1_me_wiki_user_scripts (route) 271:db.session_scope, 273:session.execute, 274:select, 288:session.execute, 289:select, 306:session.execute, 307:select, 315:session.execute, 316:select
+proxy/backend/v1_me.py:401 v1_me_profile_get (route) 405:db.session_scope, 406:session.get, 410:session.get
+proxy/backend/v1_me.py:415 v1_me_profile_put (route) 419:db.session_scope, 420:session.get, 424:session.get, 430:session.add, 440:session.flush
+proxy/backend/v1_moderation.py:79 v1_moderation_people_candidates (route) 86:db.session_scope, 88:s.execute, 89:select, 100:s.execute, 101:select
+proxy/backend/v1_moderation.py:127 v1_moderation_people_candidate_update (route) 138:db.session_scope, 139:s.get, 154:s.rollback, 156:s.get, 157:s.get
+proxy/backend/v1_moderation.py:189 v1_moderation_people_conflicts (route) 196:db.session_scope, 198:s.execute, 199:select
+proxy/backend/v1_moderation.py:214 v1_moderation_people_conflict_update (route) 224:db.session_scope, 225:s.get
+proxy/backend/v1_moderation.py:248 _moderation_row (helper) 249:s.get
+proxy/backend/v1_moderation.py:282 _public_moderation_item (helper) 285:session.get
+proxy/backend/v1_moderation.py:290 _owner_curation_conflict_response (helper) 297:session.get
+proxy/backend/v1_moderation.py:313 v1_moderation_public_data (route) 316:db.session_scope, 320:s.execute, 321:select, 329:s.execute, 330:select, 342:s.execute, 343:select, 351:s.execute, 352:select, 360:s.execute, 361:select
+proxy/backend/v1_moderation.py:381 v1_moderation_public_data_update (route) 392:db.session_scope, 400:s.flush
+proxy/backend/v1_overlay.py:68 _put_favorites (helper) 72:db.session_scope, 73:delete, 73:s.execute, 74:s.add_all
+proxy/backend/v1_overlay.py:90 _put_lists (helper) 102:db.session_scope, 103:delete, 103:s.execute, 113:s.add
+proxy/backend/v1_overlay.py:138 _put_crawler_urls (helper) 143:db.session_scope, 144:delete, 144:s.execute, 154:s.add
+proxy/backend/v1_overlay.py:263 _put_tool_new (helper) 269:s.execute, 269:select, 270:s.execute, 270:select, 289:delete, 289:s.execute, 290:s.add_all
+proxy/backend/v1_overlay.py:299 _put_tool_map (helper) 303:db.session_scope, 313:s.execute, 314:select, 320:s.execute, 321:select, 324:delete, 324:s.execute, 325:s.add_all
+proxy/backend/v1_overlay.py:346 _put_feed (helper) 349:db.session_scope, 353:s.execute, 353:select, 357:s.add, 367:s.execute, 367:select, 371:s.execute, 372:select, 378:delete, 378:s.execute
+proxy/backend/v1_people.py:81 v1_tool_people (route) 88:db.session_scope
+proxy/backend/v1_people.py:93 v1_people (route) 114:db.session_scope
+proxy/backend/v1_people.py:142 v1_people_attributions (route) 158:db.session_scope
+proxy/backend/v1_people.py:182 v1_people_resolve (route) 190:db.session_scope
+proxy/backend/v1_people.py:203 v1_person (route) 212:db.session_scope
+proxy/backend/v1_source_analysis.py:73 _source_repository_context (helper) 83:db.session_scope, 87:s.execute, 88:select
+proxy/backend/v1_source_analysis.py:103 v1_source_analysis_list (route) 113:select, 116:db.session_scope, 118:s.execute
+proxy/backend/v1_source_analysis.py:129 v1_source_analysis_create (route) 153:db.session_scope, 164:s.add, 165:s.flush
+proxy/backend/v1_source_analysis.py:184 v1_source_analysis_detail (route) 189:db.session_scope, 190:s.get
+proxy/backend/v1_source_analysis.py:199 v1_source_analysis_review (route) 212:db.session_scope, 213:s.get
+proxy/backend/v1_toolinfo.py:59 v1_toolinfo_control_challenges (route) 64:db.session_scope, 66:s.execute, 67:select
+proxy/backend/v1_toolinfo.py:82 v1_toolinfo_control_challenge_create (route) 95:db.session_scope
+proxy/backend/v1_toolinfo.py:108 v1_toolinfo_control_challenge_verify (route) 113:db.session_scope, 114:s.execute, 115:select
+proxy/backend/v1_toolinfo.py:133 v1_toolinfo_signing_payload (route) 148:db.session_scope, 149:s.execute, 150:select
+proxy/backend/v1_tools.py:81 v1_tool_viewer_context (route) 88:db.session_scope, 89:s.get, 94:s.execute, 95:select
+proxy/backend/v1_tools.py:140 _claim_options (helper) 146:s.execute, 147:select, 153:s.execute, 154:select
+proxy/backend/v1_tools.py:201 v1_tool_claim_options (route) 210:db.session_scope, 211:s.get
+proxy/backend/v1_tools.py:219 v1_tool_claim_create (route) 242:db.session_scope, 243:s.get, 326:s.flush
+proxy/backend/v1_tools.py:369 v1_tool_signals (route) 376:db.session_scope, 377:s.execute, 378:select, 388:s.execute, 389:select, 400:s.execute, 401:select, 403:s.execute, 404:select
+proxy/backend/v1_tools.py:443 v1_tool_event (route) 458:db.session_scope, 459:s.add
+proxy/backend/v1_tools.py:475 v1_tool_thanks (route) 486:db.session_scope, 487:s.execute, 488:select, 498:s.add
+proxy/backend/v1_tools.py:517 v1_tool_health_target (route) 527:db.session_scope, 528:s.execute, 529:select, 543:s.add, 553:s.flush
+proxy/backend/v1_tools.py:558 _tool_media_get (helper) 560:db.session_scope, 562:s.execute, 563:select
+proxy/backend/v1_tools.py:576 _tool_media_post (helper) 591:db.session_scope, 603:s.add, 604:s.flush
+proxy/backend/v1_user.py:54 v1_user (route) 59:db.session_scope, 60:s.get, 65:s.get
+proxy/backend/v1_user.py:81 v1_user_export (route) 87:db.session_scope, 90:s.execute, 91:select, 102:s.execute, 103:select, 110:s.execute, 111:select, 118:s.execute, 119:select, 135:s.execute, 136:select, 141:s.get, 153:s.execute, 154:select, 164:s.get, 166:s.get
+proxy/backend/v1_user.py:187 v1_user_delete_evolved_data (route) 193:db.session_scope, 194:select, 195:s.execute, 196:select, 199:delete, 199:s.execute, 200:s.execute, 201:select, 204:delete, 204:s.execute, 234:s.execute, 234:select, 236:delete, 236:s.execute, 237:s.execute, 238:select, 241:delete, 241:s.execute, 243:s.execute, 244:select, 247:delete, 247:s.execute, 249:s.execute, 250:select, 253:delete, 253:s.execute, 257:s.execute, 258:select, 264:s.execute, 265:select, 273:s.execute, 274:delete, 282:s.execute, 283:select, 286:delete, 286:s.execute
+proxy/backend/v1_userscripts.py:90 v1_userscripts_directory (route) 116:db.session_scope, 138:s.execute, 138:select, 139:s.execute, 140:select
+proxy/backend/v1_userscripts.py:170 _asked_for (helper) 188:s.execute, 188:select, 193:s.execute, 193:select
+proxy/backend/v1_userscripts.py:197 v1_userscripts_script (route) 212:db.session_scope, 227:s.execute, 228:select
+proxy/backend/v1_workers.py:13 v1_workers (route) 15:db.session_scope
+proxy/backend/v1_workers.py:23 v1_worker_detail (route) 25:db.session_scope
+proxy/backend/v1_write.py:235 _record_create_toolinfo_evidence (helper) 258:s.get
+proxy/backend/v1_write.py:359 _write_tool_core (helper) 370:db.session_scope, 373:s.execute, 374:select
+proxy/backend/v1_write.py:392 on_success (helper) 393:delete, 393:s.execute, 394:s.execute, 395:delete
+proxy/backend/v1_write.py:471 write_tool_update (route) 484:db.session_scope, 485:delete, 485:s.execute, 486:delete, 486:s.execute
+proxy/backend/v1_write.py:513 on_success (helper) 514:s.execute, 515:delete
+proxy/backend/v1_write.py:632 write_list_update (route) 645:db.session_scope, 646:s.execute, 647:select
+proxy/backend/v1_write.py:734 remove_favorite (helper) 735:delete, 735:s.execute
+proxy/backend/v1_write.py:840 write_crawler_url_delete (route) 848:db.session_scope, 849:s.execute, 850:select
+proxy/backend/v1_write.py:893 _load_tool_retry (helper) 895:db.session_scope, 897:s.execute, 898:select, 910:s.execute, 911:select
+proxy/backend/v1_write.py:952 on_success (helper) 954:delete, 954:s.execute, 956:s.execute, 957:delete
+proxy/backend/v1_write.py:1006 write_tool_fallback_discard (route) 1016:db.session_scope, 1018:s.execute, 1019:delete, 1022:s.execute, 1023:delete
+proxy/backend/v1_write.py:1045 write_list_retry (route) 1048:db.session_scope, 1049:s.execute, 1050:select
+proxy/backend/v1_write.py:1124 write_list_fallback_discard (route) 1127:db.session_scope, 1128:s.execute, 1129:select
+proxy/backend/v1_write.py:1153 write_crawler_url_retry (route) 1156:db.session_scope, 1157:s.execute, 1158:select
+proxy/backend/v1_write.py:1210 write_crawler_url_fallback_discard (route) 1213:db.session_scope, 1214:delete, 1214:s.execute
+proxy/backend/v1_write.py:1231 write_favorite_retry (route) 1237:db.session_scope, 1238:s.execute, 1239:select
+proxy/backend/v1_write.py:1290 write_favorite_fallback_discard (route) 1296:db.session_scope, 1297:delete, 1297:s.execute
+proxy/backend/write_lifecycle.py:55 execute_official_first (helper) 74:database.session_scope, 79:database.session_scope
+proxy/backend/v1_common.py:264 author_claim_owned_by (helper predicate) 266:or_ 268:and_ ToolAuthorClaim
+proxy/backend/v1_common.py:272 author_key_owned_by (helper predicate) 274:or_ 276:and_ ToolAuthorKey
+```
+
+#### Browser transport inventory
+
+Each entry below is relative to public_html. These calls couple rendering to transport or wire shapes. Extract typed feature reads and commands, keeping cache and CSRF semantics including the digest token exception. Keep view composition and pure local type guards. Check raw response handling at userscripts.js:63, graph.js:69–116,351 and skills.js:18,68,108. No cross-feature internal paths found.
+
+```text
+lib/organisms/claim-drawer.js 208 backendGetJson,233 serverWrite,260 serverWrite
+lib/organisms/issue-drawer.js 212 serverWrite
+lib/organisms/json-report.js 35 backendGetJson
+lib/organisms/source-analysis.js 581 backendGetJson,627 serverWrite,678 serverWrite
+lib/organisms/whats-new.js 185 backendGetJson
+lib/organisms/wiki-user-script-owner-edits.js 346 backendGetJson,381 backendGetJson,444 serverWrite,448 backendGetJson
+main.js 191 officialWrite,569 backendGetJson
+views/account-settings.js 292 backendGetJson,308 serverWrite,331 serverWrite,371 backendGetJson,371 backendGetJson,397 serverWrite,424 backendGetJson,441 serverWrite
+views/audit.js 24 apiGet
+views/changelog.js 20 backendGetJson
+views/crawler.js 172 apiGet
+views/developer-settings.js 197 backendGetJson,213 serverWrite,238 serverWrite,264 serverWrite
+views/digests.js 115 backendGetJson,116 backendGetJson,141 backendGetJson,166 backendWriteJson,203 serverWrite,224 serverWrite,244 backendGetJson
+views/graph.js 351 backendGetJson
+views/home.js 303 backendGetJson,454 paginate,479 backendGetJson,531 apiGet,532 apiGet,533 apiGet,599 apiGet
+views/lists.js 99 officialWrite,147 officialWrite,163 officialWrite,195 apiGet,232 apiGet,345 apiGet,477 apiGet,539 officialWrite
+views/my-tools.js 304 backendGetJson
+views/recent.js 227 backendGetJson,510 apiGet
+views/search.js 158 backendGetJson,219 apiCached,220 apiGet,228 apiGet
+views/skills.js 68 backendGetJson,108 backendGetJson
+views/static.js 800 apiGet
+views/tool.js 911 serverWrite,935 serverWrite,1149 backendGetJson,1300 backendGetJson,1301 backendGetJson,1312 serverWrite,1355 officialWrite,1383 apiGet,1497 apiGet
+views/toolforms.js 453 officialWrite,487 officialWrite,689 officialWrite,853 serverWrite,873 officialWrite,891 officialWrite,912 officialWrite,1022 officialWrite,1059 serverWrite,1118 serverWrite,1150 serverWrite,1227 backendGetJson,1275 officialWrite,1320 officialWrite,1332 officialWrite,1439 officialWrite,1471 officialWrite
+views/userscripts.js 63 fetchRead
+```
+
+### Phases B–D — Backend import cycles
+
+- Added `tools/check_layers.py` before remediation. The AST check reported nine paths in five cyclic groups, including deferred imports. A synthetic exception-handler cycle fails. A type-only import passes and its runtime else branch fails. Check runs before Python tests.
+- Split digest text and markers, inference publication rules, queue writes, activity visibility and directory reads into separate modules. Preserved fail-closed filtering, one lookup per batch, live directory delegation and the existing queue entry points. Moved the MySQL test hook to the queue writer with the same assertions.
+- Baseline passed 512 selected tests and type checks on 177 modules. After changes, all five CI type check groups passed, including 182 modules. Ruff lint and formatting, spelling, dead code checks, 206 tool tests and 562 focused proxy tests passed. Rechecked 55 index tests after adding a privacy assertion for unrestricted identity reads. A preliminary run instrumenting named submodules hit SQLAlchemy initialization errors. The same tests passed with repository coverage discovery. Whole-tree coverage is verified separately in CI.
+- Zero import cycles. Under heavy parallel load the gate took up to 8.04 seconds. After skipping expression trees and avoiding source regeneration, three runs took 0.53, 1.38 and 1.18 seconds. Reviewed transaction ownership, profile publication, batch failure handling and route compatibility. Controller, policy and browser boundaries remain open.
