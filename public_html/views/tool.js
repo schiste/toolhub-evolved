@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { catalogFieldLabel } from "../lib/core/catalog-fields.js";
 import { actionHandler, exclusiveAction, reportFailure, runTask } from "../lib/core/failures.js";
 import {
@@ -103,23 +104,49 @@ function neighborhoodSection(ego) {
 }
 
 /**
+ * @param {AbortSignal} signal
  * @param {() => void} task
- * @param {number} [delayMs]
+ * @param {number} delayMs
  */
-function afterDetailPrimaryPaint(task, delayMs = 0) {
-	const runTask = () => {
-		if (delayMs > 0) setTimeout(task, delayMs);
-		else task();
+function afterDetailPrimaryPaint(signal, task, delayMs) {
+	/** @type {number | undefined} */
+	let timer;
+	/** @type {number | undefined} */
+	let frame;
+	/** @type {number | undefined} */
+	let idle;
+	function cancel() {
+		if (timer !== undefined) window.clearTimeout(timer);
+		if (frame !== undefined && typeof window.cancelAnimationFrame === "function") {
+			window.cancelAnimationFrame(frame);
+		}
+		if (idle !== undefined && typeof window.cancelIdleCallback === "function") {
+			window.cancelIdleCallback(idle);
+		}
+	}
+	const run = () => {
+		signal.removeEventListener("abort", cancel);
+		if (!signal.aborted) task();
+	};
+	const delay = () => {
+		idle = undefined;
+		if (!signal.aborted) timer = window.setTimeout(run, delayMs);
 	};
 	const scheduleIdle = () => {
-		if ("requestIdleCallback" in window) {
-			window.requestIdleCallback(runTask, { timeout: 1500 + delayMs });
+		timer = undefined;
+		if (signal.aborted) return;
+		if (typeof window.requestIdleCallback === "function") {
+			idle = window.requestIdleCallback(delay, { timeout: 1500 + delayMs });
 		} else {
-			setTimeout(runTask, 600);
+			timer = window.setTimeout(delay, 600);
 		}
 	};
+	signal.addEventListener("abort", cancel, { once: true });
 	if (typeof window.requestAnimationFrame === "function") {
-		window.requestAnimationFrame(() => setTimeout(scheduleIdle, 0));
+		frame = window.requestAnimationFrame(() => {
+			frame = undefined;
+			if (!signal.aborted) timer = window.setTimeout(scheduleIdle, 0);
+		});
 	} else {
 		scheduleIdle();
 	}
@@ -1145,8 +1172,9 @@ function toolManagementActions(tool, audience, canDeleteOfficialTool) {
 	return { managementLinks };
 }
 
-/** @param {string} name */
-export async function viewTool(name) {
+/** @param {string} name @param {AbortSignal} [signal] */
+export async function viewTool(name, signal) {
+	signal?.throwIfAborted();
 	// The name is known from the route, so the local summary read does not have
 	// to wait for the canonical record. Running it alongside getTool costs no
 	// extra wall time — the upstream read is the slower of the two — and means
@@ -1156,15 +1184,16 @@ export async function viewTool(name) {
 		graceMs: EVOLVED_SUMMARY_GRACE_MS,
 		view: SUMMARY_VIEW_FULL
 	}).catch(() => {
-		reportFailure("tool-summary");
+		if (!signal?.aborted) reportFailure("tool-summary");
 		return null;
 	});
-	const peopleReady = peopleForTool(name).catch(() => {
-		reportFailure("tool-people");
+	const peopleReady = peopleForTool(name, signal).catch(() => {
+		if (!signal?.aborted) reportFailure("tool-people");
 		return null;
 	});
-	const audienceReady = signedIn() ? toolActionAudience(name) : "contributor";
-	const tool = await getTool(name);
+	const audienceReady = signedIn() ? toolActionAudience(name, signal) : "contributor";
+	const tool = await getTool(name, signal);
+	signal?.throwIfAborted();
 	if (!tool) return viewToolNotFound(name);
 	const resolvedTool = tool;
 	// Signals, media, and fresh summaries are additive Evolved data. Keep the
@@ -1172,21 +1201,10 @@ export async function viewTool(name) {
 	// mount() hydrate their dedicated slots after the primary content exists.
 	await summaryReady;
 	const [peopleSummary, actionAudience] = await Promise.all([peopleReady, audienceReady]);
+	signal?.throwIfAborted();
 	// Reads the cache the call above just filled; no further request.
 	await attachEvolvedSummaries([tool], { view: SUMMARY_VIEW_FULL });
 	const evolvedSummary = readToolSummary(tool.evolvedSummary);
-	setIssueContext(() => ({
-		kind: "tool",
-		name: tool.name,
-		title: tool.title,
-		url: safeHttpUrl(tool.url),
-		repository: safeHttpUrl(tool.repository),
-		maintainer: tool.maintainer,
-		modified: tool.modified,
-		deprecated: Boolean(tool.deprecated),
-		experimental: Boolean(tool.experimental),
-		health: evolvedSummary.health?.score ?? null
-	}));
 	const { provTags, syncPanels, reconciliationNotice } = toolSyncUi(tool, name);
 	// Where each displayed field came from, for the fields a maintainer's
 	// toolinfo.json is not always the answer for. `sourceMark` returns "" for
@@ -1313,12 +1331,26 @@ export async function viewTool(name) {
 		</div>
 	</div>`;
 	function mount() {
+		setIssueContext(() => ({
+			kind: "tool",
+			name: resolvedTool.name,
+			title: resolvedTool.title,
+			url: safeHttpUrl(resolvedTool.url),
+			repository: safeHttpUrl(resolvedTool.repository),
+			maintainer: resolvedTool.maintainer,
+			modified: resolvedTool.modified,
+			deprecated: Boolean(resolvedTool.deprecated),
+			experimental: Boolean(resolvedTool.experimental),
+			health: evolvedSummary.health?.score ?? null
+		}));
+		const lifetime = routeSignal();
 		const mountedPath = window.location.pathname;
 		const mountedHeader = document.querySelector(".toolpage__head");
-		const stillCurrentTool = () => mountedHeader?.isConnected && window.location.pathname === mountedPath;
+		const stillCurrentTool = () =>
+			!lifetime.aborted && mountedHeader?.isConnected && window.location.pathname === mountedPath;
 		runTask(
 			"tool-panels",
-			toolPanels(name).then(({ signals, mediaRows }) => {
+			toolPanels(name, lifetime).then(({ signals, mediaRows }) => {
 				if (!stillCurrentTool()) return;
 				const signalsSlot = document.querySelector("[data-evolved-signals-slot]");
 				if (signalsSlot) signalsSlot.outerHTML = evolvedSignalsPanel(signals);
@@ -1335,55 +1367,69 @@ export async function viewTool(name) {
 			"click",
 			actionHandler("tool-claim", () => openClaimDrawer(name))
 		);
-		afterDetailPrimaryPaint(() => {
-			runTask(
-				"tool-enrichment",
-				Promise.all([
-					listMemberships().catch(() => {
-						reportFailure("tool-memberships");
-						return new Map();
-					}),
-					import("../lib/core/similarity.js")
-						.then(({ getSimilarityIndex, nearestNeighbors }) =>
-							getSimilarityIndex().then((simIndex) => nearestNeighbors(resolvedTool, simIndex, 6))
-						)
-						.catch(() => {
-							reportFailure("tool-similarity");
-							return [];
+		afterDetailPrimaryPaint(
+			lifetime,
+			() => {
+				if (!stillCurrentTool()) return;
+				runTask(
+					"tool-enrichment",
+					Promise.all([
+						listMemberships().catch(() => {
+							reportFailure("tool-memberships");
+							return new Map();
 						}),
-					import("../lib/core/graph.js")
-						.then(({ egoGraph }) =>
-							egoGraph(name, 10).then((graph) => (graph.nodes.length >= 3 ? graph : null))
-						)
-						.catch(() => {
-							reportFailure("tool-graph");
-							return null;
-						})
-				]).then(([membershipMap, related, ego]) => {
-					if (!stillCurrentTool()) return;
-					const endorsement = endorsementOf(resolvedTool.name, membershipMap);
-					resolvedTool.endorsement = endorsement;
-					const endorsementSlot = document.querySelector("[data-tool-endorsement-slot]");
-					if (endorsementSlot) endorsementSlot.innerHTML = endorsementChip(endorsement.count);
-					const relatedSlot = document.querySelector("[data-related-tools-slot]");
-					if (relatedSlot) relatedSlot.innerHTML = relatedToolsSection(related);
-					const neighborhoodSlot = document.querySelector("[data-neighborhood-slot]");
-					if (neighborhoodSlot) neighborhoodSlot.innerHTML = neighborhoodSection(ego);
-					const target = /** @type {HTMLElement | null} */ (document.querySelector("#ego-canvas"));
-					if (!target || !ego) return;
-					Promise.all([import("../lib/organisms/force-graph.js"), import("../lib/organisms/quickview.js")])
-						.then(([{ forceGraph }, { openQuickView }]) => {
-							if (!stillCurrentTool() || !target.isConnected) return;
-							target.forceGraphHandle = forceGraph(target, ego, {
-								onSelect: actionHandler("tool-quick-view", openQuickView),
-								height: 320
-							});
-						})
-						.catch(() => reportFailure("tool-neighborhood"));
-				}),
-				false
-			);
-		}, 2200);
+						import("../lib/core/similarity.js")
+							.then(({ getSimilarityIndex, nearestNeighbors }) =>
+								stillCurrentTool()
+									? getSimilarityIndex().then((simIndex) =>
+											stillCurrentTool() ? nearestNeighbors(resolvedTool, simIndex, 6) : []
+										)
+									: []
+							)
+							.catch(() => {
+								reportFailure("tool-similarity");
+								return [];
+							}),
+						import("../lib/core/graph.js")
+							.then(({ egoGraph }) =>
+								stillCurrentTool()
+									? egoGraph(name, 10).then((graph) => (graph.nodes.length >= 3 ? graph : null))
+									: null
+							)
+							.catch(() => {
+								reportFailure("tool-graph");
+								return null;
+							})
+					]).then(([membershipMap, related, ego]) => {
+						if (!stillCurrentTool()) return;
+						const endorsement = endorsementOf(resolvedTool.name, membershipMap);
+						resolvedTool.endorsement = endorsement;
+						const endorsementSlot = document.querySelector("[data-tool-endorsement-slot]");
+						if (endorsementSlot) endorsementSlot.innerHTML = endorsementChip(endorsement.count);
+						const relatedSlot = document.querySelector("[data-related-tools-slot]");
+						if (relatedSlot) relatedSlot.innerHTML = relatedToolsSection(related);
+						const neighborhoodSlot = document.querySelector("[data-neighborhood-slot]");
+						if (neighborhoodSlot) neighborhoodSlot.innerHTML = neighborhoodSection(ego);
+						const target = /** @type {HTMLElement | null} */ (document.querySelector("#ego-canvas"));
+						if (!target || !ego) return;
+						Promise.all([
+							import("../lib/organisms/force-graph.js"),
+							import("../lib/organisms/quickview.js")
+						])
+							.then(([{ forceGraph }, { openQuickView }]) => {
+								if (!stillCurrentTool() || !target.isConnected) return;
+								target.forceGraphHandle = forceGraph(target, ego, {
+									onSelect: actionHandler("tool-quick-view", openQuickView),
+									height: 320
+								});
+							})
+							.catch(() => reportFailure("tool-neighborhood"));
+					}),
+					false
+				);
+			},
+			2200
+		);
 		if (canDeleteOfficialTool) bindToolDelete(name, stillCurrentTool);
 	}
 	return { title: t("tool.docTitle", "$1 — Toolhub", tool.title), html, mount, styles: [STYLESHEET] };
@@ -1422,10 +1468,10 @@ function bindToolDelete(name, stillCurrentTool) {
 }
 
 // Tool revision history — live from /api/tools/{name}/revisions/.
-/** @param {string} name */
-export async function viewToolHistory(name) {
+/** @param {string} name @param {AbortSignal} [signal] */
+export async function viewToolHistory(name, signal) {
 	const [liveT, data] = await Promise.all([
-		getTool(name),
+		getTool(name, signal),
 		// null rather than an empty page, because those are different answers. A
 		// tool nobody has ever edited and a history the replica has never been
 		// asked to hold both used to render "No revisions recorded.", which

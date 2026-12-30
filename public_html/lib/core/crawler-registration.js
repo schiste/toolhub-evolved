@@ -38,7 +38,8 @@ export function verifyOwnershipChallenge(id) {
 	return serverWrite("POST", `/v1/toolinfo/ownership-challenges/${encodeURIComponent(id)}/verify/`);
 }
 
-export async function recentCrawlerRuns() {
-	const data = await backendGetJson("/v1/crawler/runs/");
+/** @param {AbortSignal} [signal] */
+export async function recentCrawlerRuns(signal) {
+	const data = await backendGetJson("/v1/crawler/runs/", signal);
 	return isJsonArray(data?.results) ? data.results.filter(isJsonRecord) : [];
 }

@@ -9,15 +9,15 @@ function detailPath(name) {
 	return `/v1/tools/${encodeURIComponent(name)}/`;
 }
 
-/** @param {string} name */
-export async function toolActionAudience(name) {
+/** @param {string} name @param {AbortSignal} [signal] */
+export async function toolActionAudience(name, signal) {
 	try {
-		const context = await backendGetJson(`${detailPath(name)}viewer-context/`);
+		const context = await backendGetJson(`${detailPath(name)}viewer-context/`, signal);
 		if (context?.audience === "verified_maintainer" || context?.audience === "tool_manager") {
 			return context.audience;
 		}
 	} catch {
-		reportFailure("tool-viewer");
+		if (!signal?.aborted) reportFailure("tool-viewer");
 	}
 	return "contributor";
 }
@@ -27,16 +27,16 @@ export function mayDeleteOfficialTool(audience, writable, existing) {
 	return audience === "tool_manager" && writable && existing;
 }
 
-/** @param {string} name */
-export async function toolPanels(name) {
+/** @param {string} name @param {AbortSignal} [signal] */
+export async function toolPanels(name, signal) {
 	const base = detailPath(name);
 	const [signals, media] = await Promise.all([
-		backendGetJson(`${base}signals/`).catch(() => {
-			reportFailure("tool-signals");
+		backendGetJson(`${base}signals/`, signal).catch(() => {
+			if (!signal?.aborted) reportFailure("tool-signals");
 			return null;
 		}),
-		backendGetJson(`${base}media/`).catch(() => {
-			reportFailure("tool-media");
+		backendGetJson(`${base}media/`, signal).catch(() => {
+			if (!signal?.aborted) reportFailure("tool-media");
 			return null;
 		})
 	]);

@@ -2054,3 +2054,38 @@ test("tool race: ten delete clicks cannot replay or redirect a remounted detail"
 	assert.equal(h.officialWrite.mock.calls.length, 1);
 	assert.equal(h.navigateTo.mock.calls.length, 0);
 });
+
+test.each(["frame", "idle", "fallback", "delay"])("tool exit cancels enrichment during %s", async (stage) => {
+	document.dispatchEvent(new Event("toolhub:route-render-start"));
+	h.getTool.mockResolvedValue(toolFixture("pending"));
+	const drawer = await import("../../public_html/lib/organisms/issue-drawer.js");
+	const context = vi.spyOn(drawer, "setIssueContext");
+	const cancelFrame = vi.fn();
+	const cancelIdle = vi.fn();
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+	vi.stubGlobal("requestAnimationFrame", stage === "frame" ? () => 1 : undefined);
+	vi.stubGlobal("cancelAnimationFrame", cancelFrame);
+	vi.stubGlobal("requestIdleCallback", stage === "idle" ? () => 2 : undefined);
+	vi.stubGlobal("cancelIdleCallback", cancelIdle);
+	try {
+		const view = await tool.viewTool("pending");
+		assert.equal(context.mock.calls.length, 0);
+		document.body.innerHTML = view.html;
+		view.mount();
+		assert.equal(context.mock.calls[0][0]().name, "pending");
+		if (stage === "delay") vi.advanceTimersByTime(600);
+		document.dispatchEvent(new Event("toolhub:route-render-start"));
+		if (stage === "frame") assert.deepEqual(cancelFrame.mock.calls, [[1]]);
+		if (stage === "idle") assert.deepEqual(cancelIdle.mock.calls, [[2]]);
+		assert.equal(vi.getTimerCount(), 0);
+		vi.advanceTimersByTime(3000);
+		assert.equal(h.listMemberships.mock.calls.length, 0);
+		assert.equal(h.getSimilarityIndex.mock.calls.length, 0);
+		assert.equal(h.egoGraph.mock.calls.length, 0);
+		assert.ok(h.backendGetJson.mock.calls.at(-1)[1].aborted);
+	} finally {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+		context.mockRestore();
+	}
+});
