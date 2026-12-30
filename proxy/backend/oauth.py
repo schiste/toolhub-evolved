@@ -10,6 +10,7 @@ to perform official Toolhub writes on the user's behalf.
 import logging
 import secrets
 from typing import NewType
+from urllib.parse import quote, unquote
 
 import requests
 from flask import Blueprint, jsonify, redirect, request, session, url_for
@@ -102,9 +103,18 @@ def dev_login_available() -> bool:
 def _safe_next() -> str:
     """Keep local dev-login redirects same-origin and inside the SPA."""
     value = str(request.args.get("next") or "/my-tools")
-    if not value.startswith("/") or value.startswith(("//", "/oauth/")):
+    path = unquote(value.partition("?")[0].partition("#")[0])
+    # Browsers can normalize backslashes and discard control characters.
+    # Check the decoded path while preserving the original query and fragment.
+    if (
+        not value.startswith("/")
+        or path.startswith(("//", "/oauth/"))
+        or "\\" in path
+        or any(char < " " for char in path)
+        or any(segment in {".", ".."} for segment in path.split("/"))
+    ):
         return "/my-tools"
-    return value
+    return "/" + quote(value[1:], safe="/?&=+%#;:@!$'()*,-._~")
 
 
 def _clean_dev_identity() -> tuple[str, str]:

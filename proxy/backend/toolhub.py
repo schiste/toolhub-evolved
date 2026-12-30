@@ -10,9 +10,10 @@ import math
 import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from http import HTTPStatus
 from json import dumps
 from typing import NotRequired, TypeAlias, TypedDict, TypeGuard
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import requests
 from sqlalchemy import select
@@ -341,10 +342,8 @@ def _json_or_text(resp: requests.Response) -> object:
 def api_path(path: str, *, what: str) -> str:
     """Return a normalized Toolhub API path, refusing anything outside /api/.
 
-    Shared by the anonymous read helper and the authenticated write bridge. It
-    lived only on the read side at first, which left the write side — the half
-    that carries a user's bearer grant — as the unguarded one. Both now clear the
-    same two checks:
+    Anonymous reads may use any endpoint under this prefix. Authenticated
+    requests separately construct only known endpoints in _bearer_url.
 
     1. The path stays under /api/, so neither helper can be steered at /o/token/
        or any other non-API endpoint.
@@ -433,13 +432,66 @@ def _is_json_value(value: object) -> TypeGuard[_JSON]:
     return isinstance(value, str | int | None)
 
 
+_FIXED_ENDPOINTS = {
+    ("GET", "/api/user/"): "/api/user/",
+    ("POST", "/api/tools/"): "/api/tools/",
+    ("POST", "/api/lists/"): "/api/lists/",
+    ("POST", "/api/user/favorites/"): "/api/user/favorites/",
+    ("POST", "/api/crawler/urls/"): "/api/crawler/urls/",
+}
+
+
+def _tool_segment(name: str) -> str:
+    if name in {".", ".."} or not re.fullmatch(r"[\w.~+:@-]+", name):
+        msg = "official API calls require a single tool name"
+        raise ValueError(msg)
+    return quote(name, safe="")
+
+
+def _numeric_segment(identifier: str) -> str:
+    if not re.fullmatch(r"[0-9]{1,64}", identifier):
+        msg = "official API calls require a numeric identifier"
+        raise ValueError(msg)
+    return quote(identifier, safe="")
+
+
+def _bearer_url(method: str, path: str) -> str:
+    """Only the configured HTTPS origin and explicit bridge endpoints may receive grants."""
+    origin = base_url()
+    if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]{1,5})?", origin):
+        msg = "Toolhub API base must be an HTTPS origin"
+        raise ValueError(msg)
+    # Construct every route from literals. Never forward the supplied URL or
+    # path, even when it begins with the expected prefix.
+    fixed = _FIXED_ENDPOINTS.get((method, path))
+    if fixed:
+        return origin + fixed
+    match method, path.split("/"):
+        case "GET", ["", "api", "users", identifier, ""]:
+            endpoint = f"/api/users/{_numeric_segment(identifier)}/"
+        case "PUT" | "DELETE", ["", "api", "tools", name, ""]:
+            endpoint = f"/api/tools/{_tool_segment(name)}/"
+        case "PUT", ["", "api", "tools", name, "annotations", ""]:
+            endpoint = f"/api/tools/{_tool_segment(name)}/annotations/"
+        case "PUT" | "DELETE", ["", "api", "lists", identifier, ""]:
+            endpoint = f"/api/lists/{_numeric_segment(identifier)}/"
+        case "DELETE", ["", "api", "user", "favorites", name, ""]:
+            endpoint = f"/api/user/favorites/{_tool_segment(name)}/"
+        case "DELETE", ["", "api", "crawler", "urls", identifier, ""]:
+            endpoint = f"/api/crawler/urls/{_numeric_segment(identifier)}/"
+        case _:
+            msg = "official API calls are limited to supported Toolhub endpoints"
+            raise ValueError(msg)
+    return origin + endpoint
+
+
 def request_with_token(method: str, path: str, *, access_token: str, json: object | None = None) -> tuple[object, int]:
     """Call the official Toolhub API with a supplied OAuth access token.
 
     Raises ValueError for a path that leaves /api/; callers surface that as a
     400 rather than letting a scope-escaping write reach Toolhub.
     """
-    url = f"{base_url()}{api_path(path, what='official API calls')}"
+    url = _bearer_url(method, path)
     try:
         if not _is_json_value(json):
             msg = "invalid official JSON body"
@@ -453,8 +505,11 @@ def request_with_token(method: str, path: str, *, access_token: str, json: objec
         headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
         json=json,
         timeout=REQUEST_TIMEOUT,
+        allow_redirects=False,
     )
     try:
+        if HTTPStatus.MULTIPLE_CHOICES <= resp.status_code < HTTPStatus.BAD_REQUEST:
+            raise ToolhubAPIError(HTTPStatus.BAD_GATEWAY, {"message": "unexpected Toolhub redirect"})
         if resp.status_code == HTTP_NO_CONTENT:
             return {"ok": True}, HTTP_NO_CONTENT
         payload = _json_or_text(resp)

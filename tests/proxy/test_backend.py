@@ -7648,6 +7648,29 @@ def test_dev_login_sanitizes_redirects_and_identity(client, monkeypatch):
     assert client.get("/v1/user/").get_json()["username"] == "Env Dev"
 
 
+@pytest.mark.parametrize(
+    ("target", "location"),
+    [
+        ("/", "/"),
+        ("/tools/demo?tab=about&item=a%2Fb#details", "/tools/demo?tab=about&item=a%2Fb#details"),
+        ("/search?q=a+b&q=x", "/search?q=a+b&q=x"),
+        ("//other.example/", "/my-tools"),
+        ("/\\other.example/", "/my-tools"),
+        ("/%5Cother.example/", "/my-tools"),
+        ("/%2Fother.example/", "/my-tools"),
+        ("/\t/other.example/", "/my-tools"),
+        ("/oauth/login", "/my-tools"),
+        ("/tools/%2e%2e/oauth/login", "/my-tools"),
+    ],
+)
+def test_dev_login_local_target(client, monkeypatch, target, location):
+    monkeypatch.setenv("TOOLHUB_INSECURE_COOKIES", "1")
+    monkeypatch.setenv("TOOLHUB_DEV_LOGIN", "1")
+    response = client.get("/oauth/dev-login", query_string={"next": target})
+    assert response.status_code == 302
+    assert response.headers["Location"] == location
+
+
 def test_oauth_login_unconfigured(client, monkeypatch):
     monkeypatch.delenv("TOOLHUB_OAUTH_CLIENT_ID", raising=False)
     monkeypatch.delenv("TOOLHUB_OAUTH_CLIENT_SECRET", raising=False)
