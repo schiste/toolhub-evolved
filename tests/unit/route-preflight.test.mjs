@@ -10,20 +10,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { routeHints, shellScript } from "./route-shell.mjs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { apiGet, clearApiCache, READ_TIMEOUT_MS } from "../../public_html/lib/core/api.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-
-/** The hint table exactly as the shell ships it. */
-function routeHints() {
-	const html = fs.readFileSync(path.join(ROOT, "public_html/index.html"), "utf8");
-	const island = html.match(/<script type="application\/json" id="route-hints">([\s\S]*?)<\/script>/);
-	assert.ok(island, "index.html no longer carries a route-hints table");
-	return JSON.parse(island[1]);
-}
-
 const realFetch = globalThis.fetch;
 
 /** Every url the app asks for while rendering `path`, in order. */
@@ -88,9 +80,9 @@ test("every hinted route names a view module that exists", () => {
 
 // Exercise the shipped inline script before the module claims its response.
 function startShellRead(fetcher) {
-	const html = fs.readFileSync(path.join(ROOT, "public_html/index.html"), "utf8");
+	const selector = "script:not([src]):not([type])";
 	const shell = { addEventListener: vi.fn() };
-	runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
+	runInNewContext(shellScript(selector), {
 		window: shell,
 		location: { pathname: "/recent" },
 		document: {
@@ -163,4 +155,14 @@ test("claiming a shell request retires its expiry and transfers the controller t
 		vi.unstubAllGlobals();
 		vi.useRealTimers();
 	}
+});
+
+test("shell script selection respects tag case and excludes external code", () => {
+	assert.equal(
+		shellScript(
+			"script:not([src]):not([type])",
+			'<SCRIPT src="a.js"></SCRIPT><ScRiPt nonce="abc">example()</SCRIPT>'
+		),
+		"example()"
+	);
 });

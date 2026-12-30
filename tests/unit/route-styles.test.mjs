@@ -19,6 +19,7 @@
 // one of them costs a round-trip on that route's first paint without breaking
 // anything visibly.
 import assert from "node:assert/strict";
+import { routeHints } from "./route-shell.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -227,10 +228,7 @@ test("a route hint preloads the same stylesheet url the router requests", () => 
 	// two cache entries: the browser fetches twice, the preload is wasted, and
 	// the page still pays the round-trip it was supposed to avoid. Nothing about
 	// that is visible short of reading a waterfall.
-	const html = fs.readFileSync(path.join(ROOT, "public_html/index.html"), "utf8");
-	const island = html.match(/<script type="application\/json" id="route-hints">([\s\S]*?)<\/script>/);
-	assert.ok(island, "index.html no longer carries a route-hints table");
-	for (const [routePath, hint] of Object.entries(JSON.parse(island[1]))) {
+	for (const [routePath, hint] of Object.entries(routeHints())) {
 		if (!hint.css) continue;
 		const specifier = `./${hint.module.replace("views/", "")}`;
 		assert.equal(
