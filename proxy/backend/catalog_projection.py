@@ -9,7 +9,7 @@ import math
 import re
 from collections import defaultdict
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 from urllib.parse import urlparse
 
 from sqlalchemy import delete, func, select
@@ -55,6 +55,20 @@ from backend.sync import (
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
+
+
+class _ProjectionSource(TypedDict):
+    payload: dict[str, object]
+    source: str
+    url: str | None
+    observed: datetime | None
+    lane: NotRequired[str]
+    revisionId: NotRequired[int]
+    ownerProof: NotRequired[dict[str, str]]
+    baseSourceValues: NotRequired[dict[str, object]]
+    currentSourceValues: NotRequired[dict[str, object]]
+    conflictFields: NotRequired[list[str]]
+
 
 _log = logging.getLogger(__name__)
 
@@ -297,15 +311,15 @@ ANALYZER_FACET_FIELDS = (
 )
 
 
-def _clean_name(value: Any) -> str:  # noqa: ANN401 - job/API input
+def _clean_name(value: object) -> str:
     return str(value or "").strip()[:255]
 
 
-def _clean_text(value: Any) -> str:  # noqa: ANN401 - public metadata
+def _clean_text(value: object) -> str:
     return " ".join(str(value or "").split()).strip()
 
 
-def _has_value(value: Any) -> bool:  # noqa: ANN401 - public metadata
+def _has_value(value: object) -> bool:
     if value is None:
         return False
     if isinstance(value, str):
@@ -315,7 +329,7 @@ def _has_value(value: Any) -> bool:  # noqa: ANN401 - public metadata
     return True
 
 
-def _value_text(value: Any) -> str:  # noqa: ANN401 - structured public metadata
+def _value_text(value: object) -> str:
     """Return searchable/display text without destroying structured values."""
     if isinstance(value, dict):
         preferred = []
@@ -331,14 +345,14 @@ def _value_text(value: Any) -> str:  # noqa: ANN401 - structured public metadata
     return _clean_text(value)
 
 
-def _value_key(value: Any) -> str:  # noqa: ANN401 - structured public metadata
+def _value_key(value: object) -> str:
     """Build a stable comparison key while retaining the original value."""
     if isinstance(value, dict | list):
         return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str).casefold()
     return _value_text(value).casefold()
 
 
-def _values(value: Any) -> list[Any]:  # noqa: ANN401 - public metadata
+def _values(value: object) -> list[object]:
     if isinstance(value, list):
         return [item for item in value if _has_value(item)]
     return [value] if _has_value(value) else []
@@ -348,7 +362,7 @@ def _iso(value: datetime | None) -> str:
     return value.isoformat(timespec="seconds") + "Z" if value is not None else ""
 
 
-def _localized_text(value: Any) -> str:  # noqa: ANN401 - localized Toolhub fields
+def _localized_text(value: object) -> str:
     if isinstance(value, dict):
         for key in ("en", "mul"):
             if text := _clean_text(value.get(key)):
@@ -359,7 +373,7 @@ def _localized_text(value: Any) -> str:  # noqa: ANN401 - localized Toolhub fiel
     return _clean_text(value)
 
 
-def _url_validation(value: Any) -> dict[str, Any]:  # noqa: ANN401 - public metadata
+def _url_validation(value: object) -> dict[str, object]:
     text = _clean_text(value)
     if not text:
         return {"valid": True, "state": "empty"}
@@ -375,7 +389,7 @@ def _url_validation(value: Any) -> dict[str, Any]:  # noqa: ANN401 - public meta
     return {"valid": True, "state": "syntax_valid"}
 
 
-def field_validation(field: str, value: Any) -> dict[str, Any]:  # noqa: ANN401 - public metadata
+def field_validation(field: str, value: object) -> dict[str, object]:
     """Validate direct and localized URL claims without flattening their shape."""
     if field not in URL_FIELDS:
         return {"valid": True, "state": "accepted"}
@@ -387,7 +401,7 @@ def field_validation(field: str, value: Any) -> dict[str, Any]:  # noqa: ANN401 
     return _url_validation(value)
 
 
-def _casefold_deduped_list(raw: list[Any]) -> list[str]:
+def _casefold_deduped_list(raw: list[object]) -> list[str]:
     """Bound a curated list value, deduping casefolded but keeping the first spelling.
 
     Facet rows are unique on the casefolded value, so "OCR" and "ocr" would
@@ -403,11 +417,11 @@ def _casefold_deduped_list(raw: list[Any]) -> list[str]:
     return clean[:50]
 
 
-def validate_curation_patch(value: Any) -> tuple[dict[str, Any], list[dict[str, str]]]:  # noqa: ANN401
+def validate_curation_patch(value: object) -> tuple[dict[str, object], list[dict[str, str]]]:
     """Bound and validate a proposed public correction before persistence."""
     if not isinstance(value, dict):
         return {}, [{"field": "patch", "message": "patch must be an object"}]
-    patch: dict[str, Any] = {}
+    patch: dict[str, object] = {}
     errors: list[dict[str, str]] = []
     for field, raw in value.items():
         if field not in PROJECTED_FIELDS:
@@ -446,14 +460,14 @@ def _same_origin_toolinfo(tool_url: str, source_url: str) -> bool:
     return (tool.scheme, tool.hostname, tool_port) == (source.scheme, source.hostname, source_port)
 
 
-def _report_patch(row: SourceAnalysisReport | None) -> dict[str, Any]:
+def _report_patch(row: SourceAnalysisReport | None) -> dict[str, object]:
     report = row.report if row is not None and isinstance(row.report, dict) else {}
-    suggestions = report.get("suggestions") if isinstance(report.get("suggestions"), dict) else {}
-    patch = suggestions.get("toolinfoPatch")
+    suggestions = report.get("suggestions")
+    patch = suggestions.get("toolinfoPatch") if isinstance(suggestions, dict) else None
     return patch if isinstance(patch, dict) else {}
 
 
-def _latest_reports(s: Any, names: list[str]) -> dict[str, SourceAnalysisReport]:  # noqa: ANN401
+def _latest_reports(s: Session, names: list[str]) -> dict[str, SourceAnalysisReport]:
     """Get the newest report per tool, handling NULL timestamps correctly.
 
     Uses NULLs-last ordering to prefer reviewed_at over created_at,
@@ -501,7 +515,7 @@ def _latest_report_times(s: Session) -> dict[str, datetime]:
     return {row.tool_name: row.latest_timestamp for row in rows if row.tool_name}
 
 
-def _add_inference_sources(s: Session, names: list[str], sources: dict[str, list[dict[str, Any]]]) -> None:
+def _add_inference_sources(s: Session, names: list[str], sources: dict[str, list[_ProjectionSource]]) -> None:
     """Add what a model read off each tool's source, where the reading still holds.
 
     Its own function rather than another block in `_sources_by_tool`: every
@@ -537,7 +551,7 @@ def _add_inference_sources(s: Session, names: list[str], sources: dict[str, list
     _add_gadget_inference_sources(s, names, sources)
 
 
-def _add_gadget_inference_sources(s: Session, names: list[str], sources: dict[str, list[dict[str, Any]]]) -> None:
+def _add_gadget_inference_sources(s: Session, names: list[str], sources: dict[str, list[_ProjectionSource]]) -> None:
     """Add the keywords a model read off each gadget's own description.
 
     Split from the user-script arm rather than folded into it because the two
@@ -588,7 +602,7 @@ def _add_gadget_inference_sources(s: Session, names: list[str], sources: dict[st
         )
 
 
-def _talk_venue(record: dict[str, Any], row_source: str, tool_url: str) -> str:
+def _talk_venue(record: dict[str, object], row_source: str, tool_url: str) -> str:
     """Return where a wiki-hosted tool's problems get reported, or "".
 
     Only the two wiki lanes have one. A Toolhub tool either names its own bug
@@ -614,7 +628,9 @@ def _talk_venue(record: dict[str, Any], row_source: str, tool_url: str) -> str:
     return ""
 
 
-def _derived_wiki_sources(record: dict[str, Any], row_source: str, observed: datetime | None) -> list[dict[str, Any]]:
+def _derived_wiki_sources(
+    record: dict[str, object], row_source: str, observed: datetime | None
+) -> list[_ProjectionSource]:
     """Return what hosting on a wiki already implies, as sources.
 
     Neither is a claim the record makes; both are the page itself. A user
@@ -628,7 +644,7 @@ def _derived_wiki_sources(record: dict[str, Any], row_source: str, observed: dat
     ordered pass over every source and stays readable only while it reads as a
     list of sources rather than of derivations.
     """
-    derived: list[dict[str, Any]] = []
+    derived: list[_ProjectionSource] = []
     tool_url = _clean_text(record.get("url"))
     if not _url_validation(tool_url)["valid"]:
         tool_url = ""
@@ -651,7 +667,7 @@ def _derived_wiki_sources(record: dict[str, Any], row_source: str, observed: dat
     return derived
 
 
-def _source_value_fingerprint(value: Any) -> str | tuple[str, ...]:  # noqa: ANN401 - canonical cache JSON
+def _source_value_fingerprint(value: object) -> str | tuple[str, ...]:
     """Compare census lists without treating a harmless list reordering as a conflict."""
     if isinstance(value, list):
         return tuple(
@@ -687,8 +703,8 @@ def owner_curation_conflicts(canonical: CanonicalToolCache | None, row: CatalogC
 
 def _sources_by_tool(  # noqa: C901 - source joins stay explicit and auditable.
     s: Session, names: list[str], reports: dict[str, SourceAnalysisReport] | None = None
-) -> dict[str, list[dict[str, Any]]]:
-    sources: dict[str, list[dict[str, Any]]] = defaultdict(list)
+) -> dict[str, list[_ProjectionSource]]:
+    sources: dict[str, list[_ProjectionSource]] = defaultdict(list)
     canonical_rows = list(
         s.execute(select(CanonicalToolCache).where(CanonicalToolCache.tool_name.in_(names))).scalars()
     )
@@ -717,28 +733,32 @@ def _sources_by_tool(  # noqa: C901 - source joins stay explicit and auditable.
         .where(ToolinfoSourceItem.tool_name.in_(names), ToolinfoSource.valid.is_(True))
         .order_by(ToolinfoSource.official_id.is_(None), ToolinfoSource.official_id, ToolinfoSource.id)
     ).all()
-    for item, source in crawler_rows:
+    for item, crawler in crawler_rows:
         if isinstance(item.payload, dict):
             sources[item.tool_name].append(
                 {
                     "payload": item.payload,
                     "source": SOURCE_CRAWLER,
                     "url": item.source_url,
-                    "observed": source.last_fetched_at or item.last_seen_at,
+                    "observed": crawler.last_fetched_at or item.last_seen_at,
                 }
             )
 
     discoveries = s.execute(
         select(ToolinfoDiscovery).where(ToolinfoDiscovery.tool_name.in_(names), ToolinfoDiscovery.status == "found")
     ).scalars()
-    for row in discoveries:
-        if isinstance(row.payload, dict) and row.toolinfo_url and _same_origin_toolinfo(row.tool_url, row.toolinfo_url):
-            sources[row.tool_name].append(
+    for discovery in discoveries:
+        if (
+            isinstance(discovery.payload, dict)
+            and discovery.toolinfo_url
+            and _same_origin_toolinfo(discovery.tool_url, discovery.toolinfo_url)
+        ):
+            sources[discovery.tool_name].append(
                 {
-                    "payload": row.payload,
+                    "payload": discovery.payload,
                     "source": SOURCE_DISCOVERY,
-                    "url": row.toolinfo_url,
-                    "observed": row.checked_at,
+                    "url": discovery.toolinfo_url,
+                    "observed": discovery.checked_at,
                 }
             )
 
@@ -771,14 +791,14 @@ def _sources_by_tool(  # noqa: C901 - source joins stay explicit and auditable.
         )
         .order_by(CatalogCuration.modified_at, CatalogCuration.id)
     ).scalars()
-    for row in curations:
-        if isinstance(row.patch, dict) and row.edit_kind != CURATION_KIND_WIKI_USERSCRIPT_OWNER:
-            sources[row.tool_name].append(
+    for curation in curations:
+        if isinstance(curation.patch, dict) and curation.edit_kind != CURATION_KIND_WIKI_USERSCRIPT_OWNER:
+            sources[curation.tool_name].append(
                 {
-                    "payload": row.patch,
+                    "payload": curation.patch,
                     "source": SOURCE_CURATION,
-                    "url": f"/v1/catalog/curations/{row.id}/",
-                    "observed": row.reviewed_at or row.modified_at,
+                    "url": f"/v1/catalog/curations/{curation.id}/",
+                    "observed": curation.reviewed_at or curation.modified_at,
                 }
             )
 
@@ -791,7 +811,7 @@ def _append_owner_curation_sources(
     s: Session,
     names: list[str],
     canonical_by_name: dict[str, CanonicalToolCache],
-    sources: dict[str, list[dict[str, Any]]],
+    sources: dict[str, list[_ProjectionSource]],
 ) -> None:
     """Append approved owner revisions only while their wiki source is current."""
     owner_curations = s.execute(
@@ -829,7 +849,7 @@ def _append_owner_curation_sources(
         )
 
 
-def _lift_annotations(payload: dict[str, Any]) -> dict[str, Any]:
+def _lift_annotations(payload: dict[str, object]) -> dict[str, object]:
     """Apply Toolhub's core-over-annotation fallback at the merge boundary."""
     annotations = payload.get("annotations")
     if not isinstance(annotations, dict):
@@ -842,7 +862,7 @@ def _lift_annotations(payload: dict[str, Any]) -> dict[str, Any]:
     return {**payload, **lifted} if lifted else payload
 
 
-def _canonical_wikis(values: list[Any], dbnames: dict[str, str]) -> list[Any]:
+def _canonical_wikis(values: list[object], dbnames: dict[str, str]) -> list[object]:
     """Rewrite every spelling of a wiki to its dbname.
 
     Applied to the values rather than to one source, because every source
@@ -861,8 +881,8 @@ def _canonical_wikis(values: list[Any], dbnames: dict[str, str]) -> list[Any]:
 
 
 def _field_evidence(
-    field: str, values: list[Any], source_row: dict[str, Any], source: str, observed: str
-) -> list[dict[str, Any]]:
+    field: str, values: list[object], source_row: _ProjectionSource, source: str, observed: str
+) -> list[dict[str, object]]:
     """Build validated evidence entries while retaining the original value shape."""
     entries = []
     for value in values:
@@ -895,9 +915,9 @@ def _field_evidence(
 
 
 def _apply_curation_overlay(
-    effective: dict[str, Any],
-    evidence: dict[str, list[dict[str, Any]]],
-    curations: dict[str, Any],
+    effective: dict[str, object],
+    evidence: dict[str, list[dict[str, object]]],
+    curations: dict[str, object],
     source: str,
 ) -> None:
     """Apply validated local corrections without changing their evidence."""
@@ -908,8 +928,8 @@ def _apply_curation_overlay(
 
 
 def _owner_clear_evidence(
-    field: str, payload: dict[str, Any], source_row: dict[str, Any], observed: str
-) -> dict[str, Any]:
+    field: str, payload: dict[str, object], source_row: _ProjectionSource, observed: str
+) -> dict[str, object]:
     """Record an approved owner revision that intentionally clears one field."""
     entry = _field_evidence(field, [payload[field]], source_row, SOURCE_OWNER_CURATION, observed)[0]
     entry.update({"cleared": True, "valid": True, "state": "cleared"})
@@ -919,10 +939,10 @@ def _owner_clear_evidence(
 
 def _record_curation_overlay(
     field: str,
-    payload: dict[str, Any],
+    payload: dict[str, object],
     source: str,
-    source_row: dict[str, Any],
-    curation_overlays: dict[str, dict[str, Any]],
+    source_row: _ProjectionSource,
+    curation_overlays: dict[str, dict[str, object]],
 ) -> None:
     """Record the local overlay allowed to replace one field."""
     target = curation_overlays.get(source)
@@ -931,13 +951,13 @@ def _record_curation_overlay(
 
 
 def _assemble(  # noqa: C901, PLR0912 - precedence and evidence must remain in one ordered pass.
-    name: str, sources: list[dict[str, Any]], dbnames: dict[str, str] | None = None
+    name: str, sources: list[_ProjectionSource], dbnames: dict[str, str] | None = None
 ) -> tuple[dict, dict, dict, dict]:
-    effective: dict[str, Any] = {"name": name}
-    evidence: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    effective: dict[str, object] = {"name": name}
+    evidence: dict[str, list[dict[str, object]]] = defaultdict(list)
     source_timestamps: dict[str, str] = {}
-    curations: dict[str, Any] = {}
-    owner_curations: dict[str, Any] = {}
+    curations: dict[str, object] = {}
+    owner_curations: dict[str, object] = {}
     curation_overlays = {SOURCE_CURATION: curations, SOURCE_OWNER_CURATION: owner_curations}
 
     # Every asserting source is read before any fill-only one. `effective` keeps
@@ -996,7 +1016,7 @@ def _assemble(  # noqa: C901, PLR0912 - precedence and evidence must remain in o
     # generated values without changing the canonical row or official Toolhub.
     _apply_curation_overlay(effective, evidence, owner_curations, SOURCE_OWNER_CURATION)
 
-    validation: dict[str, dict[str, Any]] = {}
+    validation: dict[str, dict[str, object]] = {}
     for field, rows in evidence.items():
         current_values = {_value_key(item) for item in _values(effective.get(field))}
         for item in rows:
@@ -1015,7 +1035,7 @@ def _assemble(  # noqa: C901, PLR0912 - precedence and evidence must remain in o
     return effective, dict(evidence), validation, source_timestamps
 
 
-def _search_text(record: dict[str, Any]) -> str:
+def _search_text(record: dict[str, object]) -> str:
     parts = [record.get("name"), _localized_text(record.get("title")), _localized_text(record.get("description"))]
     parts.extend(_value_text(value) for field in LIST_FIELDS for value in _values(record.get(field)))
     return "\n".join(part for part in (_clean_text(value) for value in parts) if part).casefold()[:12000]
@@ -1063,7 +1083,7 @@ def _analyzer_facets(report: dict | None) -> list[tuple[str, str, str, int]]:
             # finding the analyzer would not publish must not become queryable
             # with certainty 0 attached.
             try:
-                confidence_float = float(entry.get("confidence"))
+                confidence_float = float(entry.get("confidence", ""))
                 if not math.isfinite(confidence_float):
                     continue
                 confidence_float = max(0.0, min(1.0, confidence_float))
@@ -1085,7 +1105,7 @@ def _analyzer_facets(report: dict | None) -> list[tuple[str, str, str, int]]:
 
 
 def _emit_analyzer_facets(
-    s: Any,  # noqa: ANN401
+    s: Session,
     name: str,
     report: SourceAnalysisReport,
     now: datetime,
@@ -1123,7 +1143,7 @@ def _emit_analyzer_facets(
         _log.warning("Failed to emit analyzer facets for %s report %s", name, report.id)
 
 
-def _replace_facets(s: Any, name: str, record: dict, provenance: dict, now: datetime) -> None:  # noqa: ANN401
+def _replace_facets(s: Session, name: str, record: dict, provenance: dict, now: datetime) -> None:
     """Emit declared facets for the tool from the merged effective record.
 
     Analyzer facets are emitted separately via _emit_analyzer_facets.
@@ -1163,11 +1183,12 @@ def _replace_facets(s: Any, name: str, record: dict, provenance: dict, now: date
             )
 
 
-def _preserve_url_checks(record: dict, validation: dict, previous: Any) -> dict:  # noqa: ANN401
+def _preserve_url_checks(record: dict, validation: dict, previous: object) -> dict:
     """Carry a probe result forward only while its effective URL is unchanged."""
-    old = previous if isinstance(previous, dict) else {}
+    old: dict[str, object] = previous if isinstance(previous, dict) else {}
     for field in PROBED_URL_FIELDS:
-        prior = old.get(field) if isinstance(old.get(field), dict) else {}
+        stored = old.get(field)
+        prior = stored if isinstance(stored, dict) else {}
         value = _clean_text(record.get(field))
         if value and prior.get("checkedValue") == value:
             validation.setdefault(field, {}).update(
@@ -1359,7 +1380,7 @@ def refresh_candidates(limit: int = MAX_REFRESH_TOOLS) -> dict[str, int]:
     return summary
 
 
-def projection_payload(name: str) -> dict[str, Any] | None:
+def projection_payload(name: str) -> dict[str, object] | None:
     clean = _clean_name(name)
     if not clean:
         return None

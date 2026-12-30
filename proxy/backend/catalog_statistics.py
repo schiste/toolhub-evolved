@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, TypeVarTuple
 
 from sqlalchemy import select
 
@@ -36,6 +36,9 @@ from backend.sync import (
 from backend.toolinfo_authors import author_assertions
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from sqlalchemy import Select
     from sqlalchemy.orm import Session
 
 SNAPSHOT_KEY = "catalog_statistics_v1"
@@ -80,13 +83,13 @@ RECENCY_BUCKETS = (
 )
 
 
-def _has_value(value: Any) -> bool:  # noqa: ANN401 - canonical public JSON
+def _has_value(value: object) -> bool:
     if isinstance(value, str):
         return bool(value.strip())
     return value not in (None, [], {})
 
 
-def _parse_date(value: Any) -> datetime | None:  # noqa: ANN401 - canonical public JSON
+def _parse_date(value: object) -> datetime | None:
     if not value:
         return None
     try:
@@ -109,14 +112,14 @@ class _YearHistogram:
         self._years: Counter[str] = Counter()
         self._unknown = 0
 
-    def add(self, value: Any) -> None:  # noqa: ANN401 - canonical public JSON
+    def add(self, value: object) -> None:
         parsed = _parse_date(value)
         if parsed is None:
             self._unknown += 1
         else:
             self._years[str(parsed.year)] += 1
 
-    def rows(self) -> list[dict[str, Any]]:
+    def rows(self) -> list[dict[str, object]]:
         rows = [{"key": year, "label": year, "count": count} for year, count in sorted(self._years.items())]
         if self._unknown:
             rows.append({"key": "unknown", "label": "Date unavailable", "count": self._unknown})
@@ -138,7 +141,7 @@ class _RecencyHistogram:
         self._now = now
         self._counts: Counter[str] = Counter()
 
-    def add(self, value: Any) -> None:  # noqa: ANN401 - canonical public JSON
+    def add(self, value: object) -> None:
         parsed = _parse_date(value)
         if parsed is None:
             self._counts["unknown"] += 1
@@ -150,7 +153,7 @@ class _RecencyHistogram:
                 return
         self._counts["olderThan3Years"] += 1
 
-    def rows(self) -> list[dict[str, Any]]:
+    def rows(self) -> list[dict[str, object]]:
         rows = [{"key": key, "label": label, "count": self._counts[key]} for key, label, _bound in RECENCY_BUCKETS]
         rows.extend(
             (
@@ -165,7 +168,7 @@ def _attribution_funnel(
     session: Session,
     labels: set[str],
     publishable_person_ids: set[int],
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Classify unresolved labels by the rule that could still resolve them.
 
     Outcome counts say how many labels are unresolved. They cannot say
@@ -185,7 +188,7 @@ def _attribution_funnel(
     ingest pipeline, and read the same under every lens.
     """
     account_counts: Counter[str] = Counter(
-        _stream(session, select(ToolhubAccountProjection.normalized_username)).scalars()
+        username for (username,) in _stream(session, select(ToolhubAccountProjection.normalized_username))
     )
     handle_people: dict[str, set[int]] = {}
     for person_id, normalized in _stream(
@@ -197,7 +200,7 @@ def _attribution_funnel(
     ):
         if person_id in publishable_person_ids and normalized:
             handle_people.setdefault(normalized, set()).add(person_id)
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for label in labels:
         accounts = account_counts.get(label, 0)
         if accounts == 1:
@@ -247,7 +250,10 @@ def _coverage(count: int, total: int) -> dict[str, int]:
     }
 
 
-def _stream(session: Session, statement: Any) -> Any:  # noqa: ANN401 - SQLAlchemy select/result
+_Columns = TypeVarTuple("_Columns")
+
+
+def _stream(session: Session, statement: Select[*_Columns]) -> Iterable[tuple[*_Columns]]:
     """Iterate a query in batches instead of buffering the whole result set.
 
     Every caller here reduces rows to counters and small name sets, so the
@@ -298,14 +304,14 @@ def _relationship_statistics(
     tool_names: set[str],
     checked_at: datetime,
     publishable_person_ids: set[int],
-) -> tuple[dict[str, set[str]], dict[str, Counter[str]], dict[str, Any]]:
+) -> tuple[dict[str, set[str]], dict[str, Counter[str]], dict[str, object]]:
     """Count tool, person, row, transition, and freshness units separately."""
     roles = (PERSON_REL_AUTHOR, PERSON_REL_MAINTAINER)
     verified_by_role: dict[str, set[str]] = {role: set() for role in roles}
     verified_people_by_role: dict[str, set[int]] = {role: set() for role in roles}
     status_counts: dict[str, Counter[str]] = {role: Counter() for role in roles}
     linked_people: set[int] = set()
-    newly_verified = {
+    newly_verified: dict[str, dict[str, set[str]]] = {
         "last24Hours": {role: set() for role in roles},
         "last7Days": {role: set() for role in roles},
     }
@@ -425,7 +431,7 @@ class _LensAccumulator:
         self.modified_by_year = _YearHistogram()
         self.modified_recency = _RecencyHistogram(checked_at)
 
-    def add(self, tool_name: str, record: dict[str, Any], *, has_author: bool) -> None:
+    def add(self, tool_name: str, record: dict[str, object], *, has_author: bool) -> None:
         """Fold one already-decoded record into this lens."""
         self.tool_names.add(tool_name)
         self.listed_authors += has_author
@@ -563,7 +569,7 @@ def _unresolved_attribution(session: Session, tool_names: set[str], naive_now: d
     return _UnresolvedAttribution(author_tools=author_tools, labels=labels, tools=tools)
 
 
-def _source_statistics(session: Session) -> dict[str, Any]:
+def _source_statistics(session: Session) -> dict[str, object]:
     """Summarize toolinfo feeds and whatever attestation each one carries."""
     attestations = {
         source_id: (status, classification)
@@ -609,7 +615,7 @@ class _Shared(NamedTuple):
 
     publishable_person_ids: set[int]
     quality_counts: Counter[str]
-    sources: dict[str, Any]
+    sources: dict[str, object]
 
 
 def _lens_document(
@@ -617,7 +623,7 @@ def _lens_document(
     catalog: _CatalogTotals,
     checked_at: datetime,
     shared: _Shared,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Assemble every block of the page for one lens's set of tools.
 
     Each helper here already narrows on ``tool_names``, so a lens is not a
@@ -678,7 +684,7 @@ def _lens_document(
     }
 
 
-def build_snapshot(session: Session, *, now: datetime | None = None) -> dict[str, Any]:
+def build_snapshot(session: Session, *, now: datetime | None = None) -> dict[str, object]:
     """Build one deterministic statistics document from local projections.
 
     The document is the ``all`` lens, with the other two beside it under
@@ -720,7 +726,7 @@ def build_snapshot(session: Session, *, now: datetime | None = None) -> dict[str
     }
 
 
-def snapshot(*, force: bool = False) -> dict[str, Any]:
+def snapshot(*, force: bool = False) -> dict[str, object]:
     """Return the shared cached snapshot, preferring a stale one to a rebuild.
 
     The rebuild reads the whole catalog, so whoever pays for it waits seconds
@@ -747,7 +753,7 @@ def snapshot(*, force: bool = False) -> dict[str, Any]:
     )
 
 
-def refresh() -> dict[str, Any]:
+def refresh() -> dict[str, object]:
     """Rebuild and store the snapshot on behalf of the statistics-refresh job.
 
     Separate from ``snapshot(force=True)`` because a job that loses the lock
@@ -764,8 +770,12 @@ def refresh() -> dict[str, Any]:
     if not stored:
         return {"stored": False, "reason": "another refresh holds the lock"}
     assert payload is not None  # noqa: S101 - stored implies a built payload
+    catalog = payload["catalog"]
+    if not isinstance(catalog, dict):
+        message = "catalog summary must be an object"
+        raise TypeError(message)
     return {
         "stored": True,
         "generatedAt": payload["generatedAt"],
-        "totalTools": payload["catalog"]["totalTools"],
+        "totalTools": catalog["totalTools"],
     }

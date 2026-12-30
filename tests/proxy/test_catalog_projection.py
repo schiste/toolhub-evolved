@@ -2351,3 +2351,11 @@ def test_owner_curation_is_not_projected_for_a_non_wiki_canonical_source():
         item["source"] == catalog_projection.SOURCE_OWNER_CURATION
         for item in projection["provenance"]["title"]
     )
+
+
+def test_patch_keeps_valid_list_fields_beside_invalid_scalar_and_unknown_key():
+    patch, errors = catalog_projection.validate_curation_patch(
+        {"keywords": [" First ", "FIRST", "second"], "url": "not-a-url", "bogus": 5}
+    )
+    assert patch == {"keywords": ["First", "second"]}
+    assert [error["field"] for error in errors] == ["url", "bogus"]

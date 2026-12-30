@@ -1085,3 +1085,11 @@ def test_a_request_that_loses_the_rebuild_lock_serves_stale_rather_than_rebuildi
 
     # The stale copy, not a rebuild: one tool, not two.
     assert payload["catalog"]["totalTools"] == 1
+
+
+def test_refresh_rejects_malformed_catalog_summary(monkeypatch):
+    monkeypatch.setattr(
+        catalog_statistics.snapshot_cache, "refresh", lambda **_: (True, {"generatedAt": "", "catalog": []})
+    )
+    with pytest.raises(TypeError, match="catalog"):
+        catalog_statistics.refresh()
