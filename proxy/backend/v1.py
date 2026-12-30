@@ -46,6 +46,7 @@ from backend.author_claims import (
     SignedToolinfoProvider,
     ToolforgeMaintainerProvider,
 )
+from backend.failure_reporting import report_failure
 from backend.models import (
     ToolRecord,
     utcnow,
@@ -58,7 +59,6 @@ from backend.security import current_user_id, login_required, write_guard
 from backend.sync import (
     SOURCE_LOCAL,
     SYNC_EVOLVED_REAL,
-    clean_error,
     clean_int,
 )
 
@@ -215,8 +215,10 @@ def _feed_payload(path: str, params: dict[str, str | int] | None = None) -> list
     return activity_privacy.public_activity_rows(public_rows) if path.rstrip("/") == "/api/recent" else public_rows
 
 
-def _upstream_feed_error(exc: Exception) -> Response:
-    resp = jsonify({"error": "feed upstream unavailable", "detail": clean_error(str(exc))})
+def _upstream_feed_error() -> Response:
+    report_failure("read_feed")
+    resp = jsonify({"error": "feed upstream unavailable", "detail": "Local catalog unavailable."})
+    resp.headers["Cache-Control"] = "no-store"
     resp.status_code = common.HTTP_BAD_GATEWAY
     return resp
 
@@ -283,8 +285,8 @@ def feed_recent() -> Response:
     """RSS feed for official Toolhub recent changes."""
     try:
         rows = _feed_payload("/api/recent/", {"page_size": RSS_FEED_PAGE_SIZE})
-    except Exception as exc:  # noqa: BLE001 - feed readers need a clear 502 payload.
-        return _upstream_feed_error(exc)
+    except Exception:  # noqa: BLE001 - feed readers need a clear 502 payload.
+        return _upstream_feed_error()
     return _rss_response(
         "Toolhub recent changes",
         "Recent official Toolhub catalog activity.",
@@ -301,8 +303,8 @@ def feed_recently_updated_tools() -> Response:
             "/api/search/tools/",
             {"ordering": "-modified_date", "page_size": RSS_FEED_PAGE_SIZE},
         )
-    except Exception as exc:  # noqa: BLE001 - feed readers need a clear 502 payload.
-        return _upstream_feed_error(exc)
+    except Exception:  # noqa: BLE001 - feed readers need a clear 502 payload.
+        return _upstream_feed_error()
     return _rss_response(
         "Toolhub recently updated tools",
         "Tools ordered by the official Toolhub modified date.",
@@ -316,8 +318,8 @@ def feed_lists() -> Response:
     """RSS feed for public Toolhub lists."""
     try:
         rows = _feed_payload("/api/lists/", {"page_size": RSS_FEED_PAGE_SIZE})
-    except Exception as exc:  # noqa: BLE001 - feed readers need a clear 502 payload.
-        return _upstream_feed_error(exc)
+    except Exception:  # noqa: BLE001 - feed readers need a clear 502 payload.
+        return _upstream_feed_error()
     return _rss_response(
         "Toolhub lists",
         "Recently visible public Toolhub lists.",
@@ -334,8 +336,8 @@ def feed_tool_revisions(name: str) -> Response:
         return common.bad("tool name is required")
     try:
         rows = _feed_payload(f"/api/tools/{quote(clean_name, safe='')}/revisions/", {"page_size": RSS_FEED_PAGE_SIZE})
-    except Exception as exc:  # noqa: BLE001 - feed readers need a clear 502 payload.
-        return _upstream_feed_error(exc)
+    except Exception:  # noqa: BLE001 - feed readers need a clear 502 payload.
+        return _upstream_feed_error()
     return _rss_response(
         f"Toolhub revisions: {clean_name}",
         f"Official Toolhub revision history for {clean_name}.",
@@ -360,8 +362,8 @@ def feed_list_revisions(list_id: str) -> Response:
         return common.bad("list id is required")
     try:
         rows = _feed_payload(f"/api/lists/{quote(clean_id, safe='')}/revisions/", {"page_size": RSS_FEED_PAGE_SIZE})
-    except Exception as exc:  # noqa: BLE001 - feed readers need a clear 502 payload.
-        return _upstream_feed_error(exc)
+    except Exception:  # noqa: BLE001 - feed readers need a clear 502 payload.
+        return _upstream_feed_error()
     return _rss_response(
         f"Toolhub list revisions: {clean_id}",
         f"Official Toolhub revision history for list {clean_id}.",

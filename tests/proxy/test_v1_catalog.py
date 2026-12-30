@@ -733,6 +733,7 @@ def test_catalog_cached_compatibility_surface_never_falls_through_to_network(cli
     missing = client.get("/v1/catalog/crawler/runs/?page_size=12")
     assert missing.status_code == 503
     assert missing.get_json()["replica"] == {"status": "idle"}
+    assert missing.headers["Cache-Control"] == "no-store"
 
     monkeypatch.setattr(
         catalog_read,
@@ -1196,3 +1197,26 @@ def test_catalog_cache_decision_skips_null_search_placeholders(client, monkeypat
     results.append({"name": "beta", "related_artifacts": []})
     response = client.get("/v1/catalog/search/tools/")
     assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("route", ["/v1/catalog/lists/", "/v1/catalog/lists/123/", "/v1/catalog/recent/",
+                                   "/feeds/lists.xml", "/feeds/recent.xml", "/feeds/tools/recently-updated.xml"])
+def test_failed_replica_reads_never_look_empty_or_expose_sql(client, monkeypatch, route):
+    from sqlalchemy.exc import SQLAlchemyError
+    from sqlalchemy.orm import Session
+
+    def unavailable(*args, **kwargs):
+        raise SQLAlchemyError("SELECT secret FROM private_table")
+
+    monkeypatch.setattr(Session, "execute", unavailable)
+    monkeypatch.setattr(Session, "scalar", unavailable)
+    response = client.get(route)
+    assert response.headers["Cache-Control"] == "no-store"
+    assert b"secret" not in response.data
+    if route.startswith("/feeds/"):
+        assert response.status_code == 502
+        assert response.get_json()["error"] == "feed upstream unavailable"
+        assert response.get_json()["detail"] == "Local catalog unavailable."
+    else:
+        assert response.status_code == 503
+        assert response.get_json()["replica"]["status"] == "unavailable"

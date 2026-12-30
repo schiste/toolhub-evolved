@@ -23,6 +23,7 @@ from backend import (
     wiki_user_script_edits,
 )
 from backend import v1_common as common
+from backend.failure_reporting import report_failure
 from backend.request_body import json_object
 from backend.security import login_required, write_guard
 from backend.sync import (
@@ -44,6 +45,18 @@ def _local_json(payload: Mapping[str, object], *, status: int = 200, cache: bool
     response.headers["Cache-Control"] = "public, max-age=30, stale-if-error=86400" if cache else "no-store"
     response.headers["X-Toolhub-Evolved-Source"] = "local-replica"
     return response
+
+
+def _collection_unavailable(_error: catalog_read.ReplicaUnavailableError) -> Response:
+    report_failure("read_catalog_collection")
+    return _local_json(
+        {"error": "local replica entry unavailable", "replica": catalog_read.unavailable_replica()},
+        status=503,
+        cache=False,
+    )
+
+
+v1_catalog_bp.register_error_handler(catalog_read.ReplicaUnavailableError, _collection_unavailable)
 
 
 @v1_catalog_bp.route("/v1/catalog/health/")
@@ -116,7 +129,9 @@ def v1_catalog_read(path: str) -> Response:  # noqa: PLR0911 - explicit compatib
     cached = catalog_read.cached_payload(url)
     if cached is None:
         return _local_json(
-            {"error": "local replica entry unavailable", "replica": catalog_read.replica_status()}, status=503
+            {"error": "local replica entry unavailable", "replica": catalog_read.replica_status()},
+            status=503,
+            cache=False,
         )
     body, content_type, status = cached
     # The replica stores upstream verbatim, and the audit feed is one of the
