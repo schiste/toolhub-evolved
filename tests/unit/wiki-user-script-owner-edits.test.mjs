@@ -444,3 +444,11 @@ test("owner edit displays write failures and restores the submit button", async 
 	assert.match(form.querySelector("[data-owner-editor-notice]").textContent, /The proposal was rejected/);
 	assert.equal(form.querySelector('button[type="submit"]').disabled, false);
 });
+
+test("a non-boolean edit flag cannot enable the owner form", async () => {
+	const workspace = mountWorkspace();
+	workspace.mount();
+	await tick();
+	const panel = await openEditor(TOOL, ownerContext({ canEdit: "false" }));
+	assert.equal(Boolean(panel.querySelector("form")), false);
+});

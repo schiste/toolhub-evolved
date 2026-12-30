@@ -670,3 +670,30 @@ test("preferences reconnects a Toolforge account with a one-time SSH signature",
 	]);
 	assert.ok(document.querySelector("[data-account-links]").textContent.includes("4 Toolforge tools"));
 });
+
+test("developer settings never enable malformed author keys", async () => {
+	h.backendGetJson.mockResolvedValue({ keys: [{ keyId: {}, revokedAt: null }] });
+	const view = viewDeveloperSettings();
+	document.body.innerHTML = view.html;
+	view.mount();
+	await tick();
+	assert.equal(document.querySelector("[data-sign-key]").disabled, true);
+	assert.equal(Boolean(document.querySelector("[data-author-key-revoke]")), false);
+});
+
+test("account settings keep malformed optional data out of profile fields and claim links", async () => {
+	h.backendGetJson
+		.mockResolvedValueOnce({ bindings: [null], candidates: [null] })
+		.mockResolvedValueOnce({ profile: { bio: {}, links: [{}, "https://example.test/"] } })
+		.mockResolvedValueOnce({
+			claims: [{ toolName: {} }, { toolName: "valid-tool", requestedRelationship: "author" }]
+		});
+	const view = viewAccountSettings();
+	document.body.innerHTML = view.html;
+	view.mount();
+	await tick();
+	await tick();
+	assert.equal(document.querySelector('[name="bio"]').value, "");
+	assert.equal(document.querySelector('[name="links"]').value, "https://example.test/");
+	assert.equal(document.querySelectorAll(".account-claim").length, 1);
+});

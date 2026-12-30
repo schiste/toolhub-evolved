@@ -29,9 +29,12 @@ const FIELD_LABELS = new Map(EDIT_FIELDS.map((field) => [field.name, field]));
 
 /** @param {unknown} value */
 function record(value) {
-	return value && typeof value === "object" && !Array.isArray(value)
-		? /** @type {Record<string, any>} */ (value)
-		: {};
+	return isJsonRecord(value) ? value : {};
+}
+
+/** @param {unknown} value */
+function historyItems(value) {
+	return isJsonArray(value) ? value.filter((item) => isJsonRecord(item)) : [];
 }
 
 /** @param {string} value */
@@ -41,13 +44,13 @@ function domId(value) {
 
 /** @param {unknown} value */
 function localizedUrlEntries(value) {
-	const entries = Array.isArray(value) ? value : typeof value === "string" && value.trim() ? [value] : [];
+	const entries = isJsonArray(value) ? value : typeof value === "string" && value.trim() ? [value] : [];
 	return entries.map((item) => (typeof item === "string" ? { url: item } : item));
 }
 
-/** @param {any} field @param {unknown} value */
+/** @param {(typeof EDIT_FIELDS)[number]} field @param {unknown} value */
 function fieldText(field, value) {
-	if (field.kind === "lines") return Array.isArray(value) ? value.join("\n") : "";
+	if (field.kind === "lines") return isJsonArray(value) ? value.join("\n") : "";
 	if (field.kind === "json") return JSON.stringify(localizedUrlEntries(value), null, 2);
 	return typeof value === "string" ? value : "";
 }
@@ -58,12 +61,12 @@ function fieldLabel(name) {
 	return field ? field.label() : name.replaceAll("_", " ");
 }
 
-/** @param {any} value */
+/** @param {unknown} value */
 function metadataPreview(value) {
-	if (Array.isArray(value)) {
+	if (isJsonArray(value)) {
 		return value
 			.map((item) => {
-				if (item && typeof item === "object") {
+				if (isJsonRecord(item)) {
 					const url = String(item.url || "");
 					const language = String(item.language || "");
 					return language ? `${url} (${language})` : url;
@@ -76,7 +79,7 @@ function metadataPreview(value) {
 	return typeof value === "string" ? value : String(value ?? "");
 }
 
-/** @param {Record<string, any>} values */
+/** @param {Record<string,unknown>} values */
 function metadataRows(values) {
 	const rows = EDIT_FIELDS.filter((field) => values[field.name] !== undefined && values[field.name] !== null)
 		.map((field) => {
@@ -157,28 +160,28 @@ function parseEditorValue(name, text) {
 	return text.trim();
 }
 
-/** @param {any} left @param {any} right */
+/** @param {unknown} left @param {unknown} right */
 function sameValue(left, right) {
 	return JSON.stringify(left) === JSON.stringify(right);
 }
 
-/** @param {string} name @param {any} value */
+/** @param {string} name @param {unknown} value */
 function normalizedCurrentValue(name, value) {
 	const field = FIELD_LABELS.get(name);
-	if (field?.kind === "lines") return Array.isArray(value) ? value : [];
+	if (field?.kind === "lines") return isJsonArray(value) ? value : [];
 	if (field?.kind === "json") return localizedUrlEntries(value);
 	return typeof value === "string" ? value.trim() : "";
 }
 
-/** @param {HTMLFormElement} form @param {Record<string, any>} current */
+/** @param {HTMLFormElement} form @param {Record<string,unknown>} current */
 function changedFields(form, current) {
-	/** @type {Record<string, any>} */
+	/** @type {Record<string,unknown>} */
 	const patch = {};
 	for (const field of EDIT_FIELDS) {
 		const input = form.querySelector(`[data-owner-edit-field="${field.name}"]`);
 		if (!(input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement)) continue;
 		const value = parseEditorValue(field.name, input.value);
-		const currentValue = normalizedCurrentValue(field.name, Reflect.get(current, field.name));
+		const currentValue = normalizedCurrentValue(field.name, current[field.name]);
 		if (!sameValue(value, currentValue)) {
 			patch[field.name] = value;
 		}
@@ -186,9 +189,9 @@ function changedFields(form, current) {
 	return patch;
 }
 
-/** @param {string} status */
+/** @param {unknown} status */
 function reviewStatus(status) {
-	const normalized = String(status || "unknown").toLowerCase();
+	const normalized = typeof status === "string" ? status.toLowerCase() : "unknown";
 	if (normalized === "pending") {
 		return { label: t("wikiUserScripts.pending", "Pending moderation"), className: "sync-badge--review-pending" };
 	}
@@ -204,7 +207,7 @@ function reviewStatus(status) {
 	return { label: t("wikiUserScripts.unknownStatus", "Status unavailable"), className: "sync-badge--review-pending" };
 }
 
-/** @param {any} item */
+/** @param {Record<string,unknown>} item */
 function renderRevision(item) {
 	const data = record(item?.data);
 	const status = reviewStatus(data.reviewStatus);
@@ -212,7 +215,7 @@ function renderRevision(item) {
 	const proposedValues = Object.entries(patch)
 		.map(([name, value]) => `<li><strong>${esc(fieldLabel(name))}:</strong> ${esc(metadataPreview(value))}</li>`)
 		.join("");
-	const conflicts = Array.isArray(data.conflictFields)
+	const conflicts = isJsonArray(data.conflictFields)
 		? data.conflictFields.filter((field) => typeof field === "string")
 		: [];
 	const date = String(data.modifiedAt || data.createdAt || "");
@@ -224,7 +227,7 @@ function renderRevision(item) {
 	</li>`;
 }
 
-/** @param {any[]} items @param {string} toolName */
+/** @param {Record<string,unknown>[]} items @param {string} toolName */
 function renderHistory(items, toolName) {
 	const headingId = `wiki-user-script-history-title-${domId(toolName)}`;
 	const rows = items.filter(
@@ -236,22 +239,23 @@ function renderHistory(items, toolName) {
 	</section>`;
 }
 
-/** @param {Record<string, any>} entry @param {Record<string, any>} context @param {string} notice */
+/** @param {Record<string,unknown>} entry @param {Record<string,unknown>} context @param {string} notice */
 function renderOwnerEditor(entry, context, notice = "") {
 	const toolName = String(entry.toolName || "");
 	const proof = record(context.ownerProof);
-	const items = Array.isArray(context.items) ? context.items : [];
+	const items = historyItems(context.items);
 	const current = record(entry.currentMetadata);
 	const prefix = `wiki-user-script-owner-${domId(toolName)}`;
-	const verification = context.canEdit
+	const canEdit = context.canEdit === true;
+	const verification = canEdit
 		? `<p class="wiki-user-scripts__verified">${esc(t("wikiUserScripts.verifiedOwner", "Verified page owner"))}: ${esc(String(proof.username || entry.owner || ""))} · ${esc(String(proof.wiki || entry.wiki || ""))}</p>`
-		: context.supported
+		: context.supported === true
 			? `<p class="wiki-user-scripts__read-only" role="status">${t("wikiUserScripts.ownerUnverified", "This Wikimedia identity is not verified as the owner of this script page. You can review your edit history, but cannot propose changes from this account.")}</p>`
 			: `<p class="wiki-user-scripts__read-only" role="status">${t("wikiUserScripts.notSupported", "This listing is not an editable Wikimedia user-script page.")}</p>`;
-	const form = context.canEdit
+	const form = canEdit
 		? `<form class="wiki-user-scripts__form" data-wiki-owner-form="${esc(toolName)}" novalidate>
 			<p class="wiki-user-scripts__local-note">${t("wikiUserScripts.localOnly", "These fields create an Evolved-local metadata proposal. They do not edit the script page or an official Toolhub record.")}</p>
-			<div class="wiki-user-scripts__fields">${EDIT_FIELDS.map((field) => renderEditorField(field.name, Reflect.get(current, field.name), toolName)).join("")}</div>
+			<div class="wiki-user-scripts__fields">${EDIT_FIELDS.map((field) => renderEditorField(field.name, current[field.name], toolName)).join("")}</div>
 			<label class="le__label" for="${prefix}-rationale">${t("wikiUserScripts.rationale", "Why are you proposing this edit?")} <span class="le__req">*</span><textarea class="le__input" id="${prefix}-rationale" data-owner-edit-rationale rows="3" maxlength="2000" required></textarea></label>
 			<div class="wiki-user-scripts__actions"><button class="btn btn--primary" type="submit">${t("wikiUserScripts.submit", "Submit for moderation")}</button></div>
 			<p class="wiki-user-scripts__notice" data-owner-editor-notice role="status" aria-live="polite">${esc(notice)}</p>
@@ -263,30 +267,31 @@ function renderOwnerEditor(entry, context, notice = "") {
 		<h3>${esc(String(entry.title || toolName))}</h3>
 		${verification}
 		<p class="wiki-user-scripts__local-note">${t("wikiUserScripts.notOfficial", "This workbench only creates Evolved-local curation. It never changes official Toolhub data or the Wikimedia source script.")}</p>
-		${notice && !context.canEdit ? `<p class="wiki-user-scripts__notice" role="status" aria-live="polite">${esc(notice)}</p>` : ""}
+		${notice && !canEdit ? `<p class="wiki-user-scripts__notice" role="status" aria-live="polite">${esc(notice)}</p>` : ""}
 		${form}
 		${renderHistory(items, toolName)}
 	</div>`;
 }
 
-/** @param {Record<string, any>} entry */
+/** @param {Record<string,unknown>} entry */
 function renderEntry(entry) {
 	const toolName = String(entry.toolName || "");
 	const sourceUrl = safeHttpUrl(entry.sourceUrl);
 	const current = record(entry.currentMetadata);
 	const source = record(entry.sourceMetadata);
-	const curatedFields = Array.isArray(entry.ownerCuratedFields)
+	const curatedFields = isJsonArray(entry.ownerCuratedFields)
 		? entry.ownerCuratedFields.filter((field) => typeof field === "string")
 		: [];
-	const projectionNote = entry.projectionAvailable
-		? t("wikiUserScripts.currentValues", "Current effective Evolved value")
-		: t("wikiUserScripts.sourceFallback", "Evolved projection unavailable; showing the source-page snapshot");
+	const projectionNote =
+		entry.projectionAvailable === true
+			? t("wikiUserScripts.currentValues", "Current effective Evolved value")
+			: t("wikiUserScripts.sourceFallback", "Evolved projection unavailable; showing the source-page snapshot");
 	return `<article class="wiki-user-scripts__entry" data-wiki-owner-entry="${esc(toolName)}">
 		<div class="wiki-user-scripts__entry-head">
 			<div><h3><a href="${esc(toolHref(toolName))}">${esc(String(entry.title || toolName))}</a></h3><code>${esc(toolName)}</code></div>
 			<button class="account-records__action" type="button" data-wiki-owner-open="${esc(toolName)}">${t("wikiUserScripts.reviewMetadata", "Review metadata")}</button>
 		</div>
-		<p class="wiki-user-scripts__owner">${esc(String(entry.owner || ""))} · ${esc(String(entry.wiki || ""))}${entry.historyOnly ? ` · ${t("wikiUserScripts.historyOnly", "History only")}` : ""}</p>
+		<p class="wiki-user-scripts__owner">${esc(String(entry.owner || ""))} · ${esc(String(entry.wiki || ""))}${entry.historyOnly === true ? ` · ${t("wikiUserScripts.historyOnly", "History only")}` : ""}</p>
 		<p class="wiki-user-scripts__local-note">${t("wikiUserScripts.localOnly", "These fields create an Evolved-local metadata proposal. They do not edit the script page or an official Toolhub record.")}</p>
 		<section class="wiki-user-scripts__current" aria-label="${esc(projectionNote)}">
 			<h4>${esc(projectionNote)}</h4>
@@ -299,11 +304,12 @@ function renderEntry(entry) {
 	</article>`;
 }
 
-/** @param {any} error */
+/** @param {unknown} error */
 function errorMessage(error) {
-	const body = record(error?.body);
+	const failure = record(error);
+	const body = record(failure.body);
 	return String(
-		body.error || error?.message || t("wikiUserScripts.requestFailed", "The request could not be completed.")
+		body.error || failure.message || t("wikiUserScripts.requestFailed", "The request could not be completed.")
 	);
 }
 
@@ -331,7 +337,7 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 			const list = workspaceRoot.querySelector("[data-wiki-owner-list]");
 			if (!(list instanceof HTMLElement)) return;
 			const listRegion = list;
-			/** @type {Record<string, any>[]} */
+			/** @type {Record<string,unknown>[]} */
 			let entries = [];
 			let activeToolName = "";
 			let activeContext = {};
@@ -342,10 +348,11 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 					listRegion.innerHTML = `<p class="empty" role="alert">${t("wikiUserScripts.loadFailed", "Wiki user-script listings could not be loaded.")}</p>`;
 					return;
 				}
-				const candidates = /** @type {unknown[]} */ (Array.isArray(data.entries) ? data.entries : []);
-				entries = candidates
-					.filter((entry) => entry !== null && typeof entry === "object" && !Array.isArray(entry))
-					.map((entry) => /** @type {Record<string, any>} */ (entry));
+				entries = isJsonArray(data.entries)
+					? data.entries
+							.filter((entry) => isJsonRecord(entry))
+							.filter((entry) => typeof entry.toolName === "string" && entry.toolName.trim())
+					: [];
 				listRegion.innerHTML =
 					entries.length > 0
 						? `<div class="wiki-user-scripts__entries">${entries.map((entry) => renderEntry(entry)).join("")}</div>`
@@ -415,7 +422,7 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 					return;
 				}
 				if (!form.reportValidity()) return;
-				/** @type {Record<string, any>} */
+				/** @type {Record<string,unknown>} */
 				let patch;
 				try {
 					patch = changedFields(form, record(entry.currentMetadata));
@@ -444,11 +451,9 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 						}
 						const prior = record(activeContext);
 						const refreshedContext = record(refreshed);
-						const serverItems = Array.isArray(refreshedContext.items)
-							? refreshedContext.items
-							: Array.isArray(prior.items)
-								? prior.items
-								: [];
+						const serverItems = historyItems(
+							isJsonArray(refreshedContext.items) ? refreshedContext.items : prior.items
+						);
 						const savedItem = response?.item;
 						const items = savedItem
 							? [savedItem, ...serverItems.filter((item) => item?.id !== savedItem.id)]

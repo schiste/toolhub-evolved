@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, esc, safeUrl } from "../lib/core/dom.js";
 import { backendErrorExplanation, backendGetJson } from "../lib/core/api.js";
 import { claimMethodLabel, claimStatusLabel, relationshipLabel } from "../lib/core/claims.js";
@@ -41,14 +42,40 @@ function profileForm() {
 	</form>`;
 }
 
-/** @param {any[]} claims */
+/** @param {unknown} value */
+function accountRows(value) {
+	return isJsonArray(value) ? value.filter((row) => isJsonRecord(row)) : [];
+}
+
+/** @param {unknown} value */
+function accountText(value) {
+	return typeof value === "string" ? value : "";
+}
+
+/** @param {unknown} value */
+function readClaims(value) {
+	return accountRows(value).flatMap((row) =>
+		typeof row.toolName === "string" && row.toolName
+			? [
+					{
+						toolName: row.toolName,
+						requestedRelationship: accountText(row.requestedRelationship),
+						verificationMethod: accountText(row.verificationMethod),
+						verificationStatus: accountText(row.verificationStatus)
+					}
+				]
+			: []
+	);
+}
+
+/** @param {ReturnType<typeof readClaims>} claims */
 function claimHistory(claims) {
 	if (claims.length === 0) {
 		return `<p class="empty">${t("accountData.noClaims", "You have not claimed a tool relationship yet.")}</p>`;
 	}
 	return `<div class="account-claims">${claims
 		.map(
-			(/** @type {any} */ claim) => `<article class="account-claim">
+			(claim) => `<article class="account-claim">
 				<div><a href="${toolHref(claim.toolName)}"><strong>${esc(claim.toolName)}</strong></a><p>${esc(relationshipLabel(claim.requestedRelationship || ""))} · ${esc(claimMethodLabel(claim.verificationMethod || ""))}</p></div>
 				<span class="claim-status claim-status--${esc(claim.verificationStatus || "unverified")}">${esc(claimStatusLabel(claim.verificationStatus || "unverified"))}</span>
 			</article>`
@@ -67,31 +94,33 @@ function accountProviderLabel(provider) {
 	);
 }
 
-/** @param {any} state */
+/** @param {Record<string,unknown>|null} state */
 function accountLinksHTML(state) {
-	const verified = /** @type {any[]} */ (Array.isArray(state?.bindings) ? state.bindings : []).filter(
-		(/** @type {any} */ binding) => binding.status === "verified"
+	const verified = accountRows(state?.bindings).filter(
+		(binding) => binding.status === "verified" && typeof binding.provider === "string"
 	);
-	const candidates = /** @type {any[]} */ (Array.isArray(state?.candidates) ? state.candidates : []);
+	const candidates = accountRows(state?.candidates).filter((candidate) => typeof candidate.username === "string");
+	const repair = isJsonRecord(state?.upstreamRepair) ? state.upstreamRepair : {};
+	const methods = isJsonRecord(state?.proofMethods) ? state.proofMethods : {};
 	const connected =
 		verified.length > 0
 			? `<ul class="account-links__list">${verified
-					.map((/** @type {any} */ binding) => {
+					.map((binding) => {
 						const name = binding.username || binding.externalId;
 						const tools =
 							binding.provider === "toolforge"
 								? ` · ${t("accountData.linkedToolCount", "$1 Toolforge tools", String(binding.toolCount || 0))}`
 								: "";
-						return `<li><strong>${esc(accountProviderLabel(binding.provider))}</strong><span><span dir="auto">${esc(name)}</span>${esc(tools)}</span></li>`;
+						return `<li><strong>${esc(accountProviderLabel(accountText(binding.provider)))}</strong><span><span dir="auto">${esc(name)}</span>${esc(tools)}</span></li>`;
 					})
 					.join("")}</ul>`
 			: `<p class="empty">${t("accountData.noLinkedAccounts", "No external accounts are linked yet.")}</p>`;
 	const candidateOptions = candidates
-		.map((/** @type {any} */ candidate) => `<option value="${esc(candidate.username || "")}"></option>`)
+		.map((candidate) => `<option value="${esc(candidate.username || "")}"></option>`)
 		.join("");
-	const profileUrl = safeUrl(state?.upstreamRepair?.profileUrl);
-	const sshKeysUrl = safeUrl(state?.upstreamRepair?.sshKeysUrl);
-	const unavailable = state?.proofMethods?.toolforgeSshSignature === false;
+	const profileUrl = safeUrl(repair.profileUrl);
+	const sshKeysUrl = safeUrl(repair.sshKeysUrl);
+	const unavailable = methods.toolforgeSshSignature === false;
 	return `${connected}
 		<div class="account-links__connect">
 			<h3>${t("accountData.connectToolforge", "Connect another Toolforge account")}</h3>
@@ -101,7 +130,7 @@ function accountLinksHTML(state) {
 			)}</p>
 			${
 				candidates.length > 0
-					? `<p class="signin-note">${t("accountData.suggestedAccounts", "Suggested from an exact cross-system username match: $1", candidates.map((/** @type {any} */ candidate) => candidate.username).join(", "))}</p>`
+					? `<p class="signin-note">${t("accountData.suggestedAccounts", "Suggested from an exact cross-system username match: $1", candidates.map((candidate) => candidate.username).join(", "))}</p>`
 					: ""
 			}
 			<form class="account-links__start" data-account-link-start>
@@ -128,8 +157,11 @@ function accountLinksHTML(state) {
 		</div>`;
 }
 
-/** @param {any} challenge */
+/** @param {unknown} challenge */
 function accountChallengeHTML(challenge) {
+	if (!isJsonRecord(challenge) || typeof challenge.username !== "string" || typeof challenge.command !== "string") {
+		throw new TypeError("Invalid account challenge");
+	}
 	return `<div class="account-links__challenge">
 		<h3>${t("accountData.proveControl", "Prove control of $1", challenge.username || "")}</h3>
 		<ol>
@@ -147,28 +179,32 @@ function accountChallengeHTML(challenge) {
 	</div>`;
 }
 
-/** @param {any} profile */
+/** @param {unknown} profile */
 function populateProfile(profile) {
 	const form = /** @type {HTMLFormElement | null} */ ($("[data-profile-form]"));
-	if (!form || !profile) return;
+	if (!form || !isJsonRecord(profile)) return;
 	for (const name of ["bio", "location", "websiteUrl", "avatarUrl"]) {
 		const input = /** @type {HTMLInputElement | HTMLTextAreaElement | null} */ (form.elements.namedItem(name));
-		if (input) input.value = profile[name] || "";
+		if (input) input.value = accountText(profile[name]);
 	}
 	const links = /** @type {HTMLTextAreaElement | null} */ (form.elements.namedItem("links"));
-	if (links) links.value = Array.isArray(profile.links) ? profile.links.join("\n") : "";
+	if (links) {
+		links.value = isJsonArray(profile.links)
+			? profile.links.filter((link) => typeof link === "string").join("\n")
+			: "";
+	}
 	const privateInput = /** @type {HTMLInputElement | null} */ (form.elements.namedItem("private"));
 	if (privateInput) privateInput.checked = profile.visibility === "private";
 	const name = $("[data-profile-name]");
-	if (name) name.textContent = profile.displayName || t("authors.unknownPerson", "Unknown person");
+	if (name) name.textContent = accountText(profile.displayName) || t("authors.unknownPerson", "Unknown person");
 	const link = $("[data-profile-link]");
-	if (link && profile.personId) {
+	if (link && typeof profile.personId === "string" && profile.personId) {
 		link.innerHTML = `<a href="${personHref(profile.personId)}">${t("accountData.viewProfile", "View public profile")}</a> · <code>${esc(profile.personId)}</code>`;
 	}
 	updateAvatarPreview(profile.avatarUrl);
 }
 
-/** @param {any} value */
+/** @param {unknown} value */
 function updateAvatarPreview(value) {
 	const image = /** @type {HTMLImageElement | null} */ ($("[data-profile-avatar]"));
 	if (!image) return;
@@ -276,8 +312,8 @@ export function viewAccountSettings() {
 							target.querySelector("[data-account-link-challenge]")
 						);
 						if (!challengeNode) return;
-						challengeNode.hidden = false;
 						challengeNode.innerHTML = accountChallengeHTML(challenge);
+						challengeNode.hidden = false;
 						challengeNode.querySelector("[data-account-link-copy]")?.addEventListener("click", async () => {
 							const command = /** @type {HTMLTextAreaElement | null} */ (
 								challengeNode.querySelector("[data-account-link-command]")
@@ -337,7 +373,7 @@ export function viewAccountSettings() {
 					populateProfile(profileData?.profile);
 					const target = $("[data-claim-history]");
 					if (target) {
-						target.innerHTML = claimHistory(Array.isArray(claimData?.claims) ? claimData.claims : []);
+						target.innerHTML = claimHistory(readClaims(claimData?.claims));
 					}
 				})
 				.catch((error) => {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { isJsonRecord, parseJson } from "../lib/core/json.js";
+import { isJsonArray, isJsonRecord, parseJson } from "../lib/core/json.js";
 import { $, $input, esc } from "../lib/core/dom.js";
 import { backendErrorExplanation, backendGetJson } from "../lib/core/api.js";
 import { t, tWithElements } from "../lib/core/i18n.js";
@@ -59,12 +59,26 @@ function setDeveloperResult(message, kind = "") {
 	out.textContent = message;
 }
 
-/** @param {any[]} keys */
-function activeKeys(keys) {
-	return (Array.isArray(keys) ? keys : []).filter((key) => key && !key.revokedAt);
+/** @typedef {{keyId:string,algorithm?:string|null,fingerprint?:string|null,revokedAt?:string|null}} AuthorKey */
+
+/** @param {unknown} value @returns {value is AuthorKey} */
+function isAuthorKey(value) {
+	return (
+		isJsonRecord(value) &&
+		typeof value.keyId === "string" &&
+		/^[A-Za-z0-9_.:-]{1,128}$/.test(value.keyId) &&
+		[value.algorithm, value.fingerprint, value.revokedAt].every(
+			(field) => field === null || field === undefined || typeof field === "string"
+		)
+	);
 }
 
-/** @param {any} key */
+/** @param {AuthorKey[]} keys */
+function activeKeys(keys) {
+	return keys.filter((key) => !key.revokedAt);
+}
+
+/** @param {AuthorKey} key */
 function authorKeyRow(key) {
 	const revoked = Boolean(key.revokedAt);
 	const statusClass = revoked ? "review-rejected" : "review-approved";
@@ -80,9 +94,9 @@ function authorKeyRow(key) {
 	</tr>`;
 }
 
-/** @param {any[]} keys */
+/** @param {AuthorKey[]} keys */
 function authorKeysTable(keys) {
-	if (!Array.isArray(keys) || keys.length === 0) {
+	if (keys.length === 0) {
 		return `<p class="empty">${t("developerSettings.noAuthorKeys", "No public keys registered yet.")}</p>`;
 	}
 	return `<div class="account-records__table-wrap">
@@ -100,7 +114,7 @@ function authorKeysTable(keys) {
 	</div>`;
 }
 
-/** @param {any[]} keys */
+/** @param {AuthorKey[]} keys */
 function authorKeyOptions(keys) {
 	const active = activeKeys(keys);
 	if (active.length === 0) {
@@ -109,7 +123,7 @@ function authorKeyOptions(keys) {
 	return active.map((key) => `<option value="${esc(key.keyId)}">${esc(key.keyId)}</option>`).join("");
 }
 
-/** @param {any[]} keys */
+/** @param {AuthorKey[]} keys */
 function renderAuthorKeys(keys) {
 	const list = $("[data-author-keys-list]");
 	const select = /** @type {HTMLSelectElement | null} */ ($("[data-sign-key]"));
@@ -182,8 +196,11 @@ export function viewDeveloperSettings() {
 		async function loadKeys() {
 			const data = await backendGetJson("/v1/author-keys/");
 			if (!data) throw new Error(t("developerSettings.keysUnavailable", "Unable to load public keys."));
-			if (data.keys !== undefined && !Array.isArray(data.keys)) throw new TypeError("Invalid author key list");
-			renderAuthorKeys(data.keys || []);
+			const keys = data.keys === undefined ? [] : data.keys;
+			if (!isJsonArray(keys) || !keys.every((key) => isAuthorKey(key))) {
+				throw new TypeError("Invalid author key list");
+			}
+			renderAuthorKeys(keys);
 		}
 		loadKeys().catch((error) => {
 			renderAuthorKeys([]);
