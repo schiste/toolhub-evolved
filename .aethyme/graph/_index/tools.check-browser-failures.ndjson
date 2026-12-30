@@ -2,12 +2,11 @@
 {"module":"tools.check-browser-failures","symbol":"body.properties.every","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4dnofmeywiia434p2vapt5feri","file":"tools/check-browser-failures.mjs"}
 {"module":"tools.check-browser-failures","symbol":"candidate","kind":"function","node_id":"function:schiste/toolhub-evolved:ucs6367uzmktwl5jtkw5e2rfcq","file":"tools/check-browser-failures.mjs"}
 {"module":"tools.check-browser-failures","symbol":"candidate","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wxcj6w2gaia5horwaczqyg77ka","file":"tools/check-browser-failures.mjs"}
+{"module":"tools.check-browser-failures","symbol":"checkBrowserFiles","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5yekwkpp6e7t4pzcgymxe3ur5y","file":"tools/check-browser-failures.mjs"}
 {"module":"tools.check-browser-failures","symbol":"failureViolations","kind":"function","node_id":"function:schiste/toolhub-evolved:va3tvvoaxj3pairgrlvhgzhjbi","file":"tools/check-browser-failures.mjs"}
 {"module":"tools.check-browser-failures","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:47qvb3g3r5742o3tlopmayozve","file":"tools/check-browser-failures.mjs"}
 {"module":"tools.check-browser-failures","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qzlzvetp5gnuuduog6m5fyiaqu","file":"tools/check-browser-failures.mjs"}
 {"module":"tools.check-browser-failures","symbol":"pathToFileURL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:74hypkc3yom4bir2hrf554dfbu","file":"tools/check-browser-failures.mjs"}
-{"module":"tools.check-browser-failures","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:r7gyot2milgg5w3fpcmcse5tia","file":"tools/check-browser-failures.mjs"}
-{"module":"tools.check-browser-failures","symbol":"readdirSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:uvc4d3poipfkp2fssge7dtwehq","file":"tools/check-browser-failures.mjs"}
 {"module":"tools.check-browser-failures","symbol":"silent","kind":"function","node_id":"function:schiste/toolhub-evolved:oju5gvocneenmvf437tb6dzfb4","file":"tools/check-browser-failures.mjs"}
 {"module":"tools.check-browser-failures","symbol":"silent","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cqetqfwltcyp2aousqdklfkhqu","file":"tools/check-browser-failures.mjs"}
 {"module":"tools.check-browser-failures","symbol":"source.includes","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cyfx5aqbex6ub6gbji33dfcqae","file":"tools/check-browser-failures.mjs"}
