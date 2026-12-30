@@ -64,7 +64,6 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import timedelta
-from hashlib import sha256
 from itertools import zip_longest
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -72,6 +71,7 @@ import requests
 from sqlalchemy import case, func, or_, select
 
 from backend import config, db, digests, gadget_toolinfo, json_boundary, outbound, run_budget, userscripts
+from backend.inference_contracts import STATUS_READY, STATUS_REJECTED, gadget_fingerprint
 from backend.models import (
     LANE_GADGET,
     LANE_USER_SCRIPT,
@@ -216,8 +216,6 @@ class Candidate(NamedTuple):
     summary: str = ""
 
 
-STATUS_READY = "ready"
-STATUS_REJECTED = "rejected"
 STATUS_ERROR = "error"
 
 # How long an `error` row keeps its page out of the window before the page is
@@ -860,27 +858,6 @@ def pending(session: Session, *, limit: int = BATCH) -> list[Candidate]:
         wanted = missing_fields(LANE_USER_SCRIPT, asked) or lane_fields(LANE_USER_SCRIPT)
         found.append(Candidate(name, int(page_id), wiki, title, "", fingerprint or "", LANE_USER_SCRIPT, wanted))
     return found
-
-
-def gadget_fingerprint(description: str, body: str) -> str:
-    """Return the key a gadget answer is tied to: a hash of the text it read.
-
-    Both inputs, because the lane now sends both: the code, which is the
-    evidence, and the wiki's one-line description, which is the only
-    human-written sentence about the gadget. An answer has to go stale when
-    either moves, so hashing only one would leave an inference standing that
-    was read from text nobody can see any more.
-
-    `body` arrives already hashed, as `wiki_gadgets.body_fingerprint`, because
-    the fetcher computed it when it read the code and re-hashing tens of
-    thousands of characters here would buy nothing.
-
-    Whitespace in the description is collapsed first so a reflowed message is
-    not mistaken for a rewritten one; 10,049 descriptions re-asked over a stray
-    newline would cost the entire lane's budget for no new answer.
-    """
-    collapsed = " ".join((description or "").split())
-    return sha256(f"{body or ''}\n{collapsed}".encode()).hexdigest()
 
 
 def gadget_pending(session: Session, *, limit: int = BATCH) -> list[Candidate]:

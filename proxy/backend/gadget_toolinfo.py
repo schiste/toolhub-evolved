@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, NotRequired, TypedDict
 from sqlalchemy import select
 
 from backend import canonical_tools, db, gadget_inventory, wiki_replica, wiki_sources
+from backend.inference_contracts import gadget_url
 from backend.models import CanonicalToolCache, utcnow
 from backend.sync import SOURCE_WIKI_GADGET, SYNC_EVOLVED_REAL
 from backend.wikimedia_urls import without_format_marks
@@ -51,7 +52,6 @@ if TYPE_CHECKING:
 TOOL_TYPE = "gadget"
 NAME_PREFIX = "gadget"
 MAX_TOOL_NAME = 255
-SPECIAL_GADGETS = "Special:Gadgets"
 # The row is rewritten by this lane's own job rather than fetched again from
 # Toolhub, so freshness tracks that cadence and not the catalog's.
 FRESH_SECONDS = 7 * 24 * 60 * 60
@@ -99,17 +99,6 @@ def _languages(pages: list[str]) -> list[str]:
     # gadget shipping `Foo.JS` is written in JavaScript either way.
     folded = [page.casefold() for page in pages]
     return [language for suffix, language in LANGUAGE_BY_SUFFIX if any(page.endswith(suffix) for page in folded)]
-
-
-def gadget_url(wiki: str, name: str) -> str:
-    """Return the public page describing one gadget.
-
-    `Special:Gadgets` is the wiki's own account of what it offers, and it gives
-    every gadget an anchor of its own. It is the only page that exists for a
-    gadget without anybody creating one, which is what makes it usable for all
-    of them rather than the handful with documentation.
-    """
-    return f"{wiki_sources.page_url(wiki, SPECIAL_GADGETS)}#gadget-{name}"
 
 
 class _ToolInfo(TypedDict):

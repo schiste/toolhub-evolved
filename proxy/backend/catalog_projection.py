@@ -19,14 +19,14 @@ from backend import (
     catalog_facets,
     db,
     facet_names,
-    gadget_toolinfo,
+    inference_contracts,
     tool_shape,
     wiki_registry,
     wiki_sources,
     wikimedia_urls,
 )
-from backend.inference_enrichment import STATUS_READY as INFERENCE_READY
-from backend.inference_enrichment import STATUS_REJECTED as INFERENCE_REJECTED
+from backend.inference_contracts import STATUS_READY as INFERENCE_READY
+from backend.inference_contracts import STATUS_REJECTED as INFERENCE_REJECTED
 from backend.models import (
     LANE_GADGET,
     LANE_USER_SCRIPT,
@@ -565,8 +565,6 @@ def _add_gadget_inference_sources(s: Session, names: list[str], sources: dict[st
     `ToolInference.page_id` for why the two lanes may share that column only
     while `lane` is read with it.
     """
-    from backend import inference_enrichment  # noqa: PLC0415 - deferred; that module imports from this one
-
     rows = s.execute(
         select(ToolInference, WikiGadget)
         .join(WikiGadget, ToolInference.page_id == WikiGadget.id)
@@ -583,7 +581,7 @@ def _add_gadget_inference_sources(s: Session, names: list[str], sources: dict[st
         # from the old one, and the gadget returns to the sweep's window.
         if not (isinstance(row.payload, dict) and row.payload):
             continue
-        current = inference_enrichment.gadget_fingerprint(gadget.description, gadget.body_fingerprint)
+        current = inference_contracts.gadget_fingerprint(gadget.description, gadget.body_fingerprint)
         if row.source_fingerprint != current:
             continue
         sources[row.tool_name].append(
@@ -596,7 +594,7 @@ def _add_gadget_inference_sources(s: Session, names: list[str], sources: dict[st
                 # actually read: this one read the maintainer's description, and
                 # a mark that said "source code" of it would be false.
                 "lane": LANE_GADGET,
-                "url": gadget_toolinfo.gadget_url(gadget.wiki, gadget.name),
+                "url": inference_contracts.gadget_url(gadget.wiki, gadget.name),
                 "observed": row.checked_at,
             }
         )
