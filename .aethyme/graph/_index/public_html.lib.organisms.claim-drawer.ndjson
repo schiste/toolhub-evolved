@@ -105,3 +105,4 @@
 {"module":"public_html.lib.organisms.claim-drawer","symbol":"values.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gg644rwa6ubr44zs7jzn4j7bue","file":"public_html/lib/organisms/claim-drawer.js"}
 {"module":"public_html.lib.organisms.claim-drawer","symbol":"verify.getAttribute","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xskwo5qla5swkefnavowmnfyea","file":"public_html/lib/organisms/claim-drawer.js"}
 {"module":"public_html.lib.organisms.claim-drawer","symbol":"window.setTimeout","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:v3u7ik3qzylds7ntwb2pr4qqmm","file":"public_html/lib/organisms/claim-drawer.js"}
+{"module":"public_html.lib.organisms.claim-drawer","symbol":"wrapTabFocus","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rmtj7dzwjqlbdeg7wodl5j5rxa","file":"public_html/lib/organisms/claim-drawer.js"}
