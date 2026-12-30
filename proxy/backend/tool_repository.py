@@ -3,7 +3,7 @@
 
 from dataclasses import dataclass
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, literal, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
@@ -35,33 +35,23 @@ def relationships_for_person(s: Session, tool_name: str, person_id: int) -> list
     )
 
 
-def approved_thanks_count(s: Session, clean_name: str) -> int:
-    return s.execute(
+def signal_counts(s: Session, clean_name: str, uid: int | None, since: str) -> tuple[int, bool, int]:
+    """Read approved thanks, viewer participation and recent event count together."""
+    viewer = func.count(case((ToolThanks.user_id == uid, 1))) if uid is not None else literal(0)
+    events = (
         select(func.count())
+        .select_from(ToolEvent)
+        .where(ToolEvent.tool_name == clean_name, ToolEvent.day >= since)
+        .scalar_subquery()
+    )
+    counts = s.execute(
+        select(func.count(), viewer, events)
         .select_from(ToolThanks)
         .where(
             ToolThanks.tool_name == clean_name, ToolThanks.active.is_(True), ToolThanks.review_status == REVIEW_APPROVED
         )
-    ).scalar_one()
-
-
-def has_approved_thanks(s: Session, clean_name: str, uid: int) -> bool:
-    return bool(
-        s.execute(
-            select(ToolThanks.id).where(
-                ToolThanks.tool_name == clean_name,
-                ToolThanks.user_id == uid,
-                ToolThanks.active.is_(True),
-                ToolThanks.review_status == REVIEW_APPROVED,
-            )
-        ).first()
-    )
-
-
-def event_count_since(s: Session, clean_name: str, since: str) -> int:
-    return s.execute(
-        select(func.count()).select_from(ToolEvent).where(ToolEvent.tool_name == clean_name, ToolEvent.day >= since)
-    ).scalar_one()
+    ).one()
+    return counts[0], bool(counts[1]), counts[2]
 
 
 def latest_public_health_target(s: Session, clean_name: str) -> ToolHealthTarget | None:

@@ -20,6 +20,7 @@ from backend import (
 )
 from backend import v1_common as common
 from backend.models import (
+    CanonicalToolCache,
     CatalogCuration,
     Person,
     PersonReconciliationConflict,
@@ -240,10 +241,9 @@ def _moderation_row_visible(kind: str, row: object | None) -> bool:
     return True
 
 
-def _public_moderation_item(session: Session, kind: str, row: _ModerationRow) -> dict[str, object]:
-    item = common.moderation_item(kind, row)
-    if isinstance(row, CatalogCuration) and row.edit_kind == CURATION_KIND_WIKI_USERSCRIPT_OWNER:
-        canonical = moderation_repository.canonical_tool(session, row.tool_name)
+def _curation_item(row: CatalogCuration, canonical: CanonicalToolCache | None) -> dict[str, object]:
+    item = common.moderation_item("catalog-curations", row)
+    if row.edit_kind == CURATION_KIND_WIKI_USERSCRIPT_OWNER:
         item["data"]["conflictFields"] = catalog_projection.owner_curation_conflicts(canonical, row)
     return dict(item)
 
@@ -275,11 +275,10 @@ def v1_moderation_public_data() -> Response:
     """Return pending Evolved-owned public data for reviewer moderation."""
     common.require_policy_or_abort(authz.ACTION_PUBLIC_REVIEW)
     with db.session_scope() as s:
+        curations = moderation_repository.pending_curations(s)
+        tools = moderation_repository.owner_edit_tools(s, curations)
         items = [
-            *[
-                _public_moderation_item(s, "catalog-curations", row)
-                for row in moderation_repository.pending_curations(s)
-            ],
+            *[_curation_item(row, tools.get(row.tool_name)) for row in curations],
             *[common.moderation_item("tool-records", row) for row in moderation_repository.pending_tool_records(s)],
             *[common.moderation_item("health-targets", row) for row in moderation_repository.pending_health_targets(s)],
             *[common.moderation_item("media", row) for row in moderation_repository.pending_media(s)],

@@ -6,6 +6,7 @@ from typing import TypeAlias
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from backend import requested_keys
 from backend.models import (
     CanonicalToolCache,
     CatalogCuration,
@@ -17,7 +18,7 @@ from backend.models import (
     ToolRecord,
     ToolThanks,
 )
-from backend.sync import REVIEW_PENDING, VISIBILITY_PUBLIC
+from backend.sync import CURATION_KIND_WIKI_USERSCRIPT_OWNER, REVIEW_PENDING, VISIBILITY_PUBLIC
 
 ModerationRow: TypeAlias = CatalogCuration | ToolRecord | ToolHealthTarget | ToolMedia | ToolThanks
 MODERATION_MODELS: dict[str, type[ModerationRow]] = {
@@ -93,6 +94,11 @@ def conflict_by_id(s: Session, conflict_id: int) -> PersonReconciliationConflict
 
 def canonical_tool(s: Session, tool_name: str) -> CanonicalToolCache | None:
     return s.get(CanonicalToolCache, tool_name)
+
+
+def owner_edit_tools(s: Session, rows: list[CatalogCuration]) -> dict[str, CanonicalToolCache]:
+    names = {row.tool_name for row in rows if row.edit_kind == CURATION_KIND_WIKI_USERSCRIPT_OWNER}
+    return requested_keys.load_tools(s, CanonicalToolCache, sorted(names))
 
 
 def pending_curations(s: Session) -> list[CatalogCuration]:

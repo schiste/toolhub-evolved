@@ -348,9 +348,7 @@ def v1_tool_signals(name: str) -> Response:
     since = (utcnow() - timedelta(days=30)).date().isoformat()
     uid = current_user_id()
     with db.session_scope() as s:
-        thanks_count = tool_repository.approved_thanks_count(s, clean_name)
-        user_thanked = tool_repository.has_approved_thanks(s, clean_name, uid) if uid is not None else False
-        events_30d = tool_repository.event_count_since(s, clean_name, since)
+        thanks_count, user_thanked, events_30d = tool_repository.signal_counts(s, clean_name, uid, since)
         health = tool_repository.latest_public_health_target(s, clean_name)
     return jsonify(
         {
