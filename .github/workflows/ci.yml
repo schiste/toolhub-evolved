@@ -144,6 +144,10 @@ jobs:
               run: time python tools/check_failures.py
             - name: Check concurrency guards
               run: time python tools/check_concurrency.py
+            - name: Shared job ownership and cache writes
+              run: |
+                  time python tools/check_job_concurrency.py
+                  time python tools/check_job_guard.py
             - name: Check worker lifecycle transitions
               run: time python tools/check_lifecycles.py
             - name: Check controller query boundaries
