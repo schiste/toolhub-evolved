@@ -147,13 +147,26 @@
 					var hint = hintEl && JSON.parse(hintEl.textContent)[location.pathname];
 					if (hint) {
 						if (hint.api) {
-							var read = fetch(hint.api, { headers: { Accept: "application/json" } });
+							var controller = new AbortController();
+							var read = fetch(hint.api, {
+								headers: { Accept: "application/json" },
+								signal: controller.signal
+							});
 							/* Nothing may ever claim this — an unreachable route, a
 							   redirect, a visitor who leaves. Mark it handled so an
 							   ordinary network failure cannot surface as an unhandled
 							   rejection. The real consumer still sees the rejection. */
 							read.catch(function () {});
-							window.__preflight = new Map([[hint.api, read]]);
+							/* api.js takes ownership of the controller at claim time.
+							   Expire even if the app never boots or changes routes. */
+							var started = new Map([[hint.api, read]]);
+							read.controller = controller;
+							read.expiry = setTimeout(function () {
+								if (started.get(hint.api) !== read) return;
+								started.delete(hint.api);
+								controller.abort();
+							}, 12000);
+							window.__preflight = started;
 						}
 						/* Only the build knows which bundle serves a view, so this list
 						   is empty in local development, where modules load unbundled. */

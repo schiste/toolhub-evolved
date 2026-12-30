@@ -10,7 +10,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, test } from "vitest";
+import { runInNewContext } from "node:vm";
+import { afterEach, beforeEach, test, vi } from "vitest";
+import { apiGet, clearApiCache, READ_TIMEOUT_MS } from "../../public_html/lib/core/api.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -81,5 +83,84 @@ test("every hinted route names a view module that exists", () => {
 			fs.existsSync(path.join(ROOT, "public_html", hint.module)),
 			`${routePath} preloads ${hint.module}, which does not exist`
 		);
+	}
+});
+
+// Exercise the shipped inline script before the module claims its response.
+function startShellRead(fetcher) {
+	const html = fs.readFileSync(path.join(ROOT, "public_html/index.html"), "utf8");
+	const shell = { addEventListener: vi.fn() };
+	runInNewContext(html.match(/<script>([\s\S]*?)<\/script>/)[1], {
+		window: shell,
+		location: { pathname: "/recent" },
+		document: {
+			getElementById: () => ({ textContent: JSON.stringify(routeHints()) }),
+			createElement: () => ({}),
+			head: { appendChild: vi.fn() }
+		},
+		setTimeout,
+		fetch: fetcher,
+		AbortController
+	});
+	vi.stubGlobal("__preflight", shell.__preflight);
+	return shell.__preflight;
+}
+
+for (const cause of ["expiry", "clear", "fresh cache"]) {
+	test(`unused shell requests release on ${cause} and cannot satisfy a later read`, async () => {
+		vi.useFakeTimers();
+		clearApiCache();
+		const hint = routeHints()["/recent"].api;
+		const pending = Promise.withResolvers();
+		const shellFetch = vi.fn(() => pending.promise);
+		const read = () => apiGet("/recent/", { page_size: "30" });
+		try {
+			const started = startShellRead(shellFetch);
+			assert.ok(started.has(hint));
+			globalThis.fetch = vi.fn(async () => Response.json({ version: "new" }));
+			if (cause === "expiry") {
+				await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS);
+			} else if (cause === "fresh cache") {
+				localStorage.setItem(
+					"toolhub-api-cache:v1",
+					JSON.stringify({ entries: [[hint, { data: { version: "cached" }, ts: Date.now() }]] })
+				);
+				assert.deepEqual(await read(), { version: "cached" });
+			} else {
+				clearApiCache();
+			}
+			assert.equal(started.size, 0);
+			assert.ok(shellFetch.mock.calls[0][1].signal.aborted);
+			pending.reject(new Error("abandoned"));
+			clearApiCache();
+			assert.deepEqual(await read(), { version: "new" });
+			assert.equal(fetch.mock.calls.length, 1);
+		} finally {
+			clearApiCache();
+			vi.unstubAllGlobals();
+			vi.useRealTimers();
+		}
+	});
+}
+
+test("claiming a shell request retires its expiry and transfers the controller to the read", async () => {
+	vi.useFakeTimers();
+	clearApiCache();
+	const shellFetch = vi.fn(() => new Promise(() => {}));
+	try {
+		const started = startShellRead(shellFetch);
+		await vi.advanceTimersByTimeAsync(1000);
+		const rejection = assert.rejects(apiGet("/recent/", { page_size: "30" }), { name: "TimeoutError" });
+		assert.equal(started.size, 0);
+		const signal = shellFetch.mock.calls[0][1].signal;
+		await vi.advanceTimersByTimeAsync(READ_TIMEOUT_MS - 1);
+		assert.equal(signal.aborted, false);
+		await vi.advanceTimersByTimeAsync(1);
+		await rejection;
+		assert.ok(signal.aborted);
+	} finally {
+		clearApiCache();
+		vi.unstubAllGlobals();
+		vi.useRealTimers();
 	}
 });
