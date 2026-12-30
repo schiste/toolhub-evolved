@@ -2,6 +2,11 @@
 import { t } from "./i18n.js";
 
 /**
+ * @typedef {Pick<Tool,"title"|"description"|"url"|"repository"|"license"|"toolType"|"keywords"|"forWikis"|"uiLanguages"|"deprecated"|"experimental"> & {toolinfoUrl?:string|null,comment?:string}} ToolFields
+ * @typedef {{audiences:string[],tasks:string[],toolType:string|null,icon:string|null}} AnnotationFields
+ */
+
+/**
  * Build the official Toolhub payload for a core tool write.
  *
  * The form and the official API use different field names; keeping that
@@ -9,12 +14,11 @@ import { t } from "./i18n.js";
  * share one contract.
  *
  * @param {string} name
- * @param {Record<string, any>} fields
+ * @param {ToolFields} fields
  * @param {{ includeName?: boolean }} [options]
- * @returns {Record<string, any>}
  */
 export function officialToolPayload(name, fields, { includeName = true } = {}) {
-	/** @type {Record<string, any>} */
+	/** @type {{name?:string,title:string,description:string,url:string,tool_type?:string|null,license?:string|null,repository?:string|null,keywords:string[],for_wikis:string[],available_ui_languages:string[],deprecated:boolean,experimental:boolean,comment:string,toolinfo_url?:string}} */
 	const payload = {
 		title: fields.title,
 		description: fields.description,
@@ -37,8 +41,9 @@ export function officialToolPayload(name, fields, { includeName = true } = {}) {
 	return payload;
 }
 
-/** @param {Tool} current @param {Record<string, any>} fields */
+/** @param {ToolFields} current @param {ToolFields} fields */
 export function localCurationPatch(current, fields) {
+	/** @type {Array<[string,string|string[],string|string[]]>} */
 	const pairs = [
 		["title", current.title, fields.title],
 		["description", current.description, fields.description],
@@ -50,20 +55,21 @@ export function localCurationPatch(current, fields) {
 		["for_wikis", current.forWikis || [], fields.forWikis],
 		["available_ui_languages", current.uiLanguages || [], fields.uiLanguages]
 	];
-	return Object.fromEntries(
-		pairs
-			.filter(([_key, before, after]) => JSON.stringify(before) !== JSON.stringify(after))
-			.map(([key, _before, after]) => [key, after])
-	);
+	/** @type {Record<string, string | string[]>} */
+	const changes = {};
+	for (const [key, before, after] of pairs) {
+		if (JSON.stringify(before) !== JSON.stringify(after)) changes[key] = after;
+	}
+	return changes;
 }
 
 /**
- * @param {Tool} current
- * @param {Record<string, any>} fields
+ * @param {ToolFields} current
+ * @param {ToolFields} fields
  * @returns {import("../molecules/change-review.js").ChangeDescriptor[]}
  */
 export function toolCoreChangeDescriptors(current, fields) {
-	return /** @type {import("../molecules/change-review.js").ChangeDescriptor[]} */ ([
+	return [
 		{ key: "title", label: t("toolforms.fieldTitle", "Title"), before: current.title, after: fields.title },
 		{
 			key: "description",
@@ -125,10 +131,10 @@ export function toolCoreChangeDescriptors(current, fields) {
 			after: fields.experimental,
 			type: "boolean"
 		}
-	]);
+	];
 }
 
-/** @param {{ audiences: string[]; tasks: string[]; toolType: string | null; icon: string | null }} anno */
+/** @param {AnnotationFields} anno */
 export function officialAnnotationPayload(anno) {
 	/** @type {{ audiences: string[]; tasks: string[]; tool_type?: string; icon?: string; comment: string }} */
 	const payload = {
@@ -143,11 +149,11 @@ export function officialAnnotationPayload(anno) {
 
 /**
  * @param {Tool} current
- * @param {{ audiences: string[]; tasks: string[]; toolType: string | null; icon: string | null }} anno
+ * @param {AnnotationFields} anno
  * @returns {import("../molecules/change-review.js").ChangeDescriptor[]}
  */
 export function annotationChangeDescriptors(current, anno) {
-	return /** @type {import("../molecules/change-review.js").ChangeDescriptor[]} */ ([
+	return [
 		{
 			key: "audiences",
 			label: t("toolforms.fieldAudiencesShort", "Audiences"),
@@ -174,5 +180,5 @@ export function annotationChangeDescriptors(current, anno) {
 			before: current.icon,
 			after: anno.icon
 		}
-	]);
+	];
 }

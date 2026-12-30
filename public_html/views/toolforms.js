@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $input, dirAttrs, esc, isHttpUrl, textAttrs } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
 import {
@@ -154,12 +155,11 @@ function backendFieldError(error, fields) {
 	const body = backendErrorBody(error);
 	const validationErrors =
 		body && typeof body === "object" && "validationErrors" in body ? body.validationErrors : undefined;
-	if (!Array.isArray(validationErrors)) return "";
+	if (!isJsonArray(validationErrors)) return "";
 	const wanted = new Set(fields);
 	for (const item of validationErrors) {
-		if (!item || typeof item !== "object") continue;
-		const record = /** @type {Record<string, any>} */ (item);
-		const field = String(record.field || record.name || "");
+		if (!isJsonRecord(item)) continue;
+		const field = String(item.field || item.name || "");
 		if (!wanted.has(field)) continue;
 		const [message] = validationErrorMessages(item);
 		if (message === undefined) return "";
@@ -184,15 +184,19 @@ function applyBackendFieldErrors(error, fieldMap) {
 	}
 }
 
+/**
+ * @import {ToolFields,AnnotationFields} from "../lib/core/toolform-contracts.js"
+ * @typedef {ToolFields & Partial<Tool>} FormTool
+ */
 const TOOL_LIFECYCLE_KEYS = ["officialName", "visibility", "reviewStatus"];
 
-/** @param {any} res */
+/** @param {unknown} res */
 function lifecycleMeta(res) {
 	return baseLifecycleMeta(res, TOOL_LIFECYCLE_KEYS);
 }
 
 /**
- * @returns {Record<string, any>}
+ * @returns {ToolFields}
  */
 function readToolFormFields() {
 	return {
@@ -214,7 +218,7 @@ function readToolFormFields() {
 /**
  * @param {string} html
  * @param {string} label
- * @param {Record<string, any> | null} meta
+ * @param {Record<string, unknown> | null} meta
  * @returns {string}
  */
 function withFieldProvenance(html, label, meta) {
@@ -226,18 +230,21 @@ function withFieldProvenance(html, label, meta) {
  * the separate official-write status shown by fieldProvenance().
  * @param {string} html
  * @param {string} label
- * @param {Record<string, any> | null} writeMeta
- * @param {Record<string, any> | null | undefined} projection
+ * @param {Record<string, unknown> | null} writeMeta
+ * @param {Record<string, unknown> | null | undefined} projection
  * @param {string} field
  */
 function withCatalogFieldProvenance(html, label, writeMeta, projection, field) {
 	const wrapped = withFieldProvenance(html, label, writeMeta);
-	const rows = Array.isArray(projection?.provenance?.[field]) ? projection.provenance[field] : [];
-	if (rows.length === 0) return wrapped;
-	const effective = rows.find((row) => row.effective) || rows[0];
+	const values = isJsonRecord(projection?.provenance) ? projection.provenance[field] : undefined;
+	const rows = isJsonArray(values) ? values.filter(isJsonRecord) : [];
+	const effective = rows.find((row) => row.effective === true) || rows[0];
+	if (!effective) return wrapped;
 	const sources = new Set(rows.map((row) => String(row.source || "")).filter(Boolean));
 	const invalid = rows.filter((row) => row.valid === false).length;
-	const reachability = projection?.validation?.[field]?.reachable;
+	const validation = isJsonRecord(projection?.validation) ? projection.validation[field] : undefined;
+	const reachability = isJsonRecord(validation) ? validation.reachable : undefined;
+	/** @type {Record<string,string>} */
 	const sourceLabels = {
 		official_toolhub: t("toolforms.sourceOfficial", "Official Toolhub"),
 		official_toolinfo: t("toolforms.sourceRegisteredToolinfo", "registered toolinfo.json"),
@@ -251,9 +258,10 @@ function withCatalogFieldProvenance(html, label, writeMeta, projection, field) {
 		wiki_talk_page: t("toolforms.sourceWikiTalk", "the talk page beside the wiki page"),
 		catalog_title_keyword: t("toolforms.sourceCatalogTitleKeyword", "the catalog title")
 	};
+	const key = typeof effective.source === "string" ? effective.source : "";
 	const source =
-		/** @type {Record<string, string>} */ (sourceLabels)[effective.source] ||
-		effective.source ||
+		(Object.hasOwn(sourceLabels, key) ? sourceLabels[key] : undefined) ||
+		key ||
 		t("toolforms.sourceUnknown", "unknown source");
 	const note = [
 		t("toolforms.effectiveSource", "Effective source: $1", source),
@@ -273,7 +281,7 @@ function withCatalogFieldProvenance(html, label, writeMeta, projection, field) {
 }
 
 /**
- * @param {Record<string, any>} tool
+ * @param {FormTool} tool
  * @returns {string}
  */
 function authorDisplayValue(tool) {
@@ -282,8 +290,8 @@ function authorDisplayValue(tool) {
 }
 
 /**
- * @param {Record<string, any>} tool
- * @param {Record<string, any> | null} meta
+ * @param {FormTool} tool
+ * @param {Record<string, unknown> | null} meta
  * @returns {string}
  */
 function crawlerAuthorField(tool, meta) {
@@ -305,15 +313,15 @@ function crawlerAuthorField(tool, meta) {
 }
 
 /**
- * @param {Record<string, any>} cur
- * @param {string | null} name
+ * @param {FormTool} cur
+ * @param {Record<string,unknown>|null} edit
  * @param {boolean} editing
  * @param {boolean} existingOfficialTool
- * @returns {Record<string, any> | null}
+ * @returns {Record<string, unknown> | null}
  */
-function toolCoreMeta(cur, name, editing, existingOfficialTool) {
+function toolCoreMeta(cur, edit, editing, existingOfficialTool) {
 	if (!editing) return null;
-	if (name && isNewTool(name)) {
+	if (!existingOfficialTool) {
 		return {
 			syncStatus: cur.syncStatus || SYNC_STATUS.localDraft,
 			lastError: cur.lastError,
@@ -325,7 +333,6 @@ function toolCoreMeta(cur, name, editing, existingOfficialTool) {
 			origin: cur.origin
 		};
 	}
-	const edit = name ? toolEditsMap()[name] : null;
 	if (cur.edited || edit) {
 		return {
 			syncStatus: cur.editSyncStatus || edit?.syncStatus || SYNC_STATUS.localDraft,
@@ -338,14 +345,14 @@ function toolCoreMeta(cur, name, editing, existingOfficialTool) {
 			origin: cur.origin
 		};
 	}
-	return existingOfficialTool ? { syncStatus: SYNC_STATUS.official } : null;
+	return { syncStatus: SYNC_STATUS.official };
 }
 
 /**
  * @param {string} name
- * @param {Record<string, any>} fields
+ * @param {ToolFields} fields
  * @param {boolean} editing
- * @param {Record<string, any>} [meta]
+ * @param {Record<string, unknown>} [meta]
  * @param {{ log?: boolean }} [options]
  */
 function saveLocalToolDraft(name, fields, editing, meta = {}, options = {}) {
@@ -368,8 +375,8 @@ function saveLocalToolDraft(name, fields, editing, meta = {}, options = {}) {
 
 /**
  * @param {string} name
- * @param {Record<string, any>} anno
- * @param {Record<string, any>} [meta]
+ * @param {AnnotationFields} anno
+ * @param {Record<string, unknown>} [meta]
  */
 function saveLocalAnnotationDraft(name, anno, meta = {}) {
 	const m = toolAnnosMap();
@@ -413,7 +420,7 @@ function iconProvenanceDiagnostic(tool) {
 /**
  * @param {string} name
  * @param {{ audiences: string[], tasks: string[], toolType: string | null, icon: string | null }} anno
- * @param {any} res
+ * @param {unknown} res
  * @param {HTMLElement} out
  */
 function saveAnnotationFallbackResult(name, anno, res, out) {
@@ -568,7 +575,7 @@ function setupDuplicateSuggestions() {
 	const keywordsEl = document.querySelector("#tf-keywords");
 	// Stryker disable next-line ConditionalExpression,LogicalOperator: setupDuplicateSuggestions runs only on the create form, which always renders both fields — defensive guard.
 	if (!titleEl || !keywordsEl) return;
-	/** @type {Promise<any> | null} */
+	/** @type {ReturnType<typeof getSimilarityIndex>|null} */
 	let indexPromise = null;
 	const loadIndex = () => {
 		if (!indexPromise) indexPromise = getSimilarityIndex();
@@ -614,7 +621,7 @@ function setupDuplicateSuggestions() {
 			}
 		}
 		const partial = { keywords, forWikis: [], audiences: [], tasks: [], toolType };
-		for (const item of nearestNeighbors(/** @type {Tool} */ (/** @type {unknown} */ (partial)), index, 5)) {
+		for (const item of nearestNeighbors(partial, index, 5)) {
 			add(item.tool);
 		}
 		renderDuplicates(candidates.slice(0, 5));
@@ -628,13 +635,13 @@ function setupDuplicateSuggestions() {
 
 /**
  * @param {HTMLFormElement} form
- * @param {{ editing: boolean, name: string | null | undefined, current: Tool, changeReview: any }} options
+ * @param {{ editing: boolean, name: string | null | undefined, current: FormTool, changeReview: ReturnType<typeof mountChangeReview> | null }} options
  */
 function setupToolCoreSubmit(form, { editing, name, current, changeReview }) {
 	form.addEventListener("submit", async (e) => {
 		e.preventDefault();
 		const title = fieldValue("tf-title");
-		const tname = editing ? /** @type {string} */ (name) : fieldValue("tf-name");
+		const tname = editing ? name : fieldValue("tf-name");
 		const invalidUrl = validateHttpField("tf-url", t("toolforms.errInvalidUrl", "Enter a valid http(s) URL."), {
 			required: true
 		});
@@ -717,9 +724,10 @@ function setupToolCoreSubmit(form, { editing, name, current, changeReview }) {
 /** @param {string | null} name */
 export async function viewToolForm(name) {
 	const editing = name !== null && name !== undefined;
-	let cur = /** @type {Tool} */ (
+	/** @type {FormTool} */
+	let cur =
 		// Stryker disable next-line ObjectLiteral: this blank draft is only used in create mode, where every field renders as an empty control, so `{}` yields an identical form — equivalent.
-		/** @type {unknown} */ ({
+		{
 			// Stryker disable next-line StringLiteral: in create mode the name field is rendered from its own literal, so this `name` value is never read — equivalent.
 			name: "",
 			title: "",
@@ -733,8 +741,7 @@ export async function viewToolForm(name) {
 			uiLanguages: [],
 			deprecated: false,
 			experimental: false
-		})
-	);
+		};
 	if (editing) {
 		const fetched = await getTool(name);
 		if (!fetched) return viewNotFound();
@@ -743,8 +750,12 @@ export async function viewToolForm(name) {
 	const crawlerOwned = Boolean(cur.origin) && cur.origin !== "api";
 	const isCrawler = editing && crawlerOwned;
 	const existingOfficialTool = editing && !isNewTool(name);
-	const hasLocalToolEdit = editing && name ? Boolean(toolEditsMap()[name]) || Boolean(cur.edited) : false;
-	const coreMeta = toolCoreMeta(cur, name, editing, existingOfficialTool);
+	const edits = editing && name ? toolEditsMap() : null;
+	/** @type {unknown} */
+	const candidate = name && edits && Object.hasOwn(edits, name) ? edits[name] : null;
+	const edit = isJsonRecord(candidate) ? candidate : null;
+	const hasLocalToolEdit = Boolean(edit || cur.edited);
+	const coreMeta = toolCoreMeta(cur, edit, editing, existingOfficialTool);
 	const coreState = coreMeta ? syncState(coreMeta) : null;
 	const coreRetryAttrs =
 		editing && !crawlerOwned && coreState?.retryAvailable && officialWriteAvailable()
@@ -972,23 +983,26 @@ function addToolUrlRows(discoveryMisses) {
 }
 
 function addToolSubGrid() {
-	const cards = /** @type {Tool[]} */ (Object.keys(toolNewMap()).map((n) => newToolBase(n)));
+	const cards = Object.keys(toolNewMap())
+		.map((n) => newToolBase(n))
+		.filter((tool) => tool !== null);
 	return cards.length > 0
 		? grid("grid-tools", cards, (/** @type {Tool} */ t) => toolCard(t))
 		: `<p class="empty">${t("toolforms.noToolsYet", "No tools yet. Submit one above, or ingest toolinfo.")}</p>`;
 }
 
-/** @param {Array<Record<string, any>>} runs */
+/** @param {Array<Record<string, unknown>>} runs */
 function addToolCrawlerRunRows(runs) {
 	if (runs.length === 0) {
 		return `<p class="empty">${t("toolforms.noCrawlerRuns", "No local crawler runs recorded yet.")}</p>`;
 	}
 	return `<ol class="feed feed--compact">${runs
 		.map((run) => {
-			const status = run.ok ? t("toolforms.crawlerRunOk", "OK") : t("toolforms.crawlerRunErrors", "Errors");
-			const errors = Array.isArray(run.errors) && run.errors.length > 0 ? ` · ${esc(run.errors[0])}` : "";
+			const status =
+				run.ok === true ? t("toolforms.crawlerRunOk", "OK") : t("toolforms.crawlerRunErrors", "Errors");
+			const errors = isJsonArray(run.errors) && run.errors.length > 0 ? ` · ${esc(run.errors[0])}` : "";
 			// Without this, a run that skipped every name reads as "0 added" with no reason given.
-			const skips = Array.isArray(run.skipped) ? run.skipped.length : 0;
+			const skips = isJsonArray(run.skipped) ? run.skipped.length : 0;
 			const skipped = skips > 0 ? ` · ${t("toolforms.crawlerRunSkipped", "$1 skipped", String(skips))}` : "";
 			return `<li><span>${status} · ${t(
 				"toolforms.crawlerRunCounts",
@@ -1214,7 +1228,11 @@ export function toolRegistrationWorkspace() {
 		backendGetJson("/v1/crawler/runs/")
 			.then((data) => {
 				const box = $("[data-crawler-runs]");
-				if (box) box.innerHTML = addToolCrawlerRunRows(Array.isArray(data?.results) ? data.results : []);
+				if (box) {
+					box.innerHTML = addToolCrawlerRunRows(
+						isJsonArray(data?.results) ? data.results.filter(isJsonRecord) : []
+					);
+				}
 				return undefined;
 			})
 			.catch(() => undefined);

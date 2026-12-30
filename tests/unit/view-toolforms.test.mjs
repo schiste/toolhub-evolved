@@ -2362,3 +2362,22 @@ test("mount addtools: ingest trims the textarea before parsing", () => {
 	document.querySelector("[data-ingest]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	assert.equal(h.ingestToolinfo.mock.calls[0][0], '{"name":"x"}', "leading/trailing whitespace stripped");
 });
+
+test("edit form skips malformed source rows and retains valid provenance", async () => {
+	h.getTool.mockResolvedValue({
+		...toolFixture("my-tool", { title: "My Tool", origin: "api" }),
+		catalogProjection: { provenance: { title: [null, "bad", { source: "repository_analysis", effective: true }] } }
+	});
+	const result = await tf.viewToolForm("my-tool");
+	assert.ok(result.html.includes("Effective source: repository analysis"));
+});
+
+test("the edit form ignores inherited drafts", async () => {
+	h.getTool.mockResolvedValue(toolFixture("my-tool", { title: "My Tool", origin: "api" }));
+	h.toolEditsMap.mockReturnValue(
+		Object.create({ "my-tool": { syncStatus: "local_fallback", lastError: "Wrong tool draft" } })
+	);
+	const result = await tf.viewToolForm("my-tool");
+	assert.ok(!result.html.includes("Wrong tool draft"));
+	assert.ok(!result.html.includes("data-tf-revert"));
+});

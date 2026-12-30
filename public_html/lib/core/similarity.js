@@ -49,7 +49,8 @@ function pushTerms(out, seen, prefix, values, opts) {
 	}
 }
 
-/** @param {Tool} tool */
+/** @typedef {Pick<Tool, "tasks" | "keywords" | "forWikis" | "audiences" | "toolType"> & { name?:string }} SimilarityInput */
+/** @param {SimilarityInput} tool */
 function termsOf(tool) {
 	/** @type {string[]} */
 	const out = [];
@@ -90,7 +91,7 @@ function normalizeVector(vector) {
 }
 
 /**
- * @param {Tool} tool
+ * @param {SimilarityInput} tool
  * @param {SimIndex} index
  * @returns {Map<string, number>}
  */
@@ -174,7 +175,7 @@ function sharedTermsForVector(sourceVec, otherName, index) {
 }
 
 /**
- * @param {Tool} tool
+ * @param {SimilarityInput} tool
  * @param {SimIndex} index
  * @param {number} [k]
  * @returns {Array<{ tool: Tool, score: number, shared: string[] }>}
