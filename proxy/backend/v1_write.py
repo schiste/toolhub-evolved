@@ -31,6 +31,7 @@ from backend.models import (
     User,
     utcnow,
 )
+from backend.mutation_guard import serialize_write
 from backend.request_body import json_object
 from backend.security import current_user_id, write_guard
 from backend.sync import (
@@ -456,6 +457,7 @@ def _write_tool_core(route_name: str | None = None) -> Response:
 
 @v1_write_bp.route("/v1/write/tools/", methods=["POST"])
 @write_guard
+@serialize_write("tools")
 def write_tool_create() -> Response:
     """Official-first lifecycle for creating a Toolhub tool."""
     return _write_tool_core()
@@ -463,6 +465,7 @@ def write_tool_create() -> Response:
 
 @v1_write_bp.route("/v1/write/tools/<name>/", methods=["PUT", "DELETE"])
 @write_guard
+@serialize_write("tools")
 def write_tool_update(name: str) -> Response:
     """Official-first lifecycle for updating or deleting a Toolhub tool."""
     clean_name = common.clean_name(name)
@@ -493,6 +496,7 @@ def write_tool_update(name: str) -> Response:
 
 @v1_write_bp.route("/v1/write/tools/<name>/annotations/", methods=["PUT"])
 @write_guard
+@serialize_write("tools")
 def write_annotations_update(name: str) -> Response:
     """Official-first lifecycle for tool annotations."""
     clean_name = common.clean_name(name)
@@ -553,6 +557,8 @@ def _write_list_core(route_id: str | None = None) -> Response:
     fields = _clean_list_write_payload(user.id, value, route_id)
     if fields is None:
         return common.bad("list write needs title and tools")
+    with db.session_scope() as session:
+        write_persistence.check_list_owner(session, user.id, str(fields["client_id"]), creating=route_id is None)
     method = "POST" if route_id is None else "PUT"
     path = "/api/lists/" if route_id is None else common.upstream_path(f"lists/{official_route_id}/")
     action = "list-created" if route_id is None else "list-edited"
@@ -611,6 +617,7 @@ def _write_list_core(route_id: str | None = None) -> Response:
 
 @v1_write_bp.route("/v1/write/lists/", methods=["POST"])
 @write_guard
+@serialize_write("lists")
 def write_list_create() -> Response:
     """Official-first lifecycle for creating a list."""
     return _write_list_core()
@@ -618,6 +625,7 @@ def write_list_create() -> Response:
 
 @v1_write_bp.route("/v1/write/lists/<list_id>/", methods=["PUT", "DELETE"])
 @write_guard
+@serialize_write("lists")
 def write_list_update(list_id: str) -> Response:
     """Official-first lifecycle for updating or deleting a list."""
     official_id = clean_int(list_id)
@@ -653,6 +661,7 @@ def write_list_update(list_id: str) -> Response:
 
 @v1_write_bp.route("/v1/write/user/favorites/", methods=["POST"])
 @write_guard
+@serialize_write("favorites")
 def write_favorite_add() -> Response:
     """Official-first lifecycle for adding a favorite."""
     value, err = common.json_object_body()
@@ -708,6 +717,7 @@ def write_favorite_add() -> Response:
 
 @v1_write_bp.route("/v1/write/user/favorites/<tool_name>/", methods=["DELETE"])
 @write_guard
+@serialize_write("favorites")
 def write_favorite_delete(tool_name: str) -> Response:
     """Official-first lifecycle for removing a favorite."""
     name = common.clean_name(tool_name)
@@ -768,6 +778,7 @@ def write_favorite_delete(tool_name: str) -> Response:
 
 @v1_write_bp.route("/v1/write/crawler/urls/", methods=["POST"])
 @write_guard
+@serialize_write("crawlerUrls")
 def write_crawler_url_add() -> Response:
     """Official-first lifecycle for crawler URL registration."""
     value, err = common.json_object_body()
@@ -821,6 +832,7 @@ def write_crawler_url_add() -> Response:
 
 @v1_write_bp.route("/v1/write/crawler/urls/<int:url_id>/", methods=["DELETE"])
 @write_guard
+@serialize_write("crawlerUrls")
 def write_crawler_url_delete(url_id: int) -> Response:
     """Official-first lifecycle for crawler URL removal."""
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
@@ -888,6 +900,7 @@ def _load_tool_retry(clean_name: str, kind: str, user: User) -> tuple[WriteData,
 
 @v1_write_bp.route("/v1/write/tools/<name>/retry/", methods=["POST"])
 @write_guard
+@serialize_write("tools")
 def write_tool_retry(name: str) -> Response:
     """Retry publishing one Evolved-local tool fallback."""
     clean_name = common.clean_name(name)
@@ -958,6 +971,7 @@ def write_tool_retry(name: str) -> Response:
 
 @v1_write_bp.route("/v1/write/tools/<name>/fallback/", methods=["DELETE"])
 @write_guard
+@serialize_write("tools")
 def write_tool_fallback_discard(name: str) -> Response:
     """Discard one Evolved-local tool fallback."""
     clean_name = common.clean_name(name)
@@ -970,9 +984,11 @@ def write_tool_fallback_discard(name: str) -> Response:
     assert kind is not None  # noqa: S101 - err covers invalid kinds
     with db.session_scope() as s:
         if kind == "new":
-            result = write_removals.remove_tool(s, user, clean_name)
+            result = write_removals.remove_tool(s, user, clean_name, fallback_only=True)
         else:
-            result = write_removals.remove_overlay(s, user, clean_name, TOOL_OVERLAY_KIND_BY_FALLBACK[kind])
+            result = write_removals.remove_overlay(
+                s, user, clean_name, TOOL_OVERLAY_KIND_BY_FALLBACK[kind], fallback_only=True
+            )
         if _deleted_rows(result) == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(
@@ -989,6 +1005,7 @@ def write_tool_fallback_discard(name: str) -> Response:
 
 @v1_write_bp.route("/v1/write/lists/<client_id>/retry/", methods=["POST"])
 @write_guard
+@serialize_write("lists")
 def write_list_retry(client_id: str) -> Response:
     """Retry publishing one local list fallback."""
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
@@ -1062,6 +1079,7 @@ def write_list_retry(client_id: str) -> Response:
 
 @v1_write_bp.route("/v1/write/lists/<client_id>/fallback/", methods=["DELETE"])
 @write_guard
+@serialize_write("lists")
 def write_list_fallback_discard(client_id: str) -> Response:
     """Discard one local list fallback."""
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
@@ -1085,6 +1103,7 @@ def write_list_fallback_discard(client_id: str) -> Response:
 
 @v1_write_bp.route("/v1/write/crawler/urls/<int:local_id>/retry/", methods=["POST"])
 @write_guard
+@serialize_write("crawlerUrls")
 def write_crawler_url_retry(local_id: int) -> Response:
     """Retry publishing one crawler URL fallback."""
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
@@ -1136,6 +1155,7 @@ def write_crawler_url_retry(local_id: int) -> Response:
 
 @v1_write_bp.route("/v1/write/crawler/urls/<int:local_id>/fallback/", methods=["DELETE"])
 @write_guard
+@serialize_write("crawlerUrls")
 def write_crawler_url_fallback_discard(local_id: int) -> Response:
     """Discard one local crawler URL fallback."""
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
@@ -1157,6 +1177,7 @@ def write_crawler_url_fallback_discard(local_id: int) -> Response:
 
 @v1_write_bp.route("/v1/write/user/favorites/<tool_name>/retry/", methods=["POST"])
 @write_guard
+@serialize_write("favorites")
 def write_favorite_retry(tool_name: str) -> Response:
     """Retry publishing one favorite fallback."""
     name = common.clean_name(tool_name)
@@ -1214,6 +1235,7 @@ def write_favorite_retry(tool_name: str) -> Response:
 
 @v1_write_bp.route("/v1/write/user/favorites/<tool_name>/fallback/", methods=["DELETE"])
 @write_guard
+@serialize_write("favorites")
 def write_favorite_fallback_discard(tool_name: str) -> Response:
     """Discard one favorite fallback."""
     name = common.clean_name(tool_name)
@@ -1221,7 +1243,7 @@ def write_favorite_fallback_discard(tool_name: str) -> Response:
         return common.bad("favorite needs a tool name")
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
     with db.session_scope() as s:
-        result = write_removals.remove_favorite(s, user, name)
+        result = write_removals.remove_favorite(s, user, name, fallback_only=True)
         if _deleted_rows(result) == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(

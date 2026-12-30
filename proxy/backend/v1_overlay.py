@@ -20,6 +20,7 @@ from backend import v1_common as common
 from backend.models import (
     User,
 )
+from backend.mutation_guard import serialize_write
 from backend.request_body import json_value
 from backend.security import current_user_id, login_required, write_guard
 from backend.sync import (
@@ -308,6 +309,7 @@ def _put_feed(uid: int, value: object, *, key: str) -> Response | None:
 
 @v1_overlay_bp.route("/v1/overlay/<key>", methods=["PUT"])
 @write_guard
+@serialize_write("overlay")
 def v1_overlay_put(key: str) -> Response:
     """Write-through target for one localStorage overlay key."""
     uid = current_user_id()
