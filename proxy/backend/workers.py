@@ -6,12 +6,15 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, select
 
 from backend import config, job_catalog, job_runs
 from backend.models import JobRun, utcnow
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 # A schedule slips for ordinary reasons — contention, a slow upstream, a
 # restart — so lateness alone is not a fault. Silence for many periods is:
@@ -58,7 +61,47 @@ def _status(job: job_catalog.ScheduledJob, last: JobRun | None, minutes_since: f
     return STATUS_HEALTHY
 
 
-def _guard_status(job: job_catalog.ScheduledJob, now: datetime) -> dict[str, Any]:
+class _GuardStatus(TypedDict, total=False):
+    status: str
+    current_run_started_at: datetime | None
+    heartbeat_age_seconds: int
+
+
+class WorkerStatus(TypedDict):
+    """The run fields shared by the dashboard and watchdog emails."""
+
+    name: str
+    status: str
+    lastRunAt: str
+    lastSuccessAt: str
+    minutesSinceLastRun: int | None
+    expectedIntervalMinutes: int
+    lastRunExitCode: int | None
+    currentRunStartedAt: str
+    guardHeartbeatAgeSeconds: int | None
+
+
+class _WorkerEntry(WorkerStatus):
+    description: str
+    schedule: str
+    continuous: bool
+    timeoutSeconds: int
+    lastRunSucceeded: bool | None
+    lastRunDurationSeconds: int | None
+
+
+class _WorkerWithHistory(_WorkerEntry):
+    recentRuns: list[dict[str, object]]
+
+
+class _Snapshot(TypedDict):
+    generatedAt: str
+    workers: list[_WorkerWithHistory]
+    counts: dict[str, int]
+    definitions: dict[str, str]
+
+
+def _guard_status(job: job_catalog.ScheduledJob, now: datetime) -> _GuardStatus:
     """Read the job guard's shared heartbeat and breaker state when available.
 
     A hard-killed process cannot write a ``JobRun`` row. The guard lock is the
@@ -127,7 +170,7 @@ def _entry(
     last: JobRun | None,
     last_success_at: datetime | None,
     now: datetime,
-) -> dict[str, Any]:
+) -> _WorkerEntry:
     """Describe one worker's identity and current standing, without its runs.
 
     Shared by the list and the per-worker page so the two can never disagree
@@ -156,9 +199,9 @@ def _entry(
     }
 
 
-def _run(row: JobRun, *, with_summary: bool = False) -> dict[str, Any]:
+def _run(row: JobRun, *, with_summary: bool = False) -> dict[str, object]:
     """One executed run, optionally carrying what the job said it did."""
-    run: dict[str, Any] = {
+    run: dict[str, object] = {
         "startedAt": _iso(row.started_at),
         "durationSeconds": row.duration_seconds,
         "succeeded": bool(row.succeeded),
@@ -173,7 +216,7 @@ def _run(row: JobRun, *, with_summary: bool = False) -> dict[str, Any]:
     return run
 
 
-def detail(session: Any, name: str) -> dict[str, Any] | None:  # noqa: ANN401 - SQLAlchemy session
+def detail(session: Session, name: str) -> dict[str, object] | None:
     """Return one worker with its full retained run history and summaries.
 
     None when no such worker is declared, so the route can answer 404 rather
@@ -204,7 +247,7 @@ def detail(session: Any, name: str) -> dict[str, Any] | None:  # noqa: ANN401 - 
     }
 
 
-def snapshot(session: Any) -> dict[str, Any]:  # noqa: ANN401 - SQLAlchemy session
+def snapshot(session: Session) -> _Snapshot:
     """Return every declared worker with its most recent executed runs."""
     now = utcnow()
     jobs = job_catalog.load()
@@ -228,7 +271,7 @@ def snapshot(session: Any) -> dict[str, Any]:  # noqa: ANN401 - SQLAlchemy sessi
         ).all()
     )
 
-    workers = []
+    workers: list[_WorkerWithHistory] = []
     for job in jobs:
         last = latest.get(job.name)
         workers.append(

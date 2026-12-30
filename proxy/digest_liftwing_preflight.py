@@ -6,7 +6,6 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any
 from urllib.parse import quote, urlparse
 
 import requests
@@ -54,7 +53,7 @@ def fetch_edition_facts(
     *,
     public_base: str = DEFAULT_PUBLIC_BASE,
     session: requests.Session | None = None,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, object]]:
     """Fetch one immutable public edition's frozen facts with a response bound."""
     with outbound.managed_session(session) as client:
         url = f"{clean_public_base(public_base)}/v1/digests/{period.cadence}/{quote(period.key, safe='-')}/"
@@ -64,8 +63,8 @@ def fetch_edition_facts(
         if not isinstance(tools, list) or not tools:
             message = f"public digest {period.cadence}:{period.key} contained no tools"
             raise ValueError(message)
-        facts = [item.get("facts") for item in tools if isinstance(item, dict)]
-        if len(facts) != len(tools) or not all(isinstance(fact, dict) and fact.get("name") for fact in facts):
+        facts = [fact for item in tools if isinstance(item, dict) and isinstance(fact := item.get("facts"), dict)]
+        if len(facts) != len(tools) or not all(fact.get("name") for fact in facts):
             message = f"public digest {period.cadence}:{period.key} contained malformed frozen facts"
             raise ValueError(message)
         return facts

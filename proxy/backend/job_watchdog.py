@@ -27,7 +27,7 @@ turn it into a non-zero exit, which is the one signal Toolforge will mail.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -36,6 +36,8 @@ from backend.models import JobRun, utcnow
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from sqlalchemy.orm import Session
 
 #: States that wake someone. `late` is included deliberately even though
 #: schedules slip for ordinary reasons; an interrupted lock and a disabled
@@ -90,7 +92,7 @@ def _parse_utc(value: object) -> datetime | None:
         return None
 
 
-def _entry(worker: dict[str, Any]) -> dict[str, Any]:
+def _entry(worker: workers.WorkerStatus) -> workers.WorkerStatus:
     """Reduce one worker to what a failure mail needs to act on it."""
     return {
         "name": worker["name"],
@@ -105,11 +107,11 @@ def _entry(worker: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _by_status(entries: Sequence[dict[str, Any]], status: str) -> list[str]:
+def _by_status(entries: Sequence[workers.WorkerStatus], status: str) -> list[str]:
     return sorted(entry["name"] for entry in entries if entry["status"] == status)
 
 
-def check(session: Any) -> dict[str, Any]:  # noqa: ANN401 - SQLAlchemy session
+def check(session: Session) -> dict[str, object]:
     """Classify every declared worker and say which ones warrant a mail.
 
     Returns the summary this job prints. `alarming` is what the caller turns

@@ -285,3 +285,12 @@ def _jobs_yaml_block(name):
 def test_the_watchdog_is_declared_and_therefore_watches_itself():
     """It appears in its own catalogue, so its own silence is at least visible."""
     assert job.JOB_NAME in {declared.name for declared in _catalog()}
+
+
+def test_watchdog_groups_by_status_with_deterministic_name_order():
+    entries = [
+        {"name": "z", "status": "late"},
+        {"name": "mid", "status": "ok"},
+        {"name": "a", "status": "late"},
+    ]
+    assert watchdog._by_status(entries, "late") == ["a", "z"]

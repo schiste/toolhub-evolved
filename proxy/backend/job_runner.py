@@ -25,7 +25,7 @@ import json
 import pathlib
 import sys
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy.exc import DBAPIError
 
@@ -160,7 +160,7 @@ def publish_failure(name: str, phase: str, error: Exception) -> dict[str, str]:
 
 def _run_once(
     name: str,
-    body: Callable[[], Any],
+    body: Callable[[], object],
     *,
     lock: bool,
     lock_wait_seconds: int,
@@ -232,7 +232,7 @@ def _lock_retry_due(name: str, error: DBAPIError, budget_seconds: int, elapsed: 
 
 def run_job(  # noqa: PLR0913 - one keyword per job-shape difference, which is the point of the scaffold
     name: str,
-    body: Callable[[], Any],
+    body: Callable[[], object],
     *,
     lock: bool = False,
     lock_wait_seconds: int = 0,
