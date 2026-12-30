@@ -13,7 +13,7 @@ a tool can change without re-reading a single wiki.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -69,7 +69,7 @@ def storage_key(name: str) -> str:
     return without_format_marks(str(name or "")).strip().casefold()[:MAX_NAME_CHARS]
 
 
-def definition_params() -> dict[str, Any]:
+def definition_params() -> dict[str, str]:
     """Parameters asking for the current text of a wiki's gadget definitions.
 
     `rvprop` must name `ids`: only the wikitext is wanted, but a revision that
@@ -79,7 +79,7 @@ def definition_params() -> dict[str, Any]:
     return {"action": "query", **wiki_api.DEFINITION_REVISION_PARAMS, "titles": wiki_sources.GADGET_DEFINITION_TITLE}
 
 
-def message_params(names: Sequence[str]) -> dict[str, Any]:
+def message_params(names: Sequence[str]) -> dict[str, str]:
     """Parameters asking for the interface messages that describe these gadgets.
 
     `amincludelocal` is what makes this work at all. A gadget's description is a
@@ -103,7 +103,7 @@ def message_params(names: Sequence[str]) -> dict[str, Any]:
 
 
 def _descriptions(
-    request: Callable[[str, str, dict[str, Any]], Any], wiki: str, names: Sequence[str]
+    request: Callable[[str, str, dict[str, str]], object], wiki: str, names: Sequence[str]
 ) -> dict[str, str] | None:
     """Return each gadget's own description, or None if the wiki did not answer.
 
@@ -201,11 +201,11 @@ def _store(
         # description messages", which is the one thing an unanswered request
         # cannot tell us -- the same distinction `_unread` draws for the
         # definition page, drawn again for the read that follows it.
-        counts["described"] = None
-    return counts
+        return {**counts, "described": None}
+    return {**counts}
 
 
-def _unread(wiki: str, reason: str) -> dict[str, Any]:
+def _unread(wiki: str, reason: str) -> dict[str, str | int | None]:
     """Report a wiki that told us nothing, which is not a wiki with no gadgets.
 
     The reason is the difference between a wiki that refused us and a payload
@@ -219,7 +219,7 @@ def _unread(wiki: str, reason: str) -> dict[str, Any]:
     return {"wiki": wiki, "read": False, "reason": reason, **dict.fromkeys(COUNT_FIELDS, 0), "described": None}
 
 
-def ingest(request: Callable[[str, str, dict[str, Any]], Any], wiki: str) -> dict[str, Any]:
+def ingest(request: Callable[[str, str, dict[str, str]], object], wiki: str) -> dict[str, str | int | None]:
     """Read one wiki's gadget definitions and store what it declares.
 
     An unreadable or empty definition page retires nothing. A wiki that

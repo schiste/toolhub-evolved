@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -80,7 +80,7 @@ def owner_edit_context(
     canonical: CanonicalToolCache,
     *,
     identity_matches: IdentityMatcher,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Verify the signed-in Toolhub/Wikimedia binding against the source-page owner."""
     if canonical.source != SOURCE_WIKI_USERSCRIPT:
         return {"supported": False, "canEdit": False, "reason": "not_wiki_userscript"}
@@ -88,16 +88,17 @@ def owner_edit_context(
     if page is None:
         return {"supported": False, "canEdit": False, "reason": "invalid_source_page"}
     owner = wikimedia_urls.canonical_username(page.username)
-    context: dict[str, Any] = {
+    proof = {
+        "wiki": page.domain,
+        "username": owner,
+        "sourceUrl": canonical.source_url,
+        "proofMethod": "verified_person_binding_and_centralauth_id",
+    }
+    context: dict[str, object] = {
         "supported": True,
         "canEdit": False,
         "reason": "wikimedia_account_unverified",
-        "ownerProof": {
-            "wiki": page.domain,
-            "username": owner,
-            "sourceUrl": canonical.source_url,
-            "proofMethod": "verified_person_binding_and_centralauth_id",
-        },
+        "ownerProof": proof,
     }
     global_id = _verified_wikimedia_id(session, user)
     if not global_id:
@@ -107,7 +108,7 @@ def owner_edit_context(
         return context
     context["canEdit"] = True
     context["reason"] = "verified_owner"
-    context["ownerProof"]["globalUserId"] = global_id
+    proof["globalUserId"] = global_id
     return context
 
 
@@ -116,7 +117,7 @@ MAX_LOCALIZED_URLS = 25
 LANGUAGE_TAG = re.compile(r"^[A-Za-z0-9]{1,8}(?:-[A-Za-z0-9]{1,8})*$")
 
 
-def _localized_url_patch(field: str, raw: Any) -> tuple[list[dict[str, str]], list[dict[str, str]]]:  # noqa: ANN401
+def _localized_url_patch(field: str, raw: object) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """Validate one bounded Toolhub localized-URL list without flattening it."""
     if not isinstance(raw, list):
         return [], [{"field": field, "message": "value must be a list of localized URLs"}]
@@ -160,7 +161,7 @@ def _localized_url_patch(field: str, raw: Any) -> tuple[list[dict[str, str]], li
     return clean, errors
 
 
-def validate_owner_patch(value: Any) -> tuple[dict[str, Any], list[dict[str, str]]]:  # noqa: ANN401
+def validate_owner_patch(value: object) -> tuple[dict[str, object], list[dict[str, str]]]:
     """Validate only the listing fields a user-script owner may curate."""
     if not isinstance(value, dict):
         return {}, [{"field": "patch", "message": "patch must be an object"}]

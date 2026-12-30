@@ -32,7 +32,7 @@ from __future__ import annotations
 
 import re
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from sqlalchemy import select
 
@@ -112,7 +112,24 @@ def gadget_url(wiki: str, name: str) -> str:
     return f"{wiki_sources.page_url(wiki, SPECIAL_GADGETS)}#gadget-{name}"
 
 
-def toolinfo_record(gadget: WikiGadget) -> dict[str, Any]:
+class _ToolInfo(TypedDict):
+    """Published catalogue fields transcribed from this wiki."""
+
+    name: str
+    title: str
+    url: str
+    tool_type: str
+    for_wikis: list[str]
+    created_date: NotRequired[str]
+    modified_date: NotRequired[str]
+    license: NotRequired[str]
+    author: NotRequired[list[dict[str, str]]]
+    technology_used: NotRequired[list[str]]
+    repository: NotRequired[str]
+    description: NotRequired[str]
+
+
+def toolinfo_record(gadget: WikiGadget) -> _ToolInfo:
     """Return the toolinfo the wiki's own declaration amounts to.
 
     Every field here is a transcription. `title` is the name the wiki gives the
@@ -145,7 +162,7 @@ def toolinfo_record(gadget: WikiGadget) -> dict[str, Any]:
     which is what every gadget record did before this field existed.
     """
     pages = list(gadget.pages or [])
-    record: dict[str, Any] = {
+    record: _ToolInfo = {
         "name": tool_name(gadget.wiki, gadget.name),
         "title": gadget.name,
         "url": gadget_url(gadget.wiki, gadget.name),
@@ -190,8 +207,8 @@ def toolinfo_record(gadget: WikiGadget) -> dict[str, Any]:
     return record
 
 
-def _describe(row: CanonicalToolCache, record: dict[str, Any], now: datetime) -> None:
-    row.record = record
+def _describe(row: CanonicalToolCache, record: _ToolInfo, now: datetime) -> None:
+    row.record = dict(record)
     row.source_url = record["url"][: canonical_tools.MAX_SOURCE_URL]
     row.source = SOURCE_WIKI_GADGET
     row.sync_status = SYNC_EVOLVED_REAL
@@ -200,9 +217,9 @@ def _describe(row: CanonicalToolCache, record: dict[str, Any], now: datetime) ->
     row.stale_until = now + timedelta(seconds=STALE_SECONDS)
 
 
-def _wanted(gadgets: list[WikiGadget], counts: dict[str, int]) -> dict[str, dict[str, Any]]:
+def _wanted(gadgets: list[WikiGadget], counts: dict[str, int]) -> dict[str, _ToolInfo]:
     """Return the record each catalogue name should hold, counting what is left out."""
-    wanted: dict[str, dict[str, Any]] = {}
+    wanted: dict[str, _ToolInfo] = {}
     for gadget in gadgets:
         counts["declared"] += 1
         if gadget.hidden:
@@ -265,7 +282,7 @@ def _write(
     return counts, retired, written
 
 
-def synchronize(wiki: str) -> dict[str, Any]:
+def synchronize(wiki: str) -> dict[str, str | int]:
     """Bring one wiki's catalogue entries in step with its stored inventory.
 
     Reads no wiki. `gadget_inventory` is the only thing that talks to MediaWiki

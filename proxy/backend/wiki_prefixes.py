@@ -23,7 +23,7 @@ can widen what resolves and cannot narrow it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -45,7 +45,7 @@ STATUS_UNREADABLE = "unreadable"
 MAX_SPELLINGS = 32
 
 
-def siteinfo_params() -> dict[str, Any]:
+def siteinfo_params() -> dict[str, str | int]:
     """Parameters asking a wiki for its namespace names, aliases, and interwiki map."""
     return {"action": "query", **wiki_api.SITEINFO_PARAMS}
 
@@ -117,7 +117,7 @@ def is_stale(row: WikiTitlePrefixes | None) -> bool:
     return (utcnow() - row.checked_at).total_seconds() >= RETRY_AFTER_HOURS * 3600
 
 
-def refresh(request: Callable[[str, str, dict[str, Any]], Any], wiki: str) -> dict[str, Any]:
+def refresh(request: Callable[[str, str, dict[str, str | int]], object], wiki: str) -> dict[str, str | int]:
     """Read one wiki's namespace names and interwiki map and store them.
 
     Returns what happened rather than the prefixes, so a job can report a wiki
@@ -148,7 +148,7 @@ def refresh(request: Callable[[str, str, dict[str, Any]], Any], wiki: str) -> di
     return {"wiki": wiki, "status": STATUS_READ, "spellings": len(spellings), "interwiki": len(interwiki)}
 
 
-def _unread(wiki: str, status: str) -> dict[str, Any]:
+def _unread(wiki: str, status: str) -> dict[str, str | int]:
     """Record that a read was attempted, without discarding what was already known."""
     with db.session_scope() as session:
         row = _stored(session, wiki)
@@ -165,7 +165,7 @@ def _unread(wiki: str, status: str) -> dict[str, Any]:
 
 def resolver(
     session: Session,
-    request: Callable[[str, str, dict[str, Any]], Any] | None = None,
+    request: Callable[[str, str, dict[str, str | int]], object] | None = None,
 ) -> userscripts.Prefixes:
     """Return a lookup from wiki to the prefixes its titles can carry.
 

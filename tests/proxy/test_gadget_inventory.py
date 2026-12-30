@@ -295,3 +295,11 @@ def test_a_message_nobody_asked_for_is_ignored_rather_than_stored():
         "Purge": "",
         "Internals": "",
     }
+
+
+def test_failed_message_read_recovers_to_measured_zero_without_losing_declarations():
+    unavailable = gadget_inventory.ingest(FakeWiki(messages_fail=True).request, FRWIKI)
+    measured = gadget_inventory.ingest(FakeWiki(messages={}).request, FRWIKI)
+    assert unavailable["described"] is None
+    assert measured["described"] == 0
+    assert unavailable["declared"] == measured["declared"] == len(stored())
