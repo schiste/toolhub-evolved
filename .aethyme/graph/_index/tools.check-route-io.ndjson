@@ -1,0 +1,5 @@
+{"module":"tools.check-route-io","symbol":"Object.entries","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ct653xxefy5nv2bnbvd34gpgoe","file":"tools/check-route-io.mjs"}
+{"module":"tools.check-route-io","symbol":"missingHints","kind":"function","node_id":"function:schiste/toolhub-evolved:ydy6j3u3xf56kuadxsxizti3cm","file":"tools/check-route-io.mjs"}
+{"module":"tools.check-route-io","symbol":"pathToFileURL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fkftrgfxklq4eyewswalta67zq","file":"tools/check-route-io.mjs"}
+{"module":"tools.check-route-io","symbol":"publicReads","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:7eaaynhuhcrsuxhv6vl7n4ga2y","file":"tools/check-route-io.mjs"}
+{"module":"tools.check-route-io","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wnscwjsxwlad4n6bmm644csyia","file":"tools/check-route-io.mjs"}
