@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { serverSession } from "../lib/core/session.js";
 import { exclusiveAction } from "../lib/core/failures.js";
 import { authorKeys, registerAuthorKey, revokeAuthorKey, toolinfoSigningPayload } from "../lib/core/author-key-api.js";
@@ -198,11 +199,12 @@ export function viewDeveloperSettings() {
 		const root = $("[data-developer-result]");
 		if (!root) return;
 		const owner = serverSession();
-		const current = () => root.isConnected && serverSession() === owner;
+		const signal = routeSignal();
+		const current = () => !signal.aborted && root.isConnected && serverSession() === owner;
 		let revision = 0;
 		async function loadKeys() {
 			const request = ++revision;
-			const data = await authorKeys();
+			const data = await authorKeys(signal);
 			if (!current() || request !== revision) return;
 			if (!data) throw new Error(t("developerSettings.keysUnavailable", "Unable to load public keys."));
 			const keys = data.keys === undefined ? [] : data.keys;

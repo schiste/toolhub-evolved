@@ -77,7 +77,7 @@ test("developer settings loads registered author keys", async () => {
 	document.body.innerHTML = r.html;
 	r.mount();
 	await tick();
-	assert.deepEqual(h.backendGetJson.mock.calls[0], ["/v1/author-keys/"]);
+	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/author-keys/");
 	assert.ok(document.body.innerHTML.includes("release-2026"));
 	assert.ok(document.body.innerHTML.includes("SHA256:abc"));
 	assert.ok(document.body.innerHTML.includes("Active"));
@@ -235,7 +235,7 @@ test("viewMyTools lists official Toolhub tools related to the signed-in user", a
 	});
 	const r = await viewMyTools();
 	assert.equal(r.title, "My tools - Toolhub");
-	assert.deepEqual(h.backendGetJson.mock.calls[0], ["/v1/me/tools/"]);
+	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/me/tools/");
 	assert.equal(h.paginate.mock.calls.length, 0);
 	assert.ok(r.html.includes("Ada Tool"));
 	assert.ok(r.html.includes("Ada Developer Tool"));
@@ -449,7 +449,7 @@ test("export action renders the JSON export", async () => {
 	r.mount();
 	document.querySelector("[data-export]").click();
 	await tick();
-	assert.deepEqual(h.backendGetJson.mock.calls[0], ["/v1/user/export/"]);
+	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/user/export/");
 	const text = document.querySelector("[data-export-json]").value;
 	assert.ok(text.includes('"favorites": ['));
 	assert.ok(document.querySelector("[data-account-result]").textContent.includes("Export generated"));
@@ -792,4 +792,25 @@ test("signing cannot populate a preview after the underlying text changes", asyn
 	assert.equal(h.serverWrite.mock.calls.length, 1);
 	assert.equal(document.querySelector("[data-signature-output]").hidden, true);
 	assert.equal(document.querySelector("#signature-canonical").value, "");
+});
+
+test("account settings cancel scheduled reads and active requests on exit", async () => {
+	const pending = Promise.withResolvers();
+	h.backendGetJson.mockReturnValue(pending.promise);
+	const view = viewAccountSettings();
+	document.body.innerHTML = view.html;
+	view.mount();
+	document.dispatchEvent(new Event("toolhub:route-render-start"));
+	await tick();
+	assert.equal(h.backendGetJson.mock.calls.length, 0);
+	document.body.innerHTML = view.html;
+	view.mount();
+	await tick();
+	assert.equal(h.backendGetJson.mock.calls.length, 3);
+	document.dispatchEvent(new Event("toolhub:route-render-start"));
+	assert.ok(h.backendGetJson.mock.calls.every(([, signal]) => signal.aborted));
+	const before = document.body.innerHTML;
+	pending.reject(new Error("cancelled"));
+	await tick();
+	assert.equal(document.body.innerHTML, before);
 });

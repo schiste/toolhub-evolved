@@ -2,8 +2,9 @@
 import { backendGetJson } from "./api.js";
 import { serverWrite } from "./serversync.js";
 
-export function authorKeys() {
-	return backendGetJson("/v1/author-keys/");
+/** @param {AbortSignal} [signal] */
+export function authorKeys(signal) {
+	return backendGetJson("/v1/author-keys/", signal);
 }
 
 /** @param {string} keyId @param {string} publicKey */

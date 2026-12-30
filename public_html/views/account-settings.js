@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { serverSession } from "../lib/core/session.js";
 import { actionHandler, exclusiveAction, runTask } from "../lib/core/failures.js";
 import {
@@ -224,13 +225,13 @@ function updateAvatarPreview(value) {
 	else image.removeAttribute("src");
 }
 
-/** @param {()=>boolean} current */
-async function loadAccountLinks(current) {
+/** @param {()=>boolean} current @param {AbortSignal} signal */
+async function loadAccountLinks(current, signal) {
 	const original = $("[data-account-links]");
 	if (!original) return;
 	const live = () => current() && original.isConnected;
 	try {
-		const state = await accountLinks();
+		const state = await accountLinks(signal);
 		const target = $("[data-account-links]");
 		if (!live() || target !== original) return;
 		target.innerHTML = accountLinksHTML(state);
@@ -287,7 +288,7 @@ async function loadAccountLinks(current) {
 									try {
 										await verifyToolforgeProof(challenge, signature);
 										if (!live() || !target.contains(verifyForm)) return;
-										await loadAccountLinks(current);
+										await loadAccountLinks(current, signal);
 										const out = $("[data-account-result]");
 										if (!out || !live()) return;
 										out.className = "at__result at__result--ok";
@@ -403,15 +404,16 @@ export function viewAccountSettings() {
 	function mount() {
 		const out = /** @type {HTMLElement} */ ($("[data-account-result]"));
 		const owner = serverSession();
-		const current = () => out.isConnected && serverSession() === owner;
+		const signal = routeSignal();
+		const current = () => !signal.aborted && out.isConnected && serverSession() === owner;
 		/** @type {Set<string>} */
 		const dirty = new Set();
 		let edits = 0;
 		let saved = false;
-		window.setTimeout(() => {
+		const timer = window.setTimeout(() => {
 			if (!current()) return;
-			runTask("load-account-links", loadAccountLinks(current));
-			profileAndClaims()
+			runTask("load-account-links", loadAccountLinks(current, signal));
+			profileAndClaims(signal)
 				.then(([profileData, claimData]) => {
 					if (!current()) return;
 					if (!saved) populateProfile(profileData?.profile, dirty);
@@ -428,6 +430,7 @@ export function viewAccountSettings() {
 					}
 				});
 		}, 0);
+		signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
 		const profileFormNode = /** @type {HTMLFormElement | null} */ ($("[data-profile-form]"));
 		profileFormNode?.addEventListener("input", ({ target }) => {
 			if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
@@ -489,7 +492,7 @@ export function viewAccountSettings() {
 					out.className = "at__result";
 					out.textContent = t("accountData.exporting", "Generating export...");
 					try {
-						const data = await exportAccountData();
+						const data = await exportAccountData(signal);
 						if (!current()) return;
 						/** @type {HTMLElement} */ ($("[data-export-box]")).innerHTML = exportTextarea(
 							JSON.stringify(data, null, 2)
