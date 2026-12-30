@@ -11,6 +11,7 @@
 {"module":"tests.unit.view-lists.test","symbol":"confirmChangeReview","kind":"function","node_id":"function:schiste/toolhub-evolved:tctzhqpiwumrunft6rdvpsaqjy","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"document.querySelector","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jkcrnabqpsg2s7o3wvumyou2ny","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"expect","kind":"function","node_id":"function:schiste/toolhub-evolved:qeptwxsdiebjpgh4rhz23c5lgm","file":"tests/unit/view-lists.test.mjs"}
+{"module":"tests.unit.view-lists.test","symbol":"failed browser cleanup keeps the edited list on screen","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:we3a6occynzxj6u3bku3xevcsa","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"fs","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:c3g3qukefvelwalqmpfjefkcl4","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"fs.writeFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:blrmll5hcbyp3gqjumlenk7tmm","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"h","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:34rlptloblossqfgok25mqpie4","file":"tests/unit/view-lists.test.mjs"}
