@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend import db, toolhub
+from backend.cache_writes import store
 from backend.failure_reporting import report_failure
 from backend.models import ListRevisionChange, utcnow
 
@@ -237,7 +238,8 @@ def _store(
 ) -> None:
     added, removed = changed
     with db.session_scope() as session:
-        session.merge(
+        store(
+            session,
             ListRevisionChange(
                 revision_id=revision_id,
                 list_id=list_id,
@@ -246,7 +248,7 @@ def _store(
                 fetched_at=utcnow(),
                 reason=reason,
                 last_error=error[:ERROR_LIMIT] if error else None,
-            )
+            ),
         )
 
 

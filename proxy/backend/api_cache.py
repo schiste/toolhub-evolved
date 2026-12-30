@@ -14,9 +14,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
 
-from backend import db
+from backend import db, mutation_lease
+from backend.cache_writes import store
 from backend.failure_reporting import report_failure
-from backend.models import ApiCache, ApiCacheMeta, utcnow
+from backend.models import ApiCache, ApiCacheMeta, MutationLease, utcnow
 
 # Freshness is a backstop, not the primary correctness mechanism: the
 # api-cache-invalidator job polls Toolhub's recent-change feed every
@@ -275,7 +276,7 @@ def put_success(
     )
     try:
         with db.session_scope() as s:
-            s.merge(row)
+            store(s, row)
     except SQLAlchemyError:
         report_failure("api_cache.put_success")
         # Cache persistence must never break live reads.
@@ -290,7 +291,7 @@ def refresh(url: str, *, fresh_seconds: int | None = None, stale_if_error_second
     stale_if_error = policy.stale_if_error_seconds if stale_if_error_seconds is None else stale_if_error_seconds
     try:
         with db.session_scope() as s:
-            row = s.get(ApiCache, _key(url))
+            row = s.get(ApiCache, _key(url), with_for_update=True)
             if row is None:
                 return
             row.fetched_at = now
@@ -306,7 +307,7 @@ def mark_failure(url: str, error: str) -> None:
     """Record the latest revalidation failure without caching an error body."""
     try:
         with db.session_scope() as s:
-            row = s.get(ApiCache, _key(url))
+            row = s.get(ApiCache, _key(url), with_for_update=True)
             if row is not None:
                 row.last_error = error[:2000]
     except SQLAlchemyError:
@@ -331,6 +332,7 @@ def purge_expired() -> int:
     """
     try:
         with db.session_scope() as s:
+            s.execute(delete(MutationLease).where(MutationLease.expires_at <= utcnow()))
             return _affected_rows(s.execute(delete(ApiCache).where(ApiCache.stale_until <= utcnow())))
     except SQLAlchemyError:
         report_failure("api_cache.purge_expired")
@@ -359,7 +361,7 @@ def _metadata_value(s: Session, key: str) -> str | None:
 
 def _set_metadata(s: Session, key: str, value: str, now: datetime) -> None:
     """Upsert one cache metadata value."""
-    s.merge(ApiCacheMeta(key=key, value=value, updated_at=now))
+    store(s, ApiCacheMeta(key=key, value=value, updated_at=now))
 
 
 def _parse_metadata_datetime(value: str | None) -> datetime | None:
@@ -547,17 +549,24 @@ def invalidate_recent_rows(rows: Iterable[dict[str, object]]) -> int:
 
 def maybe_poll_recent_changes(fetch_recent: Callable[[], list[dict[str, object]]]) -> int:
     """Poll Toolhub recent changes and invalidate shared cache rows if newer rows appear."""
-    now = utcnow()
     try:
-        with db.session_scope() as s:
-            last_polled_at = _metadata_value(s, _RECENT_LAST_POLLED_KEY)
-            if not _poll_is_due(last_polled_at, now):
-                return 0
-            last_marker = _metadata_value(s, _RECENT_LATEST_MARKER_KEY)
-            _set_metadata(s, _RECENT_LAST_POLLED_KEY, now.isoformat(), now)
+        with mutation_lease.hold(db.session_scope, {"recent-invalidation"}):
+            return _poll_recent(fetch_recent)
+    except mutation_lease.MutationConflictError:
+        return 0
     except SQLAlchemyError:
         report_failure("api_cache.maybe_poll_recent_changes")
         return 0
+
+
+def _poll_recent(fetch_recent: Callable[[], list[dict[str, object]]]) -> int:
+    now = utcnow()
+    with db.session_scope() as s:
+        last_polled_at = _metadata_value(s, _RECENT_LAST_POLLED_KEY)
+        if not _poll_is_due(last_polled_at, now):
+            return 0
+        last_marker = _metadata_value(s, _RECENT_LATEST_MARKER_KEY)
+        _set_metadata(s, _RECENT_LAST_POLLED_KEY, now.isoformat(), now)
 
     try:
         rows = [row for row in fetch_recent() if isinstance(row, dict)]

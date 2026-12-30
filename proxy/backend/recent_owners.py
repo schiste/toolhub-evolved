@@ -10,6 +10,7 @@ from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend import canonical_tools, db
+from backend.cache_writes import store
 from backend.failure_reporting import report_failure
 from backend.models import ToolOwnerCache, utcnow
 
@@ -112,7 +113,7 @@ def _store_owner(tool_name: str, owner: str, *, source: str = "local_catalog", e
     )
     try:
         with db.session_scope() as s:
-            s.merge(row)
+            store(s, row)
     except SQLAlchemyError:
         report_failure("recent_owners.store_owner")
         return
@@ -121,7 +122,7 @@ def _store_owner(tool_name: str, owner: str, *, source: str = "local_catalog", e
 def _mark_failure(tool_name: str, error: str) -> None:
     try:
         with db.session_scope() as s:
-            row = s.get(ToolOwnerCache, tool_name)
+            row = s.get(ToolOwnerCache, tool_name, with_for_update=True)
             if row is not None:
                 row.last_error = error[:OWNER_ERROR_LIMIT]
     except SQLAlchemyError:
