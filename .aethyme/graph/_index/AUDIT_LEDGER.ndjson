@@ -5,6 +5,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Audit #4 disposition","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:unevhlbx7jx3szmlfz727fqaxy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #7 — Silent failures and error propagation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:uxaandy6rdjs2m5am4au4jqmlq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #7 — backend gates, repairs and review","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:b7jtvhmljep2t3ix5educnd4fy","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Audit #7 — browser failure handling","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2nzx42ylmdxfp46nuuq7tqnnce","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3onadjmrvjztaz5ggdrjaslnbq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3f3ycm52xurynmxqpe6fdu4r4e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend service settings","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aqsrb2jvjg62qkkjgygrtnasaq","file":"AUDIT_LEDGER.md"}
