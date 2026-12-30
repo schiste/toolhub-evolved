@@ -4,8 +4,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Protocol
 
+import requests
 from flask import Response, jsonify
 
 from backend import db, toolhub
@@ -15,6 +16,19 @@ from backend.sync import SYNC_LOCAL_FALLBACK, SYNC_OFFICIAL
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from contextlib import AbstractContextManager
+
+    from sqlalchemy.orm import Session
+
+    class WriteDatabase(Protocol):
+        """Transaction boundary injectable by the write routes."""
+
+        def session_scope(self) -> AbstractContextManager[Session]:
+            """Provide the session for one persistence callback."""
+            ...
+
+
+WriteData = dict[str, object]
 
 HTTP_NO_CONTENT = 204
 
@@ -23,8 +37,8 @@ HTTP_NO_CONTENT = 204
 class WriteHandlers:
     """Resource callbacks for the shared official-first lifecycle."""
 
-    on_success: Callable[[Any, User, dict], dict | None]
-    on_fallback: Callable[[Any, User, dict], dict]
+    on_success: Callable[[Session, User, WriteData], WriteData | None]
+    on_fallback: Callable[[Session, User, WriteData], WriteData]
     can_fallback: Callable[[User], bool]
 
 
@@ -42,8 +56,8 @@ def execute_official_first(
     request: WriteRequest,
     handlers: WriteHandlers,
     *,
-    database: Any = db,  # noqa: ANN401 - injectable database facade
-    attempt_writer: Callable[[User, str, str, object | None], tuple[dict, Response | None]] | None = None,
+    database: WriteDatabase = db,
+    attempt_writer: Callable[[User, str, str, object | None], tuple[WriteData, Response | None]] | None = None,
 ) -> Response:
     """Run one official write and delegate resource-specific persistence.
 
@@ -77,7 +91,7 @@ def message_from_payload(payload: object, default: str) -> str:
     return default
 
 
-def validation_errors(payload: object) -> list:
+def validation_errors(payload: object) -> list[WriteData]:
     """Normalize common Toolhub validation payloads for the write UI."""
     if isinstance(payload, list):
         return [item if isinstance(item, dict) else {"message": str(item)} for item in payload]
@@ -87,12 +101,12 @@ def validation_errors(payload: object) -> list:
     if isinstance(direct, list):
         return [item if isinstance(item, dict) else {"message": str(item)} for item in direct]
     skipped = {"message", "detail", "error", "non_field_errors"}
-    field_lists = [
+    field_lists: list[WriteData] = [
         {"field": key, "messages": [str(message) for message in value]}
         for key, value in payload.items()
         if key not in skipped and isinstance(value, list)
     ]
-    field_strings = [
+    field_strings: list[WriteData] = [
         {"field": key, "messages": [value.strip()]}
         for key, value in payload.items()
         if key not in skipped and isinstance(value, str) and value.strip()
@@ -100,7 +114,7 @@ def validation_errors(payload: object) -> list:
     return field_lists + field_strings
 
 
-def failure_payload(status: int, payload: object, default_message: str) -> dict:
+def failure_payload(status: int, payload: object, default_message: str) -> WriteData:
     """Build the normalized failure contract shared by every write resource."""
     details = payload if isinstance(payload, dict) else {"message": str(payload)}
     return {
@@ -117,7 +131,7 @@ def attempt_official_write(
     method: str,
     path: str,
     payload: object | None,
-) -> tuple[dict, Response | None]:
+) -> tuple[WriteData, Response | None]:
     """Call Toolhub with the user's grant; auth failures remain non-fallback."""
     try:
         body, status = toolhub.api_request(user.id, method, path, json=payload)
@@ -131,7 +145,7 @@ def attempt_official_write(
         return {}, resp
     except toolhub.ToolhubAPIError as exc:
         return failure_payload(exc.status_code, exc.payload, "official Toolhub rejected the write"), None
-    except toolhub.requests.RequestException:
+    except requests.RequestException:
         return (
             failure_payload(
                 common.HTTP_BAD_GATEWAY,
@@ -150,9 +164,17 @@ def attempt_official_write(
     }, None
 
 
-def official_success_response(attempt: dict, local: dict | None = None) -> Response:
+def _write_status(attempt: WriteData) -> int:
+    status = attempt["status"]
+    if not isinstance(status, int | str):
+        msg = "invalid official write status"
+        raise TypeError(msg)
+    return int(status)
+
+
+def official_success_response(attempt: WriteData, local: WriteData | None = None) -> Response:
     """Render the stable response for a completed official write."""
-    payload: dict[str, Any] = {
+    payload: WriteData = {
         "ok": True,
         "result": "official",
         "syncStatus": SYNC_OFFICIAL,
@@ -164,11 +186,11 @@ def official_success_response(attempt: dict, local: dict | None = None) -> Respo
     if attempt.get("crawlerFetch") is not None:
         payload["crawlerFetch"] = attempt["crawlerFetch"]
     resp = jsonify(payload)
-    resp.status_code = 200 if attempt["status"] == HTTP_NO_CONTENT else int(attempt["status"])
+    resp.status_code = 200 if attempt["status"] == HTTP_NO_CONTENT else _write_status(attempt)
     return resp
 
 
-def official_failure_response(failure: dict) -> Response:
+def official_failure_response(failure: WriteData) -> Response:
     """Render an upstream rejection without offering a local fallback."""
     resp = jsonify(
         {
@@ -179,13 +201,13 @@ def official_failure_response(failure: dict) -> Response:
             "validationErrors": failure["validationErrors"],
         }
     )
-    resp.status_code = int(failure["status"])
+    resp.status_code = _write_status(failure)
     return resp
 
 
-def local_fallback_response(failure: dict, local: dict) -> Response:
+def local_fallback_response(failure: WriteData, local: WriteData) -> Response:
     """Render the accepted local-fallback contract for an upstream failure."""
-    details = failure.get("details") if isinstance(failure.get("details"), dict) else {}
+    details = failure.get("details")
     payload = {
         "ok": True,
         "result": SYNC_LOCAL_FALLBACK,
@@ -194,7 +216,7 @@ def local_fallback_response(failure: dict, local: dict) -> Response:
         "validationErrors": failure["validationErrors"],
         "toolhubResponse": failure["details"],
         "toolhubStatus": failure.get("status"),
-        "toolhubCode": details.get("code"),
+        "toolhubCode": details.get("code") if isinstance(details, dict) else None,
         "local": local,
     }
     if failure.get("crawlerFetch") is not None:

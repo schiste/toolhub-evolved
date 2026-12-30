@@ -1128,7 +1128,16 @@ STR_LIST_FIELDS = ("keywords", "forWikis", "uiLanguages")
 OPT_STR_FIELDS = ("repository", "license", "toolType")
 
 
-def clean_tool_record(rec: dict) -> dict | None:
+def _tool_flag(value: object) -> bool | None:
+    """Accept JSON booleans and legacy zero/one, treating omitted or null flags as off."""
+    if value is None:
+        return False
+    if isinstance(value, int | float) and value in (0, 1):
+        return value == 1
+    return None
+
+
+def clean_tool_record(rec: dict[str, object]) -> dict[str, object] | None:
     """Validate + whitelist a toolNew record; None when it can't be a tool.
 
     The stored shape is exactly what the public feed and search render, so a
@@ -1144,12 +1153,16 @@ def clean_tool_record(rec: dict) -> dict | None:
         and url.startswith("https://")
     ):
         return None
-    clean: dict[str, Any] = {
+    deprecated = _tool_flag(rec.get("deprecated"))
+    experimental = _tool_flag(rec.get("experimental"))
+    if deprecated is None or experimental is None:
+        return None
+    clean: dict[str, object] = {
         "title": title[:MAX_NAME],
         "description": description[:MAX_DESCRIPTION],
         "url": url[:MAX_URL],
-        "deprecated": bool(rec.get("deprecated")),
-        "experimental": bool(rec.get("experimental")),
+        "deprecated": deprecated,
+        "experimental": experimental,
         "origin": "crawler" if rec.get("origin") == "crawler" else "api",
     }
     for field in OPT_STR_FIELDS:

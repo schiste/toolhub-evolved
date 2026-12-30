@@ -8427,3 +8427,93 @@ def test_oauth_callback_rejects_non_text_redirect_before_exchange(client, monkey
 
     monkeypatch.setattr(toolhub, "exchange_code", unexpected_exchange)
     assert client.get(f"/oauth/callback?code=c&state={state}").headers["Location"] == "/?login=error"
+
+
+@pytest.mark.parametrize(("flag", "expected"), [(True, True), (False, False), (1, True), (0, False), (1.0, True), (None, False)])
+def test_write_flags_keep_supported_legacy_and_boolean_forms(flag, expected):
+    value = {**TOOL_WRITE_PAYLOAD, "deprecated": flag, "experimental": flag}
+    name, fields = v1_write_api._compact_tool_payload(value)
+    assert name == "my-tool"
+    assert fields["deprecated"] is expected
+    assert fields["experimental"] is expected
+    official = v1_write_api._official_tool_payload(name, fields, include_name=True)
+    assert official["deprecated"] is expected
+    assert official["experimental"] is expected
+
+
+@pytest.mark.parametrize("invalid", [
+    {"experimental": "false"}, {"deprecated": "0"}, {"experimental": 2}, {"deprecated": []},
+    {"deprecated": {}}, {"experimental": -1}, {"name": ["not-a-name"]},
+])
+def test_write_flags_reject_invalid_values_before_provider_or_persistence(client, monkeypatch, invalid):
+    uid = add_user()
+    sign_in(client, uid)
+    monkeypatch.setattr(toolhub, "api_request", lambda *args, **kwargs: pytest.fail("unvalidated provider write"))
+    response = client.post("/v1/write/tools/", json={**TOOL_WRITE_PAYLOAD, **invalid}, headers={"X-CSRF-Token": "tok"})
+    assert response.status_code == 400
+    with db.session_scope() as session:
+        assert session.query(ToolRecord).count() == 0
+        assert session.query(ToolOverlay).count() == 0
+
+
+@pytest.mark.parametrize("kind", ["new", "edit"])
+def test_write_retry_rejects_malformed_saved_tool_before_provider(client, monkeypatch, kind):
+    uid = add_user()
+    sign_in(client, uid)
+    values = {"user_id": uid, "tool_name": "invalid", "sync_status": "local_fallback"}
+    fields = {**TOOL_WRITE_PAYLOAD, "deprecated": "false"}
+    with db.session_scope() as session:
+        if kind == "new":
+            session.add(ToolRecord(**values, record=fields))
+        else:
+            session.add(ToolOverlay(**values, kind="edits", patch=fields))
+    monkeypatch.setattr(toolhub, "api_request", lambda *args, **kwargs: pytest.fail("invalid retry"))
+    response = client.post("/v1/write/tools/invalid/retry/", json={"kind": kind}, headers={"X-CSRF-Token": "tok"})
+    assert response.status_code == 400
+    with db.session_scope() as session:
+        assert session.query(ToolRecord if kind == "new" else ToolOverlay).count() == 1
+
+
+def test_write_discard_requires_driver_row_count():
+    with pytest.raises(TypeError, match="DELETE row count"):
+        v1_write_api._deleted_rows(object())
+
+
+def test_invalid_write_status_is_not_a_success():
+    from backend.write_lifecycle import _write_status
+
+    with pytest.raises(TypeError, match="write status"):
+        _write_status({"status": []})
+
+
+def test_write_retry_annotations_does_not_require_tool_fields(client, monkeypatch):
+    uid = add_user()
+    sign_in(client, uid)
+    fields = {"audiences": ["editors"], "tasks": []}
+    with db.session_scope() as session:
+        session.add(
+            ToolOverlay(
+                kind="annos",
+                tool_name="anno-only",
+                user_id=uid,
+                created_by_user_id=uid,
+                patch=fields,
+                sync_status="local_fallback",
+            )
+        )
+    calls = []
+
+    def provider(user_id, method, path, *, json):
+        calls.append((user_id, method, path, json))
+        return {}, 200
+
+    monkeypatch.setattr(toolhub, "api_request", provider)
+    response = client.post(
+        "/v1/write/tools/anno-only/retry/", json={"kind": "annotations"}, headers={"X-CSRF-Token": "tok"}
+    )
+    assert response.status_code == 200
+    assert calls == [
+        (uid, "PUT", "/api/tools/anno-only/annotations/", {**fields, "comment": "Annotated from Toolhub Evolved"})
+    ]
+    with db.session_scope() as session:
+        assert session.query(ToolOverlay).count() == 0

@@ -10,17 +10,17 @@ blueprint. Shared policy has an explicit owner, while the compatibility
 adapter preserves provider patch points for existing integrations.
 """
 
-from typing import Any
 from uuid import uuid4
 
+import requests
 from flask import Blueprint, Response, jsonify, request
 from sqlalchemy import delete, or_, select
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from backend import (
     authz,
     db,
-    toolhub,
     toolinfo_discovery,
 )
 from backend import v1_common as common
@@ -55,7 +55,7 @@ from backend.v1_policy import (
     TOOLINFO_CREATE_MAX_ITEMS,
     TOOLINFO_CREATE_OPT_FIELDS,
 )
-from backend.write_lifecycle import WriteHandlers, WriteRequest
+from backend.write_lifecycle import WriteData, WriteHandlers, WriteRequest
 from backend.write_lifecycle import attempt_official_write as _attempt_official_write
 from backend.write_lifecycle import execute_official_first as _execute_official_first
 from backend.write_lifecycle import failure_payload as _failure_payload
@@ -72,16 +72,17 @@ from backend.write_persistence import upsert_favorite as _upsert_favorite
 v1_write_bp = Blueprint("v1_write", __name__)
 
 
-def _string_list(value: Any) -> list[str]:  # noqa: ANN401
+def _string_list(value: object) -> list[str]:
     """Normalize official/list-like array fields into bounded strings."""
     if not isinstance(value, list):
         return []
     return [str(item)[: common.MAX_NAME] for item in value[:50] if isinstance(item, str | int | float)]
 
 
-def _compact_tool_payload(payload: dict, route_name: str | None = None) -> tuple[str | None, dict | None]:
+def _compact_tool_payload(payload: WriteData, route_name: str | None = None) -> tuple[str | None, WriteData | None]:
     """Convert official Toolhub tool payloads into Evolved's compact tool shape."""
-    name = common.clean_name(route_name or str(payload.get("name") or ""))
+    raw_name = route_name or payload.get("name")
+    name = common.clean_name(raw_name) if isinstance(raw_name, str) else None
     compact = {
         "title": payload.get("title"),
         "description": payload.get("description"),
@@ -92,14 +93,14 @@ def _compact_tool_payload(payload: dict, route_name: str | None = None) -> tuple
         "keywords": _string_list(payload.get("keywords")),
         "forWikis": _string_list(common.payload_value(payload, "forWikis", "for_wikis")),
         "uiLanguages": _string_list(common.payload_value(payload, "uiLanguages", "available_ui_languages")),
-        "deprecated": bool(payload.get("deprecated")),
-        "experimental": bool(payload.get("experimental")),
+        "deprecated": payload.get("deprecated"),
+        "experimental": payload.get("experimental"),
     }
     clean = common.clean_tool_record(compact)
     return name, clean if name and clean is not None else None
 
 
-def _official_tool_payload(name: str, fields: dict, *, include_name: bool) -> dict:
+def _official_tool_payload(name: str, fields: WriteData, *, include_name: bool) -> WriteData:
     payload = {
         "title": fields["title"],
         "description": fields["description"],
@@ -110,8 +111,8 @@ def _official_tool_payload(name: str, fields: dict, *, include_name: bool) -> di
         "keywords": fields.get("keywords", []),
         "for_wikis": fields.get("forWikis", []),
         "available_ui_languages": fields.get("uiLanguages", []),
-        "deprecated": bool(fields.get("deprecated")),
-        "experimental": bool(fields.get("experimental")),
+        "deprecated": fields["deprecated"],
+        "experimental": fields["experimental"],
         "comment": "Published from Toolhub Evolved",
     }
     if include_name:
@@ -126,9 +127,9 @@ def _official_tool_payload(name: str, fields: dict, *, include_name: bool) -> di
 
 
 def _validated_tool_write(
-    value: dict,
+    value: WriteData,
     route_name: str | None,
-) -> tuple[str | None, dict | None, str | None, Response | None]:
+) -> tuple[str | None, WriteData | None, str | None, Response | None]:
     """Validate a tool write request and extract create-only crawler metadata."""
     name, fields = _compact_tool_payload(value, route_name)
     if name is None or fields is None:
@@ -139,7 +140,7 @@ def _validated_tool_write(
     return name, fields, toolinfo_url, toolinfo_err
 
 
-def _create_toolinfo_url(payload: dict) -> tuple[str | None, Response | None]:
+def _create_toolinfo_url(payload: WriteData) -> tuple[str | None, Response | None]:
     """Return a valid create-time toolinfo URL, when supplied."""
     value = common.payload_value(payload, "toolinfoUrl", "toolinfo_url")
     if not isinstance(value, str) or not value.strip():
@@ -165,12 +166,12 @@ def _fetch_toolinfo_json_once(url: str) -> object:
     return toolinfo_discovery.fetch_toolinfo_json_once(url)
 
 
-def _normalize_toolinfo_item(item: dict) -> dict | None:
+def _normalize_toolinfo_item(item: WriteData) -> WriteData | None:
     """Map a toolinfo item to the compact Evolved record shape."""
     return toolinfo_discovery.normalize_record(item)
 
 
-def _matching_toolinfo_item(data: object, name: str) -> dict | None:
+def _matching_toolinfo_item(data: object, name: str) -> WriteData | None:
     """Find the item for the tool being created in one toolinfo response."""
     if isinstance(data, dict):
         items = [data]
@@ -184,7 +185,7 @@ def _matching_toolinfo_item(data: object, name: str) -> dict | None:
     return None
 
 
-def _merge_toolinfo_fields(fields: dict, record: dict) -> tuple[dict, list[str]]:
+def _merge_toolinfo_fields(fields: WriteData, record: WriteData) -> tuple[WriteData, list[str]]:
     """Fill missing create fields from toolinfo while preserving explicit user input."""
     merged = dict(fields)
     enriched: list[str] = []
@@ -204,17 +205,17 @@ def _merge_toolinfo_fields(fields: dict, record: dict) -> tuple[dict, list[str]]
 
 
 def _create_toolinfo_enrichment(
-    fields: dict,
+    fields: WriteData,
     name: str,
     toolinfo_url: str | None,
-) -> tuple[dict, dict | None, dict | None]:
+) -> tuple[WriteData, WriteData | None, WriteData | None]:
     """Fetch toolinfo once during create and return enriched fields plus evidence."""
     if toolinfo_url is None:
         return fields, None, None
     result: dict[str, object] = {"url": toolinfo_url, "ok": False, "matched": False, "enrichedFields": []}
     try:
         data = _fetch_toolinfo_json_once(toolinfo_url)
-    except (toolhub.requests.RequestException, ValueError) as exc:
+    except (requests.RequestException, ValueError) as exc:
         result["lastError"] = clean_error(str(exc)) or "toolinfo fetch failed"
         return fields, None, result
     item = _matching_toolinfo_item(data, name)
@@ -232,11 +233,11 @@ def _create_toolinfo_enrichment(
 
 
 def _record_create_toolinfo_evidence(
-    s: Any,  # noqa: ANN401 - SQLAlchemy Session
+    s: Session,
     user: User,
     toolinfo_url: str | None,
-    toolinfo_item: dict | None,
-    crawler_fetch: dict | None,
+    toolinfo_item: WriteData | None,
+    crawler_fetch: WriteData | None,
 ) -> None:
     """Record create-time crawler evidence without changing Toolhub canonical data."""
     if toolinfo_url is None or crawler_fetch is None:
@@ -270,24 +271,24 @@ def _record_create_toolinfo_evidence(
 
 
 def _maybe_enrich_create_tool(
-    fields: dict,
+    fields: WriteData,
     name: str,
     toolinfo_url: str | None,
     *,
     create_like: bool,
-) -> tuple[dict, dict | None, dict | None]:
+) -> tuple[WriteData, WriteData | None, WriteData | None]:
     """Run one-shot toolinfo enrichment only for create-like writes."""
     return _create_toolinfo_enrichment(fields, name, toolinfo_url) if create_like else (fields, None, None)
 
 
-def _with_crawler_fetch(payload: dict, crawler_fetch: dict | None) -> dict:
+def _with_crawler_fetch(payload: WriteData, crawler_fetch: WriteData | None) -> WriteData:
     """Attach create-time crawler fetch metadata when the request used it."""
     if crawler_fetch is not None:
         payload["crawlerFetch"] = crawler_fetch
     return payload
 
 
-def _compact_annotation_payload(payload: dict) -> dict:
+def _compact_annotation_payload(payload: WriteData) -> WriteData:
     tool_type = common.payload_value(payload, "toolType", "tool_type")
     icon = payload.get("icon")
     return {
@@ -298,7 +299,7 @@ def _compact_annotation_payload(payload: dict) -> dict:
     }
 
 
-def _official_annotation_payload(fields: dict) -> dict:
+def _official_annotation_payload(fields: WriteData) -> WriteData:
     payload = {
         "audiences": fields.get("audiences", []),
         "tasks": fields.get("tasks", []),
@@ -313,7 +314,7 @@ def _official_annotation_payload(fields: dict) -> dict:
     return payload
 
 
-def _list_client_id(uid: int, payload: dict, route_id: str | None) -> str:
+def _list_client_id(uid: int, payload: WriteData, route_id: str | None) -> str:
     raw = payload.get("clientId") or payload.get("client_id") or payload.get("id")
     if isinstance(raw, str) and raw.strip():
         return raw.strip()[:64]
@@ -322,7 +323,7 @@ def _list_client_id(uid: int, payload: dict, route_id: str | None) -> str:
     return f"demo-{uuid4().hex[:24]}"
 
 
-def _clean_list_write_payload(uid: int, payload: dict, route_id: str | None = None) -> dict | None:
+def _clean_list_write_payload(uid: int, payload: WriteData, route_id: str | None = None) -> WriteData | None:
     title = payload.get("title")
     tools = payload.get("tools")
     if not isinstance(title, str) or not title.strip() or not isinstance(tools, list):
@@ -335,7 +336,7 @@ def _clean_list_write_payload(uid: int, payload: dict, route_id: str | None = No
     }
 
 
-def _official_list_payload(fields: dict) -> dict:
+def _official_list_payload(fields: WriteData) -> WriteData:
     return {
         "title": fields["title"],
         "description": fields["description"] or None,
@@ -388,7 +389,7 @@ def _write_tool_core(route_name: str | None = None) -> Response:
         create_like=create_like,
     )
 
-    def on_success(s: Session, owner: User, attempt: dict) -> None:
+    def on_success(s: Session, owner: User, attempt: WriteData) -> None:
         s.execute(delete(ToolRecord).where(ToolRecord.tool_name == name, ToolRecord.user_id == owner.id))
         s.execute(
             delete(ToolOverlay).where(
@@ -406,10 +407,10 @@ def _write_tool_core(route_name: str | None = None) -> Response:
             object_key=name,
             official_status=SYNC_OFFICIAL,
             payload=_with_crawler_fetch({"toolhub": attempt["toolhub"], "syncStatus": SYNC_OFFICIAL}, crawler_fetch),
-            title=fields["title"],
+            title=str(fields["title"]),
         )
 
-    def on_fallback(s: Session, owner: User, attempt: dict) -> dict:
+    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
         if create_like:
             local = _store_tool_record_fallback(s, owner, name, fields, attempt)
             action = "created"
@@ -434,7 +435,7 @@ def _write_tool_core(route_name: str | None = None) -> Response:
                 },
                 crawler_fetch,
             ),
-            title=fields["title"],
+            title=str(fields["title"]),
         )
         return local
 
@@ -445,7 +446,7 @@ def _write_tool_core(route_name: str | None = None) -> Response:
         write_method: str,
         write_path: str,
         body: object | None,
-    ) -> tuple[dict, Response | None]:
+    ) -> tuple[WriteData, Response | None]:
         attempt, denied = _attempt_official_write(owner, write_method, write_path, body)
         _with_crawler_fetch(attempt, crawler_fetch)
         return attempt, denied
@@ -509,7 +510,7 @@ def write_annotations_update(name: str) -> Response:
     fields = _compact_annotation_payload(value)
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
 
-    def on_success(s: Session, owner: User, attempt: dict) -> None:
+    def on_success(s: Session, owner: User, attempt: WriteData) -> None:
         s.execute(
             delete(ToolOverlay).where(
                 ToolOverlay.kind == "annos",
@@ -527,7 +528,7 @@ def write_annotations_update(name: str) -> Response:
             payload={"toolhub": attempt["toolhub"], "syncStatus": SYNC_OFFICIAL},
         )
 
-    def on_fallback(s: Session, owner: User, attempt: dict) -> dict:
+    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
         local = _store_tool_overlay_fallback(s, owner, clean_name, "annos", fields, attempt)
         common.emit_structured_activity(
             s,
@@ -567,7 +568,7 @@ def _write_list_core(route_id: str | None = None) -> Response:
     path = "/api/lists/" if route_id is None else common.upstream_path(f"lists/{official_route_id}/")
     action = "list-created" if route_id is None else "list-edited"
 
-    def on_success(s: Session, owner: User, attempt: dict) -> dict:
+    def on_success(s: Session, owner: User, attempt: WriteData) -> WriteData:
         row = _store_list_row(
             s,
             owner,
@@ -589,7 +590,7 @@ def _write_list_core(route_id: str | None = None) -> Response:
         )
         return local
 
-    def on_fallback(s: Session, owner: User, attempt: dict) -> dict:
+    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
         row = _store_list_row(
             s,
             owner,
@@ -679,7 +680,7 @@ def write_favorite_add() -> Response:
         return common.bad("favorite needs a tool name")
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
 
-    def on_success(s: Session, owner: User, attempt: dict) -> dict:
+    def on_success(s: Session, owner: User, attempt: WriteData) -> WriteData:
         _upsert_favorite(s, owner, name, sync_status=SYNC_OFFICIAL)
         common.emit_structured_activity(
             s,
@@ -692,7 +693,7 @@ def write_favorite_add() -> Response:
         )
         return {"name": name, "syncStatus": SYNC_OFFICIAL}
 
-    def on_fallback(s: Session, owner: User, attempt: dict) -> dict:
+    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
         _upsert_favorite(s, owner, name, sync_status=SYNC_LOCAL_FALLBACK, failure=attempt)
         local = {
             "name": name,
@@ -730,7 +731,7 @@ def write_favorite_delete(tool_name: str) -> Response:
         return common.bad("favorite needs a tool name")
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
 
-    def remove_favorite(s: Session, owner: User, attempt: dict, *, status: str) -> dict:
+    def remove_favorite(s: Session, owner: User, attempt: WriteData, *, status: str) -> WriteData:
         s.execute(delete(Favorite).where(Favorite.user_id == owner.id, Favorite.tool_name == name))
         if status == SYNC_OFFICIAL:
             local = {"name": name, "deleted": True, "syncStatus": SYNC_OFFICIAL}
@@ -763,10 +764,10 @@ def write_favorite_delete(tool_name: str) -> Response:
         )
         return local
 
-    def on_success(s: Session, owner: User, attempt: dict) -> dict:
+    def on_success(s: Session, owner: User, attempt: WriteData) -> WriteData:
         return remove_favorite(s, owner, attempt, status=SYNC_OFFICIAL)
 
-    def on_fallback(s: Session, owner: User, attempt: dict) -> dict:
+    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
         return remove_favorite(s, owner, attempt, status=SYNC_LOCAL_FALLBACK)
 
     return _execute_official_first(
@@ -796,7 +797,7 @@ def write_crawler_url_add() -> Response:
     url = str(raw_url).strip()
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
 
-    def persist(s: Session, owner: User, attempt: dict, *, status: str) -> dict:
+    def persist(s: Session, owner: User, attempt: WriteData, *, status: str) -> WriteData:
         row = _store_crawler_url_row(
             s,
             owner,
@@ -877,8 +878,51 @@ def _tool_fallback_kind() -> tuple[str | None, Response | None]:
     return kind, None
 
 
+def _deleted_rows(result: object) -> int:
+    """Require the driver result that reports an affected row count."""
+    if not isinstance(result, CursorResult):
+        msg = "missing DELETE row count"
+        raise TypeError(msg)
+    return result.rowcount
+
+
 def _discard_response() -> Response:
     return jsonify({"ok": True, "result": OFFICIAL_STATUS_DISCARDED})
+
+
+def _load_tool_retry(clean_name: str, kind: str, user: User) -> tuple[WriteData, str, str] | None:
+    """Load only the caller's active fallback and its official destination."""
+    with db.session_scope() as s:
+        if kind == "new":
+            row = s.execute(
+                select(ToolRecord).where(
+                    ToolRecord.tool_name == clean_name,
+                    ToolRecord.user_id == user.id,
+                    ToolRecord.deleted_at.is_(None),
+                )
+            ).scalar_one_or_none()
+            if row is None:
+                return None
+            fields = row.record if isinstance(row.record, dict) else {}
+            method, path = "POST", "/api/tools/"
+        else:
+            overlay_kind = TOOL_OVERLAY_KIND_BY_FALLBACK[kind]
+            overlay = s.execute(
+                select(ToolOverlay).where(
+                    ToolOverlay.kind == overlay_kind,
+                    ToolOverlay.tool_name == clean_name,
+                    ToolOverlay.user_id == user.id,
+                    ToolOverlay.deleted_at.is_(None),
+                )
+            ).scalar_one_or_none()
+            if overlay is None:
+                return None
+            fields = overlay.patch if isinstance(overlay.patch, dict) else {}
+            method = "PUT"
+            fragment = f"tools/{clean_name}/annotations/" if kind == "annotations" else f"tools/{clean_name}/"
+            path = common.upstream_path(fragment)
+
+    return fields, method, path
 
 
 @v1_write_bp.route("/v1/write/tools/<name>/retry/", methods=["POST"])
@@ -893,46 +937,19 @@ def write_tool_retry(name: str) -> Response:
         return err
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
     assert kind is not None  # noqa: S101 - err covers invalid kinds
-    with db.session_scope() as s:
-        if kind == "new":
-            row = s.execute(
-                select(ToolRecord).where(
-                    ToolRecord.tool_name == clean_name,
-                    ToolRecord.user_id == user.id,
-                    ToolRecord.deleted_at.is_(None),
-                )
-            ).scalar_one_or_none()
-            if row is None:
-                return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
-            fields = row.record if isinstance(row.record, dict) else {}
-            method, path, official_payload = (
-                "POST",
-                "/api/tools/",
-                _official_tool_payload(clean_name, fields, include_name=True),
-            )
-        else:
-            overlay_kind = TOOL_OVERLAY_KIND_BY_FALLBACK[kind]
-            row = s.execute(
-                select(ToolOverlay).where(
-                    ToolOverlay.kind == overlay_kind,
-                    ToolOverlay.tool_name == clean_name,
-                    ToolOverlay.user_id == user.id,
-                    ToolOverlay.deleted_at.is_(None),
-                )
-            ).scalar_one_or_none()
-            if row is None:
-                return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
-            fields = row.patch if isinstance(row.patch, dict) else {}
-            method = "PUT"
-            fragment = f"tools/{clean_name}/annotations/" if kind == "annotations" else f"tools/{clean_name}/"
-            path = common.upstream_path(fragment)
-            official_payload = (
-                _official_annotation_payload(fields)
-                if kind == "annotations"
-                else _official_tool_payload(clean_name, fields, include_name=False)
-            )
+    saved = _load_tool_retry(clean_name, kind, user)
+    if saved is None:
+        return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
+    fields, method, path = saved
+    if kind == "annotations":
+        official_payload = _official_annotation_payload(fields)
+    else:
+        validated = common.clean_tool_record(fields)
+        if validated is None:
+            return common.bad("tool write needs name, title, description and an https url")
+        official_payload = _official_tool_payload(clean_name, validated, include_name=kind == "new")
 
-    def on_success(s: Session, owner: User, attempt: dict) -> None:
+    def on_success(s: Session, owner: User, attempt: WriteData) -> None:
         if kind == "new":
             s.execute(delete(ToolRecord).where(ToolRecord.tool_name == clean_name, ToolRecord.user_id == owner.id))
         else:
@@ -953,7 +970,7 @@ def write_tool_retry(name: str) -> Response:
             payload={"toolhub": attempt["toolhub"], "syncStatus": SYNC_OFFICIAL},
         )
 
-    def on_fallback(s: Session, owner: User, attempt: dict) -> dict:
+    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
         if kind == "new":
             local = _store_tool_record_fallback(s, owner, clean_name, fields, attempt)
         else:
@@ -1009,7 +1026,7 @@ def write_tool_fallback_discard(name: str) -> Response:
                     ToolOverlay.user_id == user.id,
                 )
             )
-        if result.rowcount == 0:
+        if _deleted_rows(result) == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(
             s,
@@ -1040,7 +1057,7 @@ def write_list_retry(client_id: str) -> Response:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         if not authz.can(user, authz.ACTION_PRIVATE_WRITE, row):
             return common.deny(common.HTTP_FORBIDDEN, "not allowed")
-        fields = {
+        fields: WriteData = {
             "client_id": row.client_id,
             "title": row.title,
             "description": row.description,
@@ -1050,7 +1067,7 @@ def write_list_retry(client_id: str) -> Response:
     method = "PUT" if official_id is not None else "POST"
     path = common.upstream_path(f"lists/{official_id}/") if official_id is not None else "/api/lists/"
 
-    def on_success(s: Session, owner: User, attempt: dict) -> dict:
+    def on_success(s: Session, owner: User, attempt: WriteData) -> WriteData:
         row = _store_list_row(
             s,
             owner,
@@ -1072,7 +1089,7 @@ def write_list_retry(client_id: str) -> Response:
         )
         return local
 
-    def on_fallback(s: Session, owner: User, attempt: dict) -> dict:
+    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
         row = _store_list_row(
             s,
             owner,
@@ -1150,7 +1167,7 @@ def write_crawler_url_retry(local_id: int) -> Response:
             return common.deny(common.HTTP_FORBIDDEN, "not allowed")
         url = row.url
 
-    def persist(s: Session, owner: User, attempt: dict, *, status: str) -> dict:
+    def persist(s: Session, owner: User, attempt: WriteData, *, status: str) -> WriteData:
         row = _store_crawler_url_row(
             s,
             owner,
@@ -1195,7 +1212,7 @@ def write_crawler_url_fallback_discard(local_id: int) -> Response:
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
     with db.session_scope() as s:
         result = s.execute(delete(CrawlerUrl).where(CrawlerUrl.id == local_id, CrawlerUrl.user_id == user.id))
-        if result.rowcount == 0:
+        if _deleted_rows(result) == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(
             s,
@@ -1226,7 +1243,7 @@ def write_favorite_retry(tool_name: str) -> Response:
         if not authz.can(user, authz.ACTION_PRIVATE_WRITE, row):
             return common.deny(common.HTTP_FORBIDDEN, "not allowed")
 
-    def on_success(s: Session, owner: User, attempt: dict) -> dict:
+    def on_success(s: Session, owner: User, attempt: WriteData) -> WriteData:
         _upsert_favorite(s, owner, name, sync_status=SYNC_OFFICIAL)
         common.emit_structured_activity(
             s,
@@ -1239,7 +1256,7 @@ def write_favorite_retry(tool_name: str) -> Response:
         )
         return {"name": name, "syncStatus": SYNC_OFFICIAL}
 
-    def on_fallback(s: Session, owner: User, attempt: dict) -> dict:
+    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
         _upsert_favorite(s, owner, name, sync_status=SYNC_LOCAL_FALLBACK, failure=attempt)
         local = {
             "name": name,
@@ -1278,7 +1295,7 @@ def write_favorite_fallback_discard(tool_name: str) -> Response:
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=current_user_id()))
     with db.session_scope() as s:
         result = s.execute(delete(Favorite).where(Favorite.user_id == user.id, Favorite.tool_name == name))
-        if result.rowcount == 0:
+        if _deleted_rows(result) == 0:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         common.emit_structured_activity(
             s,
