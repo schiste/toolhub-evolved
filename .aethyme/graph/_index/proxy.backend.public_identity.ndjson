@@ -1,4 +1,3 @@
-{"module":"proxy.backend.public_identity","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:c7l5pgtndsdarjtaxk4r7mpohq","file":"proxy/backend/public_identity.py"}
 {"module":"proxy.backend.public_identity","symbol":"CENTRALAUTH_API_URL","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:53zqtznhk3fb6qoack2ff2h3ze","file":"proxy/backend/public_identity.py"}
 {"module":"proxy.backend.public_identity","symbol":"Callable","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lvnbss4clazxnstouv7plenl6a","file":"proxy/backend/public_identity.py"}
 {"module":"proxy.backend.public_identity","symbol":"DEFAULT_RETRY_DELAY_SECONDS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:b5kvc36rtufjkhbmpdkj63qrr4","file":"proxy/backend/public_identity.py"}
@@ -11,6 +10,7 @@
 {"module":"proxy.backend.public_identity","symbol":"RATE_LIMIT_STATUSES","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ohupbprzzvgpagktsib7fbkluu","file":"proxy/backend/public_identity.py"}
 {"module":"proxy.backend.public_identity","symbol":"ResolvedPublicIdentity","kind":"class","node_id":"class:schiste/toolhub-evolved:bpcaknbfcihtknzh5qanfb2sya","file":"proxy/backend/public_identity.py"}
 {"module":"proxy.backend.public_identity","symbol":"ResolvedPublicIdentity","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xrn2ji5jrpukuuc7m2a6lgfhpu","file":"proxy/backend/public_identity.py"}
+{"module":"proxy.backend.public_identity","symbol":"Sequence","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2d3bb542iego3r7dj76munb4ku","file":"proxy/backend/public_identity.py"}
 {"module":"proxy.backend.public_identity","symbol":"TOOLFORGE_LDAP_BASE_DN","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:viteo7hnsxsi7zemscgypahile","file":"proxy/backend/public_identity.py"}
 {"module":"proxy.backend.public_identity","symbol":"TOOLFORGE_LDAP_TIMEOUT","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:htc73seyuwydz2kbeghubfd4le","file":"proxy/backend/public_identity.py"}
 {"module":"proxy.backend.public_identity","symbol":"TOOLFORGE_LDAP_URI","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:jyge5gtr7cpimyjw5hivjmubii","file":"proxy/backend/public_identity.py"}
