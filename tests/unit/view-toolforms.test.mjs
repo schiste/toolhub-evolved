@@ -1052,24 +1052,27 @@ test("mount create: invalid repository URL is rejected and focused", async () =>
 	assert.equal(document.activeElement, document.querySelector("#tf-repo"));
 });
 
-test("mount create: invalid official wiki target is rejected and focused", async () => {
-	await mountToolForm(null);
-	setVal("tf-name", "n");
-	setVal("tf-title", "T");
-	setVal("tf-url", "https://ok.example");
-	setVal("tf-wikis", "enwiki");
-	document.querySelector("[data-tool-form]").dispatchEvent(new Event("submit", { cancelable: true }));
-	assert.equal(h.officialWrite.mock.calls.length, 0);
-	assert.equal(h.demoStoreSet.mock.calls.length, 0);
-	assert.equal(document.activeElement, document.querySelector("#tf-wikis"));
-	assert.equal(
-		document.querySelector("#tf-wikis-err").textContent,
-		"Use wiki hostnames such as en.wikipedia.org, commons.wikimedia.org, *.wikisource.org, or *."
-	);
-	setVal("tf-wikis", "en.wikipedia.org");
-	document.querySelector("#tf-wikis").dispatchEvent(new Event("input", { bubbles: true }));
-	assert.equal(document.querySelector("#tf-wikis-err").hidden, true);
-});
+test.each(["enwiki", `${"a".repeat(243)}.wikipedia.org`])(
+	"mount create: invalid official wiki target %s is rejected and focused",
+	async (target) => {
+		await mountToolForm(null);
+		setVal("tf-name", "n");
+		setVal("tf-title", "T");
+		setVal("tf-url", "https://ok.example");
+		setVal("tf-wikis", target);
+		document.querySelector("[data-tool-form]").dispatchEvent(new Event("submit", { cancelable: true }));
+		assert.equal(h.officialWrite.mock.calls.length, 0);
+		assert.equal(h.demoStoreSet.mock.calls.length, 0);
+		assert.equal(document.activeElement, document.querySelector("#tf-wikis"));
+		assert.equal(
+			document.querySelector("#tf-wikis-err").textContent,
+			"Use wiki hostnames such as en.wikipedia.org, commons.wikimedia.org, *.wikisource.org, or *."
+		);
+		setVal("tf-wikis", "en.wikipedia.org");
+		document.querySelector("#tf-wikis").dispatchEvent(new Event("input", { bubbles: true }));
+		assert.equal(document.querySelector("#tf-wikis-err").hidden, true);
+	}
+);
 
 test("mount create: duplicate name shows an error and does not save", async () => {
 	h.isNewTool.mockReturnValue(true); // name already exists as a demo tool
@@ -1106,6 +1109,7 @@ test("mount edit (existing): revert button clears the demo edit and navigates", 
 });
 
 test("mount edit (existing official): delete publishes official Toolhub delete", async () => {
+	h.backendGetJson.mockResolvedValueOnce({ audience: "tool_manager" });
 	h.officialWriteAvailable.mockReturnValue(true);
 	h.getTool.mockResolvedValue(toolFixture("my-tool", { title: "T", url: "https://x.example", origin: "api" }));
 	h.isNewTool.mockReturnValue(false);
@@ -1122,6 +1126,7 @@ test("mount edit (existing official): delete publishes official Toolhub delete",
 });
 
 test("mount edit (existing official): rejected official delete shows error and stays put", async () => {
+	h.backendGetJson.mockResolvedValueOnce({ audience: "tool_manager" });
 	h.officialWriteAvailable.mockReturnValue(true);
 	h.officialWrite.mockRejectedValue(new Error("permission denied"));
 	h.getTool.mockResolvedValue(toolFixture("my-tool", { title: "T", url: "https://x.example", origin: "api" }));
@@ -2505,3 +2510,17 @@ test("crawler refresh treats submitted URLs, errors and retry identifiers as dat
 	assert.equal(urls.querySelector(".at__url-error").textContent, marker);
 	assert.ok(urls.querySelector(".at__url-row--not-found").textContent.includes(marker));
 });
+
+test.each(["verified_maintainer", "contributor", "unavailable"])(
+	"official editor hides delete from %s",
+	async (audience) => {
+		h.officialWriteAvailable.mockReturnValue(true);
+		h.getTool.mockResolvedValue(toolFixture("my-tool", { origin: "api" }));
+		h.isNewTool.mockReturnValue(false);
+		if (audience === "unavailable") h.backendGetJson.mockRejectedValueOnce(new Error("offline"));
+		else h.backendGetJson.mockResolvedValueOnce({ audience });
+		await mountToolForm("my-tool");
+		assert.deepEqual(h.backendGetJson.mock.calls[0], ["/v1/tools/my-tool/viewer-context/"]);
+		assert.equal(document.querySelector("[data-tf-official-delete]"), null);
+	}
+);

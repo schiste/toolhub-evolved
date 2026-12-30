@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isOfficialWikiTarget, exceedsWikiLimit } from "../lib/core/tool-validation.js";
+import { toolActionAudience, mayDeleteOfficialTool } from "../lib/core/tool-detail.js";
 import { actionHandler, exclusiveAction, reportFailure } from "../lib/core/failures.js";
 import {
 	registerCrawlerUrl,
@@ -66,6 +68,11 @@ import { grid } from "../lib/organisms/grid.js";
 import { toolCard } from "../lib/organisms/tool-card.js";
 import { viewNotFound } from "./static-routes.js";
 
+/** @param {string} value @param {boolean} [httpsOnly] */
+function validToolHttpUrl(value, httpsOnly) {
+	return isHttpUrl(value) && (!httpsOnly || value.startsWith("https://"));
+}
+
 /**
  * @param {string} id
  * @param {string} msg
@@ -75,7 +82,7 @@ import { viewNotFound } from "./static-routes.js";
 function validateHttpField(id, msg, opts = {}) {
 	const value = fieldValue(id);
 	clearFieldError(id);
-	if ((opts.required || value) && (!isHttpUrl(value) || (opts.httpsOnly && !String(value).startsWith("https://")))) {
+	if ((opts.required || value) && !validToolHttpUrl(value, opts.httpsOnly)) {
 		setFieldError(id, msg);
 		return $(`#${id}`);
 	}
@@ -102,15 +109,13 @@ function clearHttpErrorWhenValid(id, opts = {}) {
 	el.addEventListener("input", () => {
 		// Stryker disable next-line MethodExpression: these are type="url" inputs, which strip surrounding whitespace, so the value is already trimmed — equivalent.
 		const value = el.value.trim();
-		if (!value || (isHttpUrl(value) && (!opts.httpsOnly || value.startsWith("https://")))) clearFieldError(id);
+		if (!value || validToolHttpUrl(value, opts.httpsOnly)) clearFieldError(id);
 	});
 }
 
-/** @param {string} value */
-function isOfficialWikiTarget(value) {
-	return /^(\*|(.*)?\.?(mediawiki|wikibooks|wikidata|wikimedia|wikinews|wikipedia|wikiquote|wikisource|wiktionary|wikiversity|wikivoyage)\.org)$/i.test(
-		value
-	);
+/** @param {string} id */
+function invalidWikiTargets(id) {
+	return fromCsv(fieldValue(id)).some((value) => exceedsWikiLimit(value) || !isOfficialWikiTarget(value));
 }
 
 /**
@@ -119,7 +124,7 @@ function isOfficialWikiTarget(value) {
  */
 function validateWikiTargets(id) {
 	clearFieldError(id);
-	const bad = fromCsv(fieldValue(id)).some((value) => !isOfficialWikiTarget(value));
+	const bad = invalidWikiTargets(id);
 	if (bad) {
 		setFieldError(
 			id,
@@ -138,7 +143,7 @@ function clearWikiErrorWhenValid(id) {
 	const el = $input(`#${id}`);
 	if (!el) return;
 	el.addEventListener("input", () => {
-		const bad = fromCsv(fieldValue(id)).some((value) => !isOfficialWikiTarget(value));
+		const bad = invalidWikiTargets(id);
 		if (!bad) clearFieldError(id);
 	});
 }
@@ -778,14 +783,20 @@ export async function viewToolForm(name = null) {
 			deprecated: false,
 			experimental: false
 		};
+	const existingOfficialTool = editing && !isNewTool(name);
+	let canDelete = false;
 	if (editing) {
-		const fetched = await getTool(name);
+		const [fetched, audience] = await Promise.all([
+			getTool(name),
+			existingOfficialTool && officialWriteAvailable() ? toolActionAudience(name) : "contributor"
+		]);
+		canDelete = mayDeleteOfficialTool(audience, officialWriteAvailable(), existingOfficialTool);
 		if (!fetched) return viewNotFound();
 		cur = fetched;
 	}
 	const crawlerOwned = Boolean(cur.origin) && cur.origin !== "api";
 	const isCrawler = editing && crawlerOwned;
-	const existingOfficialTool = editing && !isNewTool(name);
+
 	const edits = editing && name ? toolEditsMap() : null;
 	/** @type {unknown} */
 	const candidate = name && edits && Object.hasOwn(edits, name) ? edits[name] : null;
@@ -844,7 +855,7 @@ export async function viewToolForm(name = null) {
 			<div class="le__checks">${fCheck(t("toolforms.fieldDeprecated", "Deprecated"), "tf-deprecated", cur.deprecated)}${fCheck(t("toolforms.experimentalBadge", "Experimental"), "tf-experimental", cur.experimental)}</div>
 			<div class="le__actions">
 				${button(editing ? t("toolforms.saveChanges", "Save changes") : t("toolforms.submitTool", "Register tool"), { variant: "primary", type: "submit" })}
-				${existingOfficialTool && officialWriteAvailable() ? button(t("toolforms.deleteOfficialTool", "Delete official tool"), { variant: "danger", cls: "le__delete", attrs: "data-tf-official-delete" }) : ""}
+				${canDelete ? button(t("toolforms.deleteOfficialTool", "Delete official tool"), { variant: "danger", cls: "le__delete", attrs: "data-tf-official-delete" }) : ""}
 			</div>
 			<p class="at__result" data-official-result aria-live="polite"></p>
 		</form>
@@ -940,7 +951,7 @@ export async function viewToolForm(name = null) {
 			);
 		}
 		const officialDel = $("[data-tf-official-delete]");
-		if (officialDel && name !== null) {
+		if (canDelete && officialDel && name !== null) {
 			officialDel.addEventListener(
 				"click",
 				exclusiveAction(

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// cspell:ignore openhub pedia versity
+import { isHttpUrl } from "./dom.js";
+import { isOfficialWikiTarget, exceedsWikiLimit } from "./tool-validation.js";
+// cspell:ignore openhub
 import { isJsonArray, isJsonRecord } from "./json.js";
 import { TOOLINFO_SCHEMA_VERSION, TOOLINFO_TOOL_TYPES } from "./toolinfo-docs.js";
 
@@ -54,8 +56,6 @@ const STRING_LIMITS = {
 	keywords: 2047
 };
 const LANGUAGE_PATTERN = /^(x-.*|[A-Za-z]{2,3}(-.*)?)$/;
-const WIKI_PATTERN =
-	/^(\*|(.*)?\.?(mediawiki|wiktionary|wiki(pedia|quote|books|source|news|versity|data|voyage|media))\.org)$/i;
 
 /** @param {unknown} value */
 function clean(value) {
@@ -67,16 +67,6 @@ function list(value) {
 	if (isJsonArray(value)) return value.map((item) => clean(item)).filter(Boolean);
 	const scalar = clean(value);
 	return scalar ? [scalar] : [];
-}
-
-/** @param {unknown} value */
-function httpUrl(value) {
-	try {
-		const parsed = new URL(clean(value));
-		return parsed.protocol === "http:" || parsed.protocol === "https:";
-	} catch {
-		return false;
-	}
 }
 
 /** @param {unknown} value @returns {ToolinfoAuthor | null} */
@@ -262,7 +252,7 @@ function basicErrors(value, context) {
 function urlErrors(value) {
 	const errors = [];
 	for (const field of URL_FIELDS) {
-		if (value[field] && !httpUrl(value[field])) {
+		if (value[field] && !isHttpUrl(value[field])) {
 			errors.push(`${field} must be an http(s) URL.`);
 		}
 		if (clean(value[field]).length > 2047) {
@@ -276,7 +266,7 @@ function urlErrors(value) {
 		for (const item of multilingualUrls(value[field])) {
 			const url = isJsonRecord(item) ? item.url : item;
 			const language = isJsonRecord(item) ? item.language : "";
-			if (!httpUrl(url)) {
+			if (!isHttpUrl(url)) {
 				errors.push(`${field} contains an invalid URL.`);
 			}
 			if (clean(url).length > 2047) {
@@ -303,10 +293,10 @@ function classificationErrors(value) {
 		errors.push("tool_type is not supported by schema 1.2.2.");
 	}
 	for (const wiki of list(value.for_wikis)) {
-		if (!WIKI_PATTERN.test(wiki)) {
+		if (!isOfficialWikiTarget(wiki)) {
 			errors.push(`for_wikis contains an invalid target: ${wiki}.`);
 		}
-		if (wiki.length > 255) {
+		if (exceedsWikiLimit(wiki)) {
 			errors.push("for_wikis values must be 255 characters or fewer.");
 		}
 	}
@@ -339,7 +329,7 @@ function authorErrors(value) {
 				errors.push(`Author ${field} for ${author.name} must be 255 characters or fewer.`);
 			}
 		}
-		if (author.url && !httpUrl(author.url)) {
+		if (author.url && !isHttpUrl(author.url)) {
 			errors.push(`Author URL for ${author.name} is invalid.`);
 		}
 		if (clean(author.url).length > 2047) {
