@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { actionHandler, reportFailure, runTask } from "../lib/core/failures.js";
 import {
 	toolViewerContext,
 	toolPanels,
@@ -904,54 +905,60 @@ function mediaPanel(media) {
 
 /** @param {string} name */
 function bindOptionalToolPanelEvents(name) {
-	document.querySelector("[data-thanks]")?.addEventListener("click", async (event) => {
-		const btn = /** @type {HTMLElement} */ (event.currentTarget);
-		const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-signals-result]"));
-		const thanked = btn.getAttribute("data-thanked") === "1";
-		try {
-			await setToolThanks(name, !thanked);
-			btn.setAttribute("data-thanked", thanked ? "0" : "1");
-			btn.textContent = thanked ? t("tool.thankTool", "Thank this tool") : t("tool.thanked", "Thanks sent");
-			if (out) {
-				out.className = "at__result at__result--ok";
-				out.textContent = thanked
-					? t("tool.thanksRemoved", "Thanks removed.")
-					: t("tool.thanksSaved", "Thanks saved.");
+	document.querySelector("[data-thanks]")?.addEventListener(
+		"click",
+		actionHandler("tool-thanks", async (event) => {
+			const btn = /** @type {HTMLElement} */ (event.currentTarget);
+			const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-signals-result]"));
+			const thanked = btn.getAttribute("data-thanked") === "1";
+			try {
+				await setToolThanks(name, !thanked);
+				btn.setAttribute("data-thanked", thanked ? "0" : "1");
+				btn.textContent = thanked ? t("tool.thankTool", "Thank this tool") : t("tool.thanked", "Thanks sent");
+				if (out) {
+					out.className = "at__result at__result--ok";
+					out.textContent = thanked
+						? t("tool.thanksRemoved", "Thanks removed.")
+						: t("tool.thanksSaved", "Thanks saved.");
+				}
+			} catch {
+				if (out) {
+					out.className = "at__result at__result--err";
+					out.textContent = t("tool.thanksFailed", "Could not update thanks.");
+				}
 			}
-		} catch {
-			if (out) {
-				out.className = "at__result at__result--err";
-				out.textContent = t("tool.thanksFailed", "Could not update thanks.");
+		})
+	);
+	document.querySelector("[data-media-form]")?.addEventListener(
+		"submit",
+		actionHandler("tool-media", async (event) => {
+			event.preventDefault();
+			const form = /** @type {HTMLElement} */ (event.currentTarget);
+			/** @param {string} selector */
+			const value = (selector) =>
+				/** @type {HTMLInputElement | null} */ (form.querySelector(selector))?.value.trim() || "";
+			const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-media-result]"));
+			try {
+				await submitToolMedia(name, {
+					url: value("[data-media-url]"),
+					license: value("[data-media-license]"),
+					source: value("[data-media-source]")
+				});
+				if (out) {
+					out.className = "at__result at__result--ok";
+					out.textContent = t("tool.mediaSubmitted", "Screenshot submitted for review.");
+				}
+				form.querySelectorAll("input").forEach((input) => {
+					/** @type {HTMLInputElement} */ (input).value = "";
+				});
+			} catch {
+				if (out) {
+					out.className = "at__result at__result--err";
+					out.textContent = t("tool.mediaFailed", "Could not submit screenshot.");
+				}
 			}
-		}
-	});
-	document.querySelector("[data-media-form]")?.addEventListener("submit", async (event) => {
-		event.preventDefault();
-		const form = /** @type {HTMLElement} */ (event.currentTarget);
-		/** @param {string} selector */
-		const value = (selector) =>
-			/** @type {HTMLInputElement | null} */ (form.querySelector(selector))?.value.trim() || "";
-		const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-media-result]"));
-		try {
-			await submitToolMedia(name, {
-				url: value("[data-media-url]"),
-				license: value("[data-media-license]"),
-				source: value("[data-media-source]")
-			});
-			if (out) {
-				out.className = "at__result at__result--ok";
-				out.textContent = t("tool.mediaSubmitted", "Screenshot submitted for review.");
-			}
-			form.querySelectorAll("input").forEach((input) => {
-				/** @type {HTMLInputElement} */ (input).value = "";
-			});
-		} catch {
-			if (out) {
-				out.className = "at__result at__result--err";
-				out.textContent = t("tool.mediaFailed", "Could not submit screenshot.");
-			}
-		}
-	});
+		})
+	);
 }
 
 /**
@@ -1144,9 +1151,20 @@ export async function viewTool(name) {
 	const summaryReady = attachEvolvedSummaries([{ name }], {
 		graceMs: EVOLVED_SUMMARY_GRACE_MS,
 		view: SUMMARY_VIEW_FULL
-	}).catch(() => null);
-	const peopleReady = peopleForTool(name).catch(() => null);
-	const viewerContextReady = signedIn() ? toolViewerContext(name).catch(() => null) : Promise.resolve(null);
+	}).catch(() => {
+		reportFailure("tool-summary");
+		return null;
+	});
+	const peopleReady = peopleForTool(name).catch(() => {
+		reportFailure("tool-people");
+		return null;
+	});
+	const viewerContextReady = signedIn()
+		? toolViewerContext(name).catch(() => {
+				reportFailure("tool-viewer");
+				return null;
+			})
+		: Promise.resolve(null);
 	const tool = await getTool(name);
 	if (!tool) return viewToolNotFound(name);
 	const resolvedTool = tool;
@@ -1295,52 +1313,84 @@ export async function viewTool(name) {
 	function mount() {
 		const mountedPath = window.location.pathname;
 		const stillCurrentTool = () => window.location.pathname === mountedPath;
-		toolPanels(name).then(({ signals, mediaRows }) => {
-			if (!stillCurrentTool()) return;
-			const signalsSlot = document.querySelector("[data-evolved-signals-slot]");
-			if (signalsSlot) signalsSlot.outerHTML = evolvedSignalsPanel(signals);
-			const mediaSlot = document.querySelector("[data-media-slot]");
-			if (mediaSlot) mediaSlot.outerHTML = mediaPanel(mediaRows);
-			bindOptionalToolPanelEvents(name);
-		});
-		if (signedIn()) {
-			recordToolView(name).catch(() => {});
-		}
-		document.querySelector("[data-tool-claim]")?.addEventListener("click", () => openClaimDrawer(name));
-		afterDetailPrimaryPaint(() => {
-			Promise.all([
-				listMemberships().catch(() => new Map()),
-				import("../lib/core/similarity.js")
-					.then(({ getSimilarityIndex, nearestNeighbors }) =>
-						getSimilarityIndex().then((simIndex) => nearestNeighbors(resolvedTool, simIndex, 6))
-					)
-					.catch(() => []),
-				import("../lib/core/graph.js")
-					.then(({ egoGraph }) =>
-						egoGraph(name, 10).then((graph) => (graph.nodes.length >= 3 ? graph : null))
-					)
-					.catch(() => null)
-			]).then(([membershipMap, related, ego]) => {
+		runTask(
+			"tool-panels",
+			toolPanels(name).then(({ signals, mediaRows }) => {
 				if (!stillCurrentTool()) return;
-				const endorsement = endorsementOf(resolvedTool.name, membershipMap);
-				resolvedTool.endorsement = endorsement;
-				const endorsementSlot = document.querySelector("[data-tool-endorsement-slot]");
-				if (endorsementSlot) endorsementSlot.innerHTML = endorsementChip(endorsement.count);
-				const relatedSlot = document.querySelector("[data-related-tools-slot]");
-				if (relatedSlot) relatedSlot.innerHTML = relatedToolsSection(related);
-				const neighborhoodSlot = document.querySelector("[data-neighborhood-slot]");
-				if (neighborhoodSlot) neighborhoodSlot.innerHTML = neighborhoodSection(ego);
-				const target = /** @type {HTMLElement | null} */ (document.querySelector("#ego-canvas"));
-				if (!target || !ego) return;
-				Promise.all([import("../lib/organisms/force-graph.js"), import("../lib/organisms/quickview.js")])
-					.then(([{ forceGraph }, { openQuickView }]) => {
-						if (!stillCurrentTool() || !target.isConnected) return;
-						target.forceGraphHandle = forceGraph(target, ego, { onSelect: openQuickView, height: 320 });
-					})
-					.catch(() => undefined);
-			});
+				const signalsSlot = document.querySelector("[data-evolved-signals-slot]");
+				if (signalsSlot) signalsSlot.outerHTML = evolvedSignalsPanel(signals);
+				const mediaSlot = document.querySelector("[data-media-slot]");
+				if (mediaSlot) mediaSlot.outerHTML = mediaPanel(mediaRows);
+				bindOptionalToolPanelEvents(name);
+			}),
+			false
+		);
+		if (signedIn()) {
+			runTask("tool-view", recordToolView(name), false);
+		}
+		document.querySelector("[data-tool-claim]")?.addEventListener(
+			"click",
+			actionHandler("tool-claim", () => openClaimDrawer(name))
+		);
+		afterDetailPrimaryPaint(() => {
+			runTask(
+				"tool-enrichment",
+				Promise.all([
+					listMemberships().catch(() => {
+						reportFailure("tool-memberships");
+						return new Map();
+					}),
+					import("../lib/core/similarity.js")
+						.then(({ getSimilarityIndex, nearestNeighbors }) =>
+							getSimilarityIndex().then((simIndex) => nearestNeighbors(resolvedTool, simIndex, 6))
+						)
+						.catch(() => {
+							reportFailure("tool-similarity");
+							return [];
+						}),
+					import("../lib/core/graph.js")
+						.then(({ egoGraph }) =>
+							egoGraph(name, 10).then((graph) => (graph.nodes.length >= 3 ? graph : null))
+						)
+						.catch(() => {
+							reportFailure("tool-graph");
+							return null;
+						})
+				]).then(([membershipMap, related, ego]) => {
+					if (!stillCurrentTool()) return;
+					const endorsement = endorsementOf(resolvedTool.name, membershipMap);
+					resolvedTool.endorsement = endorsement;
+					const endorsementSlot = document.querySelector("[data-tool-endorsement-slot]");
+					if (endorsementSlot) endorsementSlot.innerHTML = endorsementChip(endorsement.count);
+					const relatedSlot = document.querySelector("[data-related-tools-slot]");
+					if (relatedSlot) relatedSlot.innerHTML = relatedToolsSection(related);
+					const neighborhoodSlot = document.querySelector("[data-neighborhood-slot]");
+					if (neighborhoodSlot) neighborhoodSlot.innerHTML = neighborhoodSection(ego);
+					const target = /** @type {HTMLElement | null} */ (document.querySelector("#ego-canvas"));
+					if (!target || !ego) return;
+					Promise.all([import("../lib/organisms/force-graph.js"), import("../lib/organisms/quickview.js")])
+						.then(([{ forceGraph }, { openQuickView }]) => {
+							if (!stillCurrentTool() || !target.isConnected) return;
+							target.forceGraphHandle = forceGraph(target, ego, {
+								onSelect: actionHandler("tool-quick-view", openQuickView),
+								height: 320
+							});
+						})
+						.catch(() => reportFailure("tool-neighborhood"));
+				}),
+				false
+			);
 		}, 2200);
-		document.querySelector("[data-tool-delete]")?.addEventListener("click", async () => {
+		bindToolDelete(name);
+	}
+	return { title: t("tool.docTitle", "$1 — Toolhub", tool.title), html, mount, styles: [STYLESHEET] };
+}
+
+/** @param {string} name */
+function bindToolDelete(name) {
+	document.querySelector("[data-tool-delete]")?.addEventListener(
+		"click",
+		actionHandler("tool-delete", async () => {
 			const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-tool-delete-result]"));
 			if (out) {
 				out.className = "at__result";
@@ -1359,9 +1409,8 @@ export async function viewTool(name) {
 					);
 				}
 			}
-		});
-	}
-	return { title: t("tool.docTitle", "$1 — Toolhub", tool.title), html, mount, styles: [STYLESHEET] };
+		})
+	);
 }
 
 // Tool revision history — live from /api/tools/{name}/revisions/.

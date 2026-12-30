@@ -997,7 +997,13 @@ test("mount: builds the force graph when an ego graph is present", async () => {
 	assert.equal(target.id, "ego-canvas");
 	assert.deepEqual(ego.nodes.length, 3);
 	assert.equal(opts.height, 320);
-	assert.equal(opts.onSelect, h.openQuickView);
+	const errors = [];
+	window.addEventListener("toolhub:operation-failed", (event) => errors.push(event.detail), { once: true });
+	h.openQuickView.mockRejectedValueOnce(new Error("private error"));
+	opts.onSelect("a");
+	await tick();
+	assert.deepEqual(h.openQuickView.mock.calls.at(-1), ["a"]);
+	assert.deepEqual(errors, [{ operation: "tool-quick-view", visible: true }]);
 	assert.deepEqual(target.forceGraphHandle, { handle: true });
 });
 

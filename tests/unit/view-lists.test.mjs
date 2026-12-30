@@ -662,6 +662,7 @@ beforeEach(() => {
 	setServerUser(null);
 	document.body.innerHTML = "";
 	for (const fn of Object.values(h)) fn.mockReset();
+	h.demoListDelete.mockReturnValue(true);
 	h.backendGetJson.mockResolvedValue({ results: {} });
 	h.paginate.mockResolvedValue([]);
 	h.demoLists.mockReturnValue([]);
@@ -1430,4 +1431,15 @@ test("malformed list tool rows cannot displace valid entries", () => {
 	});
 	assert.equal(officialListSource("5", { id: 12 })?.id, "12");
 	assert.equal(officialListSource("5", { id: "local" })?.id, "local");
+});
+
+test("failed browser cleanup keeps the edited list on screen", async () => {
+	h.officialWriteAvailable.mockReturnValue(true);
+	h.officialWrite.mockResolvedValue({});
+	h.demoListDelete.mockReturnValue(false);
+	mountEdit("demo-1", { id: "demo-1", title: "T", description: "", tools: [] });
+	document.querySelector("[data-le-delete]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	await tick();
+	assert.deepEqual(h.demoListDelete.mock.calls[0], ["demo-1"]);
+	assert.equal(h.navigateTo.mock.calls.length, 0);
 });
