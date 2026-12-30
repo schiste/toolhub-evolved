@@ -65,6 +65,7 @@ from backend.people_read import (
     _person_slug_stem,
     _public_identity_clause,
     canonical_person_slug,
+    current_public_evidence,
     person_slug_candidates,
     public_identity_ids,
 )
@@ -1901,18 +1902,9 @@ def public_people_summary(s: Session, tool_name: str) -> _ToolSummary:
     }
     evidence = list(
         s.execute(
-            select(ToolRelationshipEvidence)
-            .where(
+            current_public_evidence(checked_at).where(
                 ToolRelationshipEvidence.tool_name == clean_tool,
-                ToolRelationshipEvidence.relationship_type.in_(PUBLIC_ROLES),
-                ToolRelationshipEvidence.withdrawn_at.is_(None),
-                ToolRelationshipEvidence.verification_status.in_((AUTHOR_CLAIM_VERIFIED, AUTHOR_CLAIM_UNVERIFIED)),
-                or_(
-                    ToolRelationshipEvidence.expires_at.is_(None),
-                    ToolRelationshipEvidence.expires_at > checked_at,
-                ),
             )
-            .order_by(ToolRelationshipEvidence.checked_at.desc(), ToolRelationshipEvidence.id)
         ).scalars()
     )
     evidence_by_key: dict[tuple[int, str], list[ToolRelationshipEvidence]] = {}
@@ -2112,19 +2104,10 @@ def person_detail(
     )
     evidence = list(
         s.execute(
-            select(ToolRelationshipEvidence)
-            .where(
+            current_public_evidence(checked_at).where(
                 ToolRelationshipEvidence.person_id == person.id,
                 ToolRelationshipEvidence.tool_name.in_(tool_names or {""}),
-                ToolRelationshipEvidence.relationship_type.in_(PUBLIC_ROLES),
-                ToolRelationshipEvidence.withdrawn_at.is_(None),
-                ToolRelationshipEvidence.verification_status.in_((AUTHOR_CLAIM_VERIFIED, AUTHOR_CLAIM_UNVERIFIED)),
-                or_(
-                    ToolRelationshipEvidence.expires_at.is_(None),
-                    ToolRelationshipEvidence.expires_at > checked_at,
-                ),
             )
-            .order_by(ToolRelationshipEvidence.checked_at.desc(), ToolRelationshipEvidence.id)
         ).scalars()
     )
     evidence_by_key: dict[tuple[str, str], list[ToolRelationshipEvidence]] = {}

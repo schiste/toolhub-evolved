@@ -19,7 +19,7 @@ from sqlalchemy import select
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
 
-from backend import db, people_index  # noqa: E402
+from backend import db, people_index, people_read  # noqa: E402
 from backend.models import (  # noqa: E402
     ActivityRow,
     CanonicalToolCache,
@@ -1099,3 +1099,36 @@ def test_directory_compatibility_entry_points_delegate_to_the_live_reader(monkey
         assert people_index.search_people_directory(session, query) == {"results": []}
         assert people_index.find_people(session, "Casey", limit=3) == []
         assert calls == [(session, query), (session, query)]
+
+
+def test_current_public_evidence_orders_ties_and_excludes_expired_or_private_rows() -> None:
+    now = utcnow()
+    with db.session_scope() as session:
+        person = Person(canonical_key="current-evidence")
+        session.add(person)
+        session.flush()
+        older = now - timedelta(days=1)
+        for key, role, status, checked, expiry, withdrawn in (
+            ("older", PERSON_REL_AUTHOR, AUTHOR_CLAIM_UNVERIFIED, older, None, None),
+            ("first", PERSON_REL_AUTHOR, AUTHOR_CLAIM_VERIFIED, now, now + timedelta(seconds=1), None),
+            ("second", PERSON_REL_MAINTAINER, AUTHOR_CLAIM_VERIFIED, now, None, None),
+            ("expired", PERSON_REL_AUTHOR, AUTHOR_CLAIM_VERIFIED, now, now, None),
+            ("private", PERSON_REL_CATALOG_ACTOR, AUTHOR_CLAIM_VERIFIED, now, None, None),
+            ("withdrawn", PERSON_REL_AUTHOR, AUTHOR_CLAIM_VERIFIED, now, None, now),
+            ("stale", PERSON_REL_AUTHOR, AUTHOR_CLAIM_STALE, now, None, None),
+        ):
+            session.add(
+                ToolRelationshipEvidence(
+                    person_id=person.id,
+                    evidence_key=key,
+                    tool_name="test-tool",
+                    relationship_type=role,
+                    verification_status=status,
+                    checked_at=checked,
+                    expires_at=expiry,
+                    withdrawn_at=withdrawn,
+                )
+            )
+        session.flush()
+        rows = session.scalars(people_read.current_public_evidence(now))
+        assert [row.evidence_key for row in rows] == ["first", "second", "older"]

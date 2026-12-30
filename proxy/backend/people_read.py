@@ -18,6 +18,7 @@ from backend.models import (
     PersonProfile,
     PersonReconciliationMapping,
     ToolPersonRelationship,
+    ToolRelationshipEvidence,
     UnresolvedAttributionEvidence,
     utcnow,
 )
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from sqlalchemy.orm import Session
-    from sqlalchemy.sql import ColumnElement
+    from sqlalchemy.sql import ColumnElement, Select
 
 
 class PersonPayload(TypedDict):
@@ -162,6 +163,23 @@ def canonical_person_slug(person: Person) -> str:
 
 def _normalized(value: object) -> str:
     return _clean(value).casefold()
+
+
+def current_public_evidence(checked_at: datetime) -> Select[ToolRelationshipEvidence]:
+    """Return current public evidence in stable display order, scoped further by each reader."""
+    return (
+        select(ToolRelationshipEvidence)
+        .where(
+            ToolRelationshipEvidence.relationship_type.in_(PUBLIC_ROLES),
+            ToolRelationshipEvidence.withdrawn_at.is_(None),
+            ToolRelationshipEvidence.verification_status.in_((AUTHOR_CLAIM_VERIFIED, AUTHOR_CLAIM_UNVERIFIED)),
+            or_(
+                ToolRelationshipEvidence.expires_at.is_(None),
+                ToolRelationshipEvidence.expires_at > checked_at,
+            ),
+        )
+        .order_by(ToolRelationshipEvidence.checked_at.desc(), ToolRelationshipEvidence.id)
+    )
 
 
 def _current_relationship_clause(*, checked_at: datetime) -> ColumnElement[bool]:
