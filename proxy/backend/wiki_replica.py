@@ -44,6 +44,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 from backend import config
+from backend.failure_reporting import report_failure
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping
@@ -166,7 +167,10 @@ def credentials() -> Credentials | None:
     path = config_path()
     try:
         text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
     except OSError:
+        report_failure("wiki_replica.credentials")
         return None
     return parse_credentials(text)
 
@@ -715,6 +719,7 @@ def resolve(
     try:
         dbnames = dbnames_for(missing, user=user, connect=connect)
     except Exception:  # noqa: BLE001 - an unreachable meta_p is not a failed census
+        report_failure("wiki_replica.resolve")
         return user, found
     for wiki, dbname in dbnames.items():
         found[wiki] = Address(dbname=dbname)

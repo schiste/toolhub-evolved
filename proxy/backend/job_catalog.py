@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 
+from backend.failure_reporting import report_failure
+
 JOBS_FILE = Path(__file__).resolve().parents[2] / "jobs.yaml"
 # A continuous job declares no cron line, so there is no period to read off one.
 # It publishes a heartbeat run instead, and this is that period: it must match
@@ -163,7 +165,10 @@ def load(path: Path | None = None) -> list[ScheduledJob]:
     source = path or JOBS_FILE
     try:
         lines = source.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        return []
     except OSError:
+        report_failure("job_catalog.load")
         return []
     jobs: list[ScheduledJob] = []
     name = ""

@@ -15,6 +15,7 @@ from flask import Blueprint, Flask, Response, current_app, g, jsonify, request
 from sqlalchemy import text
 
 from backend import db
+from backend.failure_reporting import report_failure
 
 REQUEST_ID_HEADER = "X-Request-ID"
 REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
@@ -193,6 +194,7 @@ def _database_ready() -> bool:
         with db.session_scope() as session:
             session.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001 - readiness deliberately folds all DB failures together
+        report_failure("observability.database_ready")
         return False
     return True
 

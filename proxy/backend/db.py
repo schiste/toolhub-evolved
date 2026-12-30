@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from backend.failure_reporting import report_failure
 from backend.models import Base
 
 T = TypeVar("T")
@@ -720,6 +721,7 @@ def advisory_lock_holder(name: str) -> int | None:
         with engine().connect() as connection:
             holder = connection.scalar(text("SELECT IS_USED_LOCK(:name)"), {"name": name})
     except SQLAlchemyError:
+        report_failure("db.advisory_lock_holder")
         return None
     return int(holder) if holder is not None else None
 
