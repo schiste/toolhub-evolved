@@ -13,6 +13,7 @@ import requests
 
 import cache_prewarm
 from backend import api_cache, job_runner, outbound, recent_owners
+from backend.failure_reporting import report_failure
 
 UPSTREAM = "https://toolhub.wikimedia.org"
 RECENT_INVALIDATION_URL = f"{UPSTREAM}/api/recent/?page_size=50"
@@ -31,16 +32,20 @@ def fetch_recent_change_rows(session: requests.Session | None = None) -> list[di
                 allow_redirects=False,
             )
         except requests.RequestException:
+            report_failure("cache_invalidation.fetch_recent_change_rows")
             return []
         try:
             if not upstream.ok:
+                report_failure("cache_invalidation.status")
                 return []
             try:
                 payload = upstream.json()
             except ValueError:
+                report_failure("cache_invalidation.json")
                 return []
             results = payload.get("results") if isinstance(payload, dict) else None
             if not isinstance(results, list):
+                report_failure("cache_invalidation.shape")
                 return []
             return [row for row in results if isinstance(row, dict)]
         finally:

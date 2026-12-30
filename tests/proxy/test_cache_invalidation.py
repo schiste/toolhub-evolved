@@ -87,7 +87,7 @@ def test_fetch_recent_change_rows_reads_toolhub_recent_rows():
     assert response.closed is True
 
 
-def test_fetch_recent_change_rows_treats_failures_as_no_rows():
+def test_fetch_recent_change_rows_treats_failures_as_no_rows(caplog):
     assert cache_invalidation.fetch_recent_change_rows(
         FakeRecentSession(raises=cache_invalidation.requests.RequestException("timeout"))
     ) == []
@@ -98,6 +98,12 @@ def test_fetch_recent_change_rows_treats_failures_as_no_rows():
     assert cache_invalidation.fetch_recent_change_rows(
         FakeRecentSession([FakeRecentResponse(payload={"results": "not-list"})])
     ) == []
+    assert [r.failure_operation for r in caplog.records if hasattr(r, "failure_operation")] == [
+        "cache_invalidation.fetch_recent_change_rows",
+        "cache_invalidation.status",
+        "cache_invalidation.json",
+        "cache_invalidation.shape",
+    ]
 
 
 def test_run_once_invalidates_only_cache_rows_changed_since_last_marker(monkeypatch):
