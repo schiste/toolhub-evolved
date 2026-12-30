@@ -155,3 +155,30 @@ test("claim drawer displays the backend token as text and accepts the legacy cha
 		assert.equal(document.querySelector(".claim-challenge code")?.textContent, expected);
 	}
 });
+
+test("a claim in progress excludes conflicting actions but leaves close available", async () => {
+	h.backendGetJson.mockResolvedValue(
+		options([
+			{
+				id: 9,
+				toolName: "ada-tool",
+				verificationMethod: "toolinfo_url_control",
+				verificationStatus: "unverified"
+			}
+		])
+	);
+	const pending = Promise.withResolvers();
+	h.serverWrite.mockReturnValue(pending.promise);
+	await openClaimDrawer("ada-tool");
+	document.querySelector("[data-claim-verify]").click();
+	document.querySelector("[data-claim-revoke]").click();
+	document
+		.querySelector("[data-claim-method]")
+		.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+	document.querySelector("[data-claim-close]").click();
+	pending.resolve({});
+	await tick();
+	assert.equal(h.serverWrite.mock.calls.length, 1);
+	assert.equal(h.backendGetJson.mock.calls.length, 1);
+	assert.equal(document.querySelector("[data-claim-drawer]").getAttribute("aria-hidden"), "true");
+});

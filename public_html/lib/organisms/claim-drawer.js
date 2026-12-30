@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { actionHandler } from "../core/failures.js";
+import { serverSession } from "../core/session.js";
+import { exclusiveAction } from "../core/failures.js";
 import { claimOptions, submitClaim, verifyClaim, revokeClaim } from "../core/claim-api.js";
 import { isJsonArray, isJsonRecord } from "../core/json.js";
 import { esc, safeUrl, wrapTabFocus } from "../core/dom.js";
@@ -49,6 +50,7 @@ let lastFocus = null;
 let currentTool = "";
 /** Every open/close transition invalidates work started by an older drawer. */
 let drawerGeneration = 0;
+let drawerOwner = serverSession();
 
 function root() {
 	return /** @type {HTMLElement | null} */ (document.querySelector("[data-claim-drawer]"));
@@ -74,8 +76,13 @@ function ensureDrawer() {
 		</div>`
 	);
 	const drawer = root();
-	drawer?.addEventListener("click", actionHandler("manage-claim", handleClick));
-	drawer?.addEventListener("submit", actionHandler("submit-claim", handleSubmit));
+	drawer?.addEventListener("click", handleClick);
+	drawer?.addEventListener("submit", (event) => {
+		event.preventDefault();
+		if (isCurrent(currentTool, drawerGeneration)) {
+			exclusiveAction("submit-claim", handleSubmit, `claim:${currentTool}`)(event);
+		}
+	});
 }
 
 /** @param {string} method */
@@ -201,11 +208,17 @@ function showError(error) {
 
 /** @param {string} tool @param {number} generation */
 function isCurrent(tool, generation) {
-	return currentTool === tool && drawerGeneration === generation && !root()?.classList.contains("hidden");
+	return (
+		currentTool === tool &&
+		drawerGeneration === generation &&
+		drawerOwner === serverSession() &&
+		root()?.classList.contains("hidden") === false
+	);
 }
 
 /** @param {string} tool @param {number} generation @param {unknown} [challenge] */
 async function reload(tool, generation, challenge = null) {
+	if (!isCurrent(tool, generation)) return false;
 	const data = await claimOptions(tool);
 	if (!data) throw new Error(t("claim.loadFailed", "Could not load relationship options."));
 	if (!isCurrent(tool, generation)) return false;
@@ -242,7 +255,7 @@ async function handleSubmit(event) {
 }
 
 /** @param {Event} event */
-async function handleClick(event) {
+function handleClick(event) {
 	const target = /** @type {HTMLElement | null} */ (event.target);
 	if (target?.closest("[data-claim-close]")) {
 		closeClaimDrawer();
@@ -252,27 +265,34 @@ async function handleClick(event) {
 	const revoke = target?.closest("[data-claim-revoke]");
 	if (!verify && !revoke) return;
 	const id = verify?.getAttribute("data-claim-verify") || revoke?.getAttribute("data-claim-revoke");
-	if (!id) return;
+	if (!id || !isCurrent(currentTool, drawerGeneration)) return;
 	const tool = currentTool;
-	const generation = drawerGeneration;
-	const action = /** @type {HTMLButtonElement | null} */ (verify || revoke);
-	if (action?.disabled) return;
-	if (action) action.disabled = true;
-	try {
-		await (verify ? verifyClaim(id) : revokeClaim(id));
-		await reload(tool, generation);
-	} catch (error) {
-		if (isCurrent(tool, generation)) {
-			showError(error);
-			if (action) action.disabled = false;
-		}
-	}
+	exclusiveAction(
+		"manage-claim",
+		async () => {
+			const generation = drawerGeneration;
+			const action = /** @type {HTMLButtonElement | null} */ (verify || revoke);
+			if (action?.disabled) return;
+			if (action) action.disabled = true;
+			try {
+				await (verify ? verifyClaim(id) : revokeClaim(id));
+				await reload(tool, generation);
+			} catch (error) {
+				if (isCurrent(tool, generation)) {
+					showError(error);
+					if (action) action.disabled = false;
+				}
+			}
+		},
+		`claim:${tool}`
+	)();
 }
 
 /** @param {string} toolName */
 export async function openClaimDrawer(toolName) {
 	ensureDrawer();
 	currentTool = toolName.trim();
+	drawerOwner = serverSession();
 	const generation = ++drawerGeneration;
 	const tool = currentTool;
 	lastFocus = /** @type {HTMLElement | null} */ (document.activeElement);
@@ -287,10 +307,11 @@ export async function openClaimDrawer(toolName) {
 	}
 	try {
 		if (!(await reload(tool, generation))) return;
-		window.setTimeout(
-			() => /** @type {HTMLElement | null} */ (body()?.querySelector("button, input, select"))?.focus(),
-			0
-		);
+		window.setTimeout(() => {
+			if (isCurrent(tool, generation)) {
+				/** @type {HTMLElement | null} */ (body()?.querySelector("button, input, select"))?.focus();
+			}
+		}, 0);
 	} catch (error) {
 		if (target && isCurrent(tool, generation)) {
 			target.innerHTML = `<p class="claim-drawer__error" role="alert">${esc(backendErrorExplanation(error))}</p>`;

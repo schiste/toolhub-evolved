@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { actionHandler } from "../lib/core/failures.js";
+import { exclusiveAction } from "../lib/core/failures.js";
 import {
 	digestArchive,
 	digestEdition,
@@ -12,7 +12,7 @@ import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { backendErrorMessage } from "../lib/core/api.js";
 import { esc, safeUrl } from "../lib/core/dom.js";
 import { t } from "../lib/core/i18n.js";
-import { signedIn } from "../lib/core/session.js";
+import { serverSession, signedIn } from "../lib/core/session.js";
 
 export const STYLESHEET = "/styles/digests.css";
 
@@ -119,15 +119,17 @@ function subscriptionSection(subscriptions, cadence) {
 
 /** @param {Cadence} cadence */
 async function archiveView(cadence) {
+	const owner = serverSession();
 	const [archive, subscriptionData] = await Promise.all([
 		digestArchive(cadence),
 		signedIn() ? digestSubscriptions() : null
 	]);
 	const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
 	const hasMore = isJsonRecord(archive?.pagination) && archive.pagination.hasMore === true;
-	const subscriptions = isJsonArray(subscriptionData?.subscriptions)
-		? subscriptionData.subscriptions.filter((row) => isSubscription(row))
-		: [];
+	const subscriptions =
+		owner === serverSession() && isJsonArray(subscriptionData?.subscriptions)
+			? subscriptionData.subscriptions.filter((row) => isSubscription(row))
+			: [];
 	return {
 		title: `${label(cadence)} ${t("digests.title", "Toolhub Digest")}`,
 		styles: [STYLESHEET],
@@ -140,7 +142,7 @@ async function archiveView(cadence) {
 		<div class="digest-list" data-digest-list>${editions.map((edition) => editionRow(edition)).join("") || `<p class="digest-empty">${esc(t("digests.archive.empty", "No edition has been published for this cadence yet."))}</p>`}</div>
 		${hasMore ? `<button class="btn btn--outline btn--md digest-load-more" type="button" data-digest-load-more>${esc(t("digests.archive.more", "Load older editions"))}</button>` : ""}
 		${subscriptionSection(subscriptions, cadence)}</main></div>`,
-		mount: () => mountArchive(cadence)
+		mount: () => mountArchive(cadence, owner)
 	};
 }
 
@@ -192,70 +194,91 @@ function actionResult(ok, message) {
 	};
 }
 
-function mountSubscriptions() {
+/** @param {ReturnType<typeof serverSession>} owner */
+function mountSubscriptions(owner) {
 	const form = document.querySelector("[data-digest-subscribe]");
 	if (!(form instanceof HTMLFormElement)) return;
+	const current = () => form.isConnected && serverSession() === owner;
+	let revision = 0;
+	const status = form.querySelector("[data-subscribe-status]");
+	form.addEventListener("input", () => {
+		revision++;
+		if (status) status.textContent = "";
+	});
 	const domain = form.querySelector("[data-wiki-domain]");
 	form.addEventListener("change", () => {
 		if (domain instanceof HTMLElement) domain.hidden = new FormData(form).get("channel") !== "talk";
 	});
 	form.addEventListener(
 		"submit",
-		actionHandler("subscribe-to-digest", async (event) => {
-			event.preventDefault();
-			const status = form.querySelector("[data-subscribe-status]");
-			const submit = form.querySelector('button[type="submit"]');
-			const data = new FormData(form);
-			if (submit instanceof HTMLButtonElement) submit.disabled = true;
-			try {
-				await subscribeToDigest({
-					channel: data.get("channel"),
-					cadence: data.get("cadence"),
-					wikiDomain: data.get("wikiDomain")
-				});
-				if (status) status.textContent = t("digests.subscribe.active", "Subscription active.");
-			} catch (error) {
-				if (status) status.textContent = backendErrorMessage(error);
-			} finally {
-				if (submit instanceof HTMLButtonElement) submit.disabled = false;
-			}
-		})
+		exclusiveAction(
+			"subscribe-to-digest",
+			async (event) => {
+				event.preventDefault();
+				if (!current()) return;
+				const submitted = revision;
+				const submit = form.querySelector('button[type="submit"]');
+				const data = new FormData(form);
+				if (submit instanceof HTMLButtonElement) submit.disabled = true;
+				try {
+					await subscribeToDigest({
+						channel: data.get("channel"),
+						cadence: data.get("cadence"),
+						wikiDomain: data.get("wikiDomain")
+					});
+					if (current() && submitted === revision && status) {
+						status.textContent = t("digests.subscribe.active", "Subscription active.");
+					}
+				} catch (error) {
+					if (current() && submitted === revision && status) status.textContent = backendErrorMessage(error);
+				} finally {
+					if (submit instanceof HTMLButtonElement) submit.disabled = false;
+				}
+			},
+			form
+		)
 	);
 	document.querySelectorAll("[data-delete-subscription]").forEach((button) => {
 		button.addEventListener(
 			"click",
-			actionHandler("remove-digest-subscription", async () => {
-				const id = button.getAttribute("data-delete-subscription");
-				if (!id) {
-					return;
-				}
-				button.setAttribute("disabled", "");
-				try {
-					await removeDigestSubscription(id);
-					document.querySelector(`[data-subscription-row="${CSS.escape(id)}"]`)?.remove();
-				} catch (error) {
-					button.removeAttribute("disabled");
-					throw error;
-				}
-			})
+			exclusiveAction(
+				"remove-digest-subscription",
+				async () => {
+					const id = button.getAttribute("data-delete-subscription");
+					if (!id || !current() || !button.isConnected) {
+						return;
+					}
+					button.setAttribute("disabled", "");
+					try {
+						await removeDigestSubscription(id);
+						if (current()) button.closest("[data-subscription-row]")?.remove();
+					} catch (error) {
+						if (!current()) return;
+						button.removeAttribute("disabled");
+						throw error;
+					}
+				},
+				form
+			)
 		);
 	});
 }
 
-/** @param {Cadence} cadence */
-function mountArchive(cadence) {
-	mountSubscriptions();
+/** @param {Cadence} cadence @param {ReturnType<typeof serverSession>} owner */
+function mountArchive(cadence, owner) {
+	mountSubscriptions(owner);
 	const button = document.querySelector("[data-digest-load-more]");
 	const list = document.querySelector("[data-digest-list]");
 	if (!(button instanceof HTMLButtonElement) || !(list instanceof HTMLElement)) return;
 	let page = 2;
 	button.addEventListener(
 		"click",
-		actionHandler("load-older-digests", async () => {
+		exclusiveAction("load-older-digests", async () => {
 			button.disabled = true;
 			button.textContent = t("digests.archive.loading", "Loading…");
 			try {
 				const archive = await digestArchive(cadence, page);
+				if (!button.isConnected || !list.isConnected) return;
 				const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
 				list.insertAdjacentHTML("beforeend", editions.map((edition) => editionRow(edition)).join(""));
 				page += 1;

@@ -171,3 +171,39 @@ test("failed subscription removal leaves the action available and requests visib
 	assert.equal(button.isConnected, true);
 	assert.deepEqual(failed.mock.calls[0][0].detail, { operation: "remove-digest-subscription", visible: true });
 });
+
+test("subscription writes exclude simultaneous submits and cannot remove a new mount's row", async () => {
+	h.signedIn.mockReturnValue(true);
+	h.backendGetJson.mockResolvedValueOnce({ editions: [] }).mockResolvedValueOnce({
+		subscriptions: [{ id: "keep", cadence: "daily", active: true, channel: "email" }]
+	});
+	const pending = Promise.withResolvers();
+	h.serverWrite.mockReturnValue(pending.promise);
+	const view = await viewDigests("daily");
+	document.body.innerHTML = view.html;
+	view.mount();
+	document.querySelector("[data-delete-subscription]").click();
+	document.querySelector("[data-digest-subscribe]").dispatchEvent(new Event("submit"));
+	document.body.innerHTML = view.html;
+	pending.resolve({});
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(h.serverWrite.mock.calls.length, 1);
+	assert.ok(document.querySelector("[data-delete-subscription]"));
+});
+
+test("duplicate archive events cannot append a page twice", async () => {
+	const page = Promise.withResolvers();
+	h.backendGetJson
+		.mockResolvedValueOnce({ editions: [edition], pagination: { hasMore: true } })
+		.mockReturnValue(page.promise);
+	const view = await viewDigests("daily");
+	document.body.innerHTML = view.html;
+	view.mount();
+	const more = document.querySelector("[data-digest-load-more]");
+	more.dispatchEvent(new MouseEvent("click"));
+	more.dispatchEvent(new MouseEvent("click"));
+	page.resolve({ editions: [{ ...edition, editionKey: "2026-08-11" }] });
+	await vi.waitFor(() => assert.equal(more.isConnected, false));
+	assert.equal(h.backendGetJson.mock.calls.length, 2);
+	assert.equal(document.querySelectorAll(".digest-list__entry").length, 2);
+});
