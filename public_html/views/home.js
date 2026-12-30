@@ -462,6 +462,20 @@ export async function viewFeaturedTools() {
 	</div>`
 	};
 }
+
+/**
+ * Share one summary grace period. The loader batches distinct names, then
+ * attaches the results to each record, including tools in both sections.
+ * @param {Tool[]} featured
+ * @param {Tool[]} recentTools
+ */
+function enrichHomeTools(featured, recentTools) {
+	return Promise.all([
+		attachEndorsements(featured, { defer: true }),
+		attachEvolvedSummaries([...featured, ...recentTools], { graceMs: EVOLVED_SUMMARY_GRACE_MS })
+	]);
+}
+
 /**
  * Build the home model from the server-composed /v1/home/ payload.
  * Returns null when the endpoint is unavailable or empty, so the caller falls
@@ -474,14 +488,10 @@ async function composedHomeModel() {
 	const { lists, recentTools } = data;
 	const featured = dedupeTools(lists.flatMap((l) => l.tools));
 	if (featured.length === 0 && recentTools.length === 0) return null;
-	// Seed before attaching, so neither call needs the network.
+	// Seed first so only missing summaries need a request.
 	seedEvolvedSummaries(data.summaries || {});
 	seedListMemberships(data.endorsements || {});
-	await Promise.all([
-		attachEndorsements(featured, { defer: true }),
-		attachEvolvedSummaries(featured, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
-	]);
-	await attachEvolvedSummaries(recentTools, { graceMs: EVOLVED_SUMMARY_GRACE_MS });
+	await enrichHomeTools(featured, recentTools);
 	const mostListed = sortedByEndorsements(featured);
 	return {
 		lists,
@@ -509,22 +519,14 @@ async function homeSectionsModel(state) {
 		if (featured.length === 0 && fallbackTools.length > 0) {
 			featured = fallbackTools.filter((tool) => toolMatchesIntent(tool, state));
 		}
-		await Promise.all([
-			attachEndorsements(featured, { defer: true }),
-			attachEvolvedSummaries(featured, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
-		]);
 		const matchingNames = new Set(featured.map((t) => t.name));
 		lists = lists.filter((l) => l.tools.some((t) => matchingNames.has(t.name) || toolMatchesIntent(t, state)));
 	} else {
 		featured = dedupeTools(lists.flatMap((l) => l.tools));
 		if (featured.length === 0 && fallbackTools.length > 0) featured = fallbackTools.slice(0, 8);
-		await Promise.all([
-			attachEndorsements(featured, { defer: true }),
-			attachEvolvedSummaries(featured, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
-		]);
 	}
 	if (recentTools.length === 0 && fallbackTools.length > 0) recentTools = fallbackTools.slice(0, 5);
-	await attachEvolvedSummaries(recentTools, { graceMs: EVOLVED_SUMMARY_GRACE_MS });
+	await enrichHomeTools(featured, recentTools);
 	// Something failed AND nothing loaded → this is an outage, not an empty
 	// catalog. Rethrow so viewHome's caller (the router) shows the error page;
 	// the interactive refreshHome path catches this and shows its own notice.

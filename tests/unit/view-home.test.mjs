@@ -1530,7 +1530,10 @@ test("the landing page is one request when the server composes it", async () => 
 			totalTools: 4461,
 			lists: [{ id: "L1", title: "Curated", published: true, tools: [rawTool("alpha", { title: "Alpha" })] }],
 			recentTools: [rawTool("bravo", { title: "Bravo" })],
-			summaries: { alpha: { health: { score: 91, grade: "good" } } },
+			summaries: {
+				alpha: { health: { score: 91, grade: "good" } },
+				bravo: { health: { score: 80, grade: "good" } }
+			},
 			endorsements: { alpha: [{ id: "L1", title: "Curated" }] }
 		});
 	});
@@ -1546,6 +1549,62 @@ test("the landing page is one request when the server composes it", async () => 
 	assert.match(r.html, /recent__title[^>]*>Bravo</); // recently-updated panel
 	assert.match(r.html, /Curated/); // curated lists section
 });
+
+test.each(["composed", "unfiltered", "filtered"])(
+	"%s home shares one summary request and grace period",
+	async (mode) => {
+		const featured = rawTool(`${mode}-featured`, { audiences: ["editor"] });
+		const recent = rawTool(`${mode}-recent`);
+		const seeded = rawTool("seeded");
+		const composed = mode === "composed";
+		if (mode === "filtered") setUserContext({ role: "editor" });
+		const lists = [{ id: "L1", title: "Featured", tools: composed ? [featured, seeded] : [featured] }];
+		const recentTools = [recent, featured];
+		const response = Promise.withResolvers();
+		const requests = [];
+		const refresh = vi.fn();
+		h.backendGetJson.mockImplementation(async (path) => {
+			if (path === "/v1/home/") {
+				return composed
+					? { lists, recentTools, summaries: { seeded: { health: { score: 91, grade: "good" } } } }
+					: null;
+			}
+			requests.push(new URL(path, location.origin).searchParams.get("names"));
+			return response.promise;
+		});
+		h.apiGet.mockImplementation(async (path, params) => {
+			if (path === "/lists/") return { results: lists };
+			if (path === "/search/tools/") return { results: params.has("ordering") ? recentTools : [featured] };
+			return {};
+		});
+		vi.useFakeTimers();
+		document.addEventListener("toolhub:evolved-summaries-refresh", refresh);
+		try {
+			const ready = vi.fn();
+			const render = home.viewHome().then(ready);
+			await vi.advanceTimersByTimeAsync(0);
+			assert.deepEqual(requests, [`${featured.name},${recent.name}`]);
+			assert.equal(ready.mock.calls.length, 0);
+			await vi.advanceTimersByTimeAsync(250);
+			assert.equal(ready.mock.calls.length, 1);
+			await render;
+			const [{ html }] = ready.mock.calls[0];
+			assert.ok(html.includes(`data-tool="${featured.name}"`));
+			assert.ok(html.includes(`>${recent.name}</div>`));
+			const summary = { health: { score: 85, grade: "good" } };
+			response.resolve({ results: { [featured.name]: summary, [recent.name]: summary } });
+			await vi.advanceTimersByTimeAsync(0);
+			assert.deepEqual(
+				refresh.mock.calls.map(([event]) => event.detail.names),
+				[[featured.name, recent.name]]
+			);
+		} finally {
+			document.removeEventListener("toolhub:evolved-summaries-refresh", refresh);
+			response.resolve({ results: {} });
+			vi.useRealTimers();
+		}
+	}
+);
 
 test("the landing page still renders per-section when the composed endpoint is unavailable", async () => {
 	h.backendGetJson.mockRejectedValue(new Error("no composed endpoint"));

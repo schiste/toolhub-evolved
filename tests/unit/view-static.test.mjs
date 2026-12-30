@@ -164,6 +164,27 @@ test("viewNotFound renders the 404 page", () => {
 	assert.ok(view.html.includes("Page not found"));
 });
 
+test("viewApiDocs starts the catalog request before the documentation module loads", async () => {
+	const docs = Promise.withResolvers();
+	const loading = Promise.withResolvers();
+	vi.doMock("../../public_html/lib/core/toolinfo-docs.js", async (original) => {
+		loading.resolve();
+		await docs.promise;
+		return original();
+	});
+	api.apiGet.mockResolvedValue({ "/v1/catalog/lists/": "Lists" });
+	const pending = S.viewApiDocs();
+	try {
+		await loading.promise;
+		await vi.waitFor(() => assert.deepEqual(api.apiGet.mock.calls, [["/"]]), { timeout: 3000 });
+	} finally {
+		docs.resolve();
+		vi.doUnmock("../../public_html/lib/core/toolinfo-docs.js");
+	}
+	const view = await pending;
+	assert.ok(view.html.includes("<code>GET /v1/catalog/lists/</code>"));
+});
+
 test("viewApiDocs lists sorted Evolved endpoints from the catalog root", async () => {
 	api.apiGet.mockResolvedValue({
 		"/v1/catalog/ui/home/": "Home",
