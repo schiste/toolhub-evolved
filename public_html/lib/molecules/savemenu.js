@@ -12,12 +12,10 @@ import { icon } from "../atoms/icon.js";
 export function saveToListControl(name) {
 	const items =
 		demoLists()
-			.map(
-				/** @param {{ id: string; title?: string; tools?: string[] }} l */ (l) => {
-					const inIt = (l.tools || []).includes(name);
-					return `<button class="savemenu__item${inIt ? " is-on" : ""}" type="button" data-listadd="${esc(l.id)}" data-tn="${esc(name)}" aria-pressed="${inIt}"><span class="savemenu__mark" aria-hidden="true">${inIt ? icon("check") : icon("add")}</span> <span${dirAttrs(l.title)}>${esc(l.title || t("savemenu.untitledList", "Untitled list"))}</span></button>`;
-				}
-			)
+			.map((l) => {
+				const inIt = (l.tools || []).includes(name);
+				return `<button class="savemenu__item${inIt ? " is-on" : ""}" type="button" data-listadd="${esc(l.id)}" data-tn="${esc(name)}" aria-pressed="${inIt}"><span class="savemenu__mark" aria-hidden="true">${inIt ? icon("check") : icon("add")}</span> <span${dirAttrs(l.title)}>${esc(l.title || t("savemenu.untitledList", "Untitled list"))}</span></button>`;
+			})
 			.join("") || `<p class="savemenu__empty">${t("savemenu.noListsYet", "No lists yet.")}</p>`;
 	return `<details class="savemenu">
 		<summary class="btn btn--outline btn--lg">${icon("bookmark")} ${t("savemenu.saveToAList", "Save to a list")}</summary>

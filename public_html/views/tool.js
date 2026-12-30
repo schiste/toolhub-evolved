@@ -1387,13 +1387,15 @@ export async function viewToolHistory(name) {
 		apiGet(`/tools/${encodeURIComponent(name)}/revisions/`, { page_size: "20" }).catch(() => null)
 	]);
 	// Local Evolved edits show as the most recent revisions.
-	const revs = [...demoRevisionsFor(name), ...((data && data.results) || [])];
+	const live = isJsonArray(data?.results) ? data.results.filter(isJsonRecord) : [];
+	const revs = [...demoRevisionsFor(name), ...live];
 	const tool = liveT;
 	if (!tool && revs.length === 0) return viewNotFound();
-	const title = tool ? tool.title : (revs[0] && revs[0].content_title) || name;
+	const firstTitle = revs[0]?.content_title;
+	const title = tool ? tool.title : typeof firstTitle === "string" && firstTitle ? firstTitle : name;
 	const rows = revs
 		.map((r, i) => {
-			const username = (r.user && r.user.username) || "system";
+			const username = (isJsonRecord(r.user) && r.user.username) || "system";
 			// A local Evolved edit has no upstream patch to fetch, and the first
 			// revision of a tool has no parent to compare against.
 			const diffLink =
@@ -1402,7 +1404,7 @@ export async function viewToolHistory(name) {
 					: "";
 			return `
 		<li>${icon("history", "feed__ic")}
-			<span class="feed__main">${t("tool.revisionBy", "Revision by")} <strong${dirAttrs(username)}>${esc(username)}</strong> · ${timeTag(r.timestamp)}${r.comment ? ` — <span dir="auto">${esc(r.comment)}</span>` : ""}${i === 0 ? ` <span class="tag">${t("tool.currentTag", "current")}</span>` : ""}${diffLink}</span>
+			<span class="feed__main">${t("tool.revisionBy", "Revision by")} <strong${dirAttrs(username)}>${esc(username)}</strong> · ${timeTag(typeof r.timestamp === "string" ? r.timestamp : null)}${r.comment ? ` — <span dir="auto">${esc(r.comment)}</span>` : ""}${i === 0 ? ` <span class="tag">${t("tool.currentTag", "current")}</span>` : ""}${diffLink}</span>
 			<span class="feed__when">#${esc(String(r.id))}</span></li>`;
 		})
 		.join("");

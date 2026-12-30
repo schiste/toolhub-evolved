@@ -2015,3 +2015,16 @@ test("viewTool ignores malformed evidence rows and renders remaining metadata", 
 	assert.ok(result.html.includes("Example metadata"));
 	assert.ok(result.html.includes("example-feed"));
 });
+
+test("viewToolHistory keeps usable revisions when another row is malformed", async () => {
+	h.getTool.mockResolvedValue(null);
+	h.demoRevisionsFor.mockReturnValue([]);
+	h.apiGet.mockResolvedValue({
+		results: [null, { id: 42, content_title: "Recovered", user: null, timestamp: false, comment: "Retained edit" }]
+	});
+	const result = await tool.viewToolHistory("recovered");
+	assert.equal(result.title, "History: Recovered — Toolhub");
+	assert.ok(result.html.includes("Retained edit"));
+	assert.ok(result.html.includes("system</strong>"));
+	assert.ok(!result.html.includes("1970"));
+});
