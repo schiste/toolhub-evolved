@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
 import {
@@ -35,6 +36,39 @@ import { searchSkillsPreview, viewSkillsCatalog } from "./skills.js";
  * never asserts "this tool is fine". The server reads it as "not deprecated,
  * not experimental, not archived" -- see STATUS_VALUES in catalog_facets.py.
  */
+/** @typedef {Record<string,unknown>&{name:string}} LocalCandidate */
+/** @param {unknown} value @returns {value is LocalCandidate} */
+function isCandidate(value) {
+	return isJsonRecord(value) && typeof value.name === "string" && value.name !== "";
+}
+
+/** @param {unknown} value */
+function readFacets(value) {
+	/** @type {Record<string,Record<string,import("../lib/molecules/facet-group.js").FacetInner>>} */
+	const result = {};
+	if (!isJsonRecord(value)) return result;
+	for (const { field } of FACET_GROUPS) {
+		const key = `_filter_${field}`;
+		const group = value[key];
+		const inner = isJsonRecord(group) ? group[field] : null;
+		if (
+			!isJsonRecord(inner) ||
+			!isJsonRecord(inner.meta) ||
+			typeof inner.meta.param !== "string" ||
+			!isJsonArray(inner.buckets)
+		) {
+			continue;
+		}
+		const buckets = inner.buckets.flatMap((bucket) =>
+			isJsonRecord(bucket) && typeof bucket.key === "string" && typeof bucket.doc_count === "number"
+				? [{ key: bucket.key, doc_count: bucket.doc_count }]
+				: []
+		);
+		result[key] = { [field]: { meta: { param: inner.meta.param }, buckets } };
+	}
+	return result;
+}
+
 const STATUS_ARCHIVED = "archived";
 /** The kinds carried by `status`. Archived rides `include_archived` instead. */
 const STATUS_KINDS = [
@@ -112,7 +146,7 @@ export function resetLocalFirstStateForTests() {
 }
 /**
  * @param {string} q
- * @returns {Promise<any[]>}
+ * @returns {Promise<LocalCandidate[]>}
  */
 /*
  * Tools registered directly on this site, matching the same query. Canonical
@@ -122,7 +156,7 @@ export function resetLocalFirstStateForTests() {
 async function localCandidates(q) {
 	try {
 		const data = await backendGetJson(`/v1/search/tools/?q=${encodeURIComponent(q)}`);
-		return data && Array.isArray(data.results) ? data.results : [];
+		return isJsonArray(data?.results) ? data.results.filter((row) => isCandidate(row)) : [];
 	} catch {
 		return [];
 	}
@@ -133,16 +167,16 @@ async function localCandidates(q) {
  * Split from the fetch so the request can run alongside local catalog search rather
  * than after it: the dedup is the only part that needs the live results, and it
  * is pure.
- * @param {any[]} candidates
+ * @param {LocalCandidate[]} candidates
  * @param {Tool[]} live
  * @returns {Tool[]}
  */
 function localStrip(candidates, live) {
 	const seen = new Set(live.map((tool) => tool.name));
 	return candidates
-		.filter((/** @type {any} */ rec) => rec && rec.name && !seen.has(rec.name))
+		.filter((rec) => !seen.has(rec.name))
 		.slice(0, LOCAL_STRIP_CAP)
-		.map((/** @type {any} */ rec) => localToolBase(rec.name, rec));
+		.map((rec) => localToolBase(rec.name, rec));
 }
 
 export async function viewSearch() {
@@ -181,20 +215,20 @@ export async function viewSearch() {
 	facetApi.delete("page");
 	facetApi.delete("page_size");
 	facetApi.delete("ordering");
-	const facetParams = /** @type {Record<string, string>} */ (/** @type {unknown} */ (facetApi));
+	const facetParams = facetApi;
 	const facetsWereCached = apiCached("/search/facets/", facetParams);
 	const facetsPending = apiGet("/search/facets/", facetParams).catch(() => ({ facets: {} }));
 	api.set("include_facets", "false");
 	api.set("view", "card");
 
-	const apiParams = /** @type {Record<string, string>} */ (/** @type {unknown} */ (api));
+	const apiParams = api;
 	const catalog = () =>
 		(async () => {
 			try {
 				const liveData = await apiGet("/search/tools/", apiParams);
 				return {
 					data: liveData,
-					results: (liveData.results || []).map((/** @type {any} */ tool) => normalizeTool(tool)),
+					results: (liveData.results || []).map((tool) => normalizeTool(tool)),
 					canonicalFallback: false
 				};
 			} catch (error) {
@@ -242,8 +276,11 @@ export async function viewSearch() {
 	if (sort === "relevance") results = rankFitsFirst(results);
 	const total = Number(data.count) || 0;
 	const pages = Math.max(1, Math.ceil(total / pageSize));
-	/** @param {any} facets */
-	const renderFacets = (facets) => FACET_GROUPS.map((g) => renderFacetGroup(g, facets, selected)).join("");
+	/** @param {unknown} facets */
+	const renderFacets = (facets) => {
+		const groups = readFacets(facets);
+		return FACET_GROUPS.map((g) => renderFacetGroup(g, groups, selected)).join("");
+	};
 	const facetHTML = initialFacetData ? renderFacets(initialFacetData.facets || {}) : "";
 	const statusFacetHTML = renderStatusFacetGroup(statuses);
 	const pagerHTML = renderPager(page, pages);

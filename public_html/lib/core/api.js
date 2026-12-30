@@ -435,7 +435,7 @@ function apiFetch(url, options = {}) {
 }
 /**
  * @param {string} path
- * @param {Record<string, string>} [params]
+ * @param {Record<string, string> | URLSearchParams} [params]
  */
 export async function apiGet(path, params) {
 	const qs = params ? `?${new URLSearchParams(params).toString()}` : "";
@@ -463,7 +463,7 @@ export async function apiGet(path, params) {
  * Lets a view tell a genuinely cold read from a warm one, so it can pay for a
  * local-first first paint only when there is nothing cached to serve.
  * @param {string} path
- * @param {Record<string, string>} [params]
+ * @param {Record<string, string> | URLSearchParams} [params]
  * @returns {boolean}
  */
 export function apiCached(path, params) {

@@ -1026,3 +1026,13 @@ test("navigation preserves selected filters while facets load", async () => {
 	document.querySelector("#sort").dispatchEvent(new Event("change"));
 	assert.match(h.navigateTo.mock.calls.at(-1)[0], /audiences__term=editor/);
 });
+
+test("malformed facet buckets do not hide catalog search results", async () => {
+	h.apiGet.mockResolvedValue({
+		results: [rawTool("validtool", { title: "Valid Tool" })],
+		count: 1,
+		facets: { _filter_tool_type: { tool_type: { buckets: "invalid", meta: { param: "tool_type" } } } }
+	});
+	const view = await search.viewSearch();
+	assert.match(view.html, /Valid Tool/);
+});

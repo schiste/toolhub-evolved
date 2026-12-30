@@ -93,7 +93,7 @@ const INTENT_AXES = {
 /** @typedef {{ tools: Tool[], error?: boolean, loading?: boolean }} PersonalTools */
 /** @typedef {{ favorites: PersonalTools, ownTools: PersonalTools }} PersonalHomeModel */
 /** @typedef {{ model: PersonalHomeModel, refresh?: Promise<PersonalHomeModel> }} PersonalHomeResult */
-/** @typedef {{ lists: ToolList[], featuredRanked: Tool[], mostListedRanked: Tool[], recentTools: Tool[], personal?: PersonalHomeModel, cacheFallback?: boolean, replica?: any }} HomeModel */
+/** @typedef {{ lists: ToolList[], featuredRanked: Tool[], mostListedRanked: Tool[], recentTools: Tool[], personal?: PersonalHomeModel, cacheFallback?: boolean, replica?: unknown }} HomeModel */
 /** @typedef {Tool & { endorsement?: { count?: number } }} HomeTool */
 
 // Account resolution is substantially more expensive than the public catalog
@@ -450,7 +450,7 @@ function renderHomeMain(model, state) {
  */
 export async function viewFeaturedTools() {
 	const rawLists = await paginate("/lists/", { featured: "true" }, { pageSize: 30, maxPages: 10 });
-	const lists = rawLists.map((/** @type {any} */ list) => normalizeList(list));
+	const lists = rawLists.map((list) => normalizeList(list));
 	const tools = dedupeTools(lists.flatMap((list) => list.tools || []));
 	await Promise.all([
 		attachEndorsements(tools, { defer: true }),
@@ -527,23 +527,16 @@ async function homeSectionsModel(state) {
 	};
 	const [flists, recent, filteredToolsData] = await Promise.all([
 		apiGet("/lists/", listParams).catch(onFail),
-		apiGet("/search/tools/", /** @type {Record<string, string>} */ (/** @type {unknown} */ (recentParams))).catch(
-			onFail
-		),
-		filtered
-			? apiGet(
-					"/search/tools/",
-					/** @type {Record<string, string>} */ (/** @type {unknown} */ (toolParams))
-				).catch(onFail)
-			: Promise.resolve(null)
+		apiGet("/search/tools/", recentParams).catch(onFail),
+		filtered ? apiGet("/search/tools/", toolParams).catch(onFail) : Promise.resolve(null)
 	]);
 	const fallbackTools = failures > 0 ? await cachedCanonicalTools({ limit: filtered ? 24 : 18 }).catch(() => []) : [];
 	/** @type {ToolList[]} */
-	let lists = (flists.results || []).map((/** @type {any} */ list) => normalizeList(list));
+	let lists = (flists.results || []).filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
 	/** @type {Tool[]} */
 	let featured;
 	if (filtered) {
-		featured = (filteredToolsData?.results || []).map((/** @type {any} */ tool) => normalizeTool(tool));
+		featured = (filteredToolsData?.results || []).map((tool) => normalizeTool(tool));
 		if (featured.length === 0 && fallbackTools.length > 0) {
 			featured = fallbackTools.filter((tool) => toolMatchesIntent(tool, state));
 		}
@@ -565,7 +558,7 @@ async function homeSectionsModel(state) {
 			attachEvolvedSummaries(featured, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
 		]);
 	}
-	let recentTools = (recent.results || []).map((/** @type {any} */ tool) => normalizeTool(tool));
+	let recentTools = (recent.results || []).map((tool) => normalizeTool(tool));
 	if (recentTools.length === 0 && fallbackTools.length > 0) recentTools = fallbackTools.slice(0, 5);
 	await attachEvolvedSummaries(recentTools, { graceMs: EVOLVED_SUMMARY_GRACE_MS });
 	// Something failed AND nothing loaded → this is an outage, not an empty
@@ -584,11 +577,11 @@ async function homeSectionsModel(state) {
 	};
 }
 
-/** @param {any} replica */
+/** @param {unknown} replica */
 function replicaStatusHTML(replica) {
-	if (!replica?.lastSuccessAt) return "";
-	const stale = replica.stale ? ` · ${t("home.replicaStale", "refresh delayed")}` : "";
-	return `<p class="hero__replica${replica.stale ? " hero__replica--stale" : ""}">${t("home.replicaStatus", "Local catalog · last synchronized")} <time datetime="${esc(replica.lastSuccessAt)}">${esc(replica.lastSuccessAt.replace("T", " ").replace("Z", " UTC"))}</time>${stale}</p>`;
+	if (!isJsonRecord(replica) || typeof replica.lastSuccessAt !== "string" || !replica.lastSuccessAt) return "";
+	const stale = replica.stale === true ? ` · ${t("home.replicaStale", "refresh delayed")}` : "";
+	return `<p class="hero__replica${replica.stale === true ? " hero__replica--stale" : ""}">${t("home.replicaStatus", "Local catalog · last synchronized")} <time datetime="${esc(replica.lastSuccessAt)}">${esc(replica.lastSuccessAt.replace("T", " ").replace("Z", " UTC"))}</time>${stale}</p>`;
 }
 
 function homeViewContext() {
