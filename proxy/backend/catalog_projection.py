@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, NotRequired, TypedDict
 from urllib.parse import urlparse
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend import (
@@ -47,6 +47,8 @@ from backend.models import (
     utcnow,
 )
 from backend.projection_locks import current_rows, lock_batch
+from backend.report_selection import latest_report_times as _latest_report_times
+from backend.report_selection import latest_reports as _latest_reports
 from backend.sync import (
     CURATION_KIND_WIKI_USERSCRIPT_OWNER,
     REVIEW_APPROVED,
@@ -467,54 +469,6 @@ def _report_patch(row: SourceAnalysisReport | None) -> dict[str, object]:
     suggestions = report.get("suggestions")
     patch = suggestions.get("toolinfoPatch") if isinstance(suggestions, dict) else None
     return patch if isinstance(patch, dict) else {}
-
-
-def _latest_reports(s: Session, names: list[str]) -> dict[str, SourceAnalysisReport]:
-    """Get the newest report per tool, handling NULL timestamps correctly.
-
-    Uses NULLs-last ordering to prefer reviewed_at over created_at,
-    with id tiebreak for determinism. Matches graph_enrichment._latest_reports.
-    """
-    rows = list(
-        s.execute(
-            select(SourceAnalysisReport)
-            .where(SourceAnalysisReport.tool_name.in_(names), SourceAnalysisReport.review_status == REVIEW_APPROVED)
-            .order_by(
-                SourceAnalysisReport.tool_name,
-                SourceAnalysisReport.reviewed_at.is_(None),  # NULLs last
-                SourceAnalysisReport.reviewed_at.desc(),
-                SourceAnalysisReport.created_at.desc(),
-                SourceAnalysisReport.id.desc(),
-            )
-        ).scalars()
-    )
-    out: dict[str, SourceAnalysisReport] = {}
-    for row in rows:
-        if row.tool_name:
-            out.setdefault(row.tool_name, row)
-    return out
-
-
-def _latest_report_times(s: Session) -> dict[str, datetime]:
-    """Get the newest report timestamp for each tool without loading full report rows.
-
-    Returns a dict mapping tool_name -> timestamp of the newest report, preferring
-    reviewed_at over created_at (via coalesce). Filters to REVIEW_APPROVED reports.
-    Uses the same coalesce logic as _latest_reports to ensure consistency.
-    """
-    rows = list(
-        s.execute(
-            select(
-                SourceAnalysisReport.tool_name,
-                func.max(func.coalesce(SourceAnalysisReport.reviewed_at, SourceAnalysisReport.created_at)).label(
-                    "latest_timestamp"
-                ),
-            )
-            .where(SourceAnalysisReport.review_status == REVIEW_APPROVED)
-            .group_by(SourceAnalysisReport.tool_name)
-        )
-    )
-    return {row.tool_name: row.latest_timestamp for row in rows if row.tool_name}
 
 
 def _add_inference_sources(s: Session, names: list[str], sources: dict[str, list[_ProjectionSource]]) -> None:

@@ -22,7 +22,7 @@ from backend.models import (
     utcnow,
 )
 from backend.projection_locks import current_rows, lock_batch
-from backend.sync import REVIEW_APPROVED
+from backend.report_selection import latest_reports as _latest_reports
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -85,30 +85,6 @@ def _source_rows(s: Session, names: list[str]) -> dict[str, list[tuple[dict[str,
     for item, source in rows:
         if isinstance(item.payload, dict):
             out[item.tool_name].append((item.payload, SOURCE_CRAWLER, source.last_fetched_at or item.last_seen_at))
-    return out
-
-
-def _latest_reports(s: Session, names: list[str]) -> dict[str, SourceAnalysisReport]:
-    rows = list(
-        s.execute(
-            select(SourceAnalysisReport)
-            .where(
-                SourceAnalysisReport.tool_name.in_(names),
-                SourceAnalysisReport.review_status == REVIEW_APPROVED,
-            )
-            .order_by(
-                SourceAnalysisReport.tool_name,
-                SourceAnalysisReport.reviewed_at.is_(None),
-                SourceAnalysisReport.reviewed_at.desc(),
-                SourceAnalysisReport.created_at.desc(),
-                SourceAnalysisReport.id.desc(),
-            )
-        ).scalars()
-    )
-    out: dict[str, SourceAnalysisReport] = {}
-    for row in rows:
-        if row.tool_name:
-            out.setdefault(row.tool_name, row)
     return out
 
 

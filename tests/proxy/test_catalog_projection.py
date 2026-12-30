@@ -1065,7 +1065,7 @@ def test_refresh_candidates_uses_max_report_timestamp_with_multiple_reports():
     """Verify that with multiple reports per tool, only the newest determines candidacy.
 
     When a tool has multiple SourceAnalysisReports, the aggregate query should
-    pick the max(coalesce(reviewed_at, created_at)) and compare that to refreshed_at.
+    compare the latest dated approval to refreshed_at when review dates exist.
     An older report should not trigger candidacy if a newer report is not newer than
     the projection.
     """
@@ -2373,3 +2373,37 @@ def test_newer_projection_survives_late_success_and_failure():
     with db.session_scope() as session:
         row = session.get(CatalogToolProjection, "winner")
         assert (row.refreshed_at, row.attempts, row.status) == (newer, 0, "ready")
+
+
+def test_mixed_report_freshness_uses_the_same_approved_winner_as_all_readers() -> None:
+    from backend import tool_repository
+
+    with db.session_scope() as session:
+        user = User(wm_sub="reviewer", username="Reviewer")
+        session.add(user)
+        session.flush()
+        now = utcnow()
+        reviewed = now - timedelta(hours=2)
+        reports = [
+            SourceAnalysisReport(
+                tool_name="alpha",
+                user_id=user.id,
+                source_label=label,
+                created_at=created,
+                reviewed_at=checked,
+                review_status=status,
+            )
+            for label, created, checked, status in (
+                ("earlier", reviewed, reviewed, REVIEW_APPROVED),
+                ("winner", reviewed, reviewed, REVIEW_APPROVED),
+                ("undated", now, None, REVIEW_APPROVED),
+                ("unpublished", now, now, "open"),
+            )
+        ]
+        session.add_all(reports)
+        session.flush()
+        winner = reports[1]
+        assert catalog_projection._latest_reports(session, ["alpha"]) == {"alpha": winner}
+        assert graph_enrichment._latest_reports(session, ["alpha"]) == {"alpha": winner}
+        assert tool_repository.latest_public_health_report(session, "alpha") is winner
+        assert catalog_projection._latest_report_times(session) == {"alpha": reviewed}

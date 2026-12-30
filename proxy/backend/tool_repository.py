@@ -17,24 +17,12 @@ from backend.models import (
     ToolThanks,
     utcnow,
 )
+from backend.report_selection import approved_reports
 from backend.sync import REVIEW_APPROVED, REVIEW_PENDING, SOURCE_LOCAL, SYNC_EVOLVED_REAL, clean_review_status
 
 
 def latest_public_health_core_statement(tool_name: str) -> Select[SourceAnalysisReport]:
-    return (
-        select(SourceAnalysisReport)
-        .where(
-            SourceAnalysisReport.tool_name == tool_name,
-            SourceAnalysisReport.review_status == REVIEW_APPROVED,
-        )
-        .order_by(
-            SourceAnalysisReport.reviewed_at.is_(None),
-            SourceAnalysisReport.reviewed_at.desc(),
-            SourceAnalysisReport.created_at.desc(),
-            SourceAnalysisReport.id.desc(),
-        )
-        .limit(1)
-    )
+    return approved_reports().where(SourceAnalysisReport.tool_name == tool_name).limit(1)
 
 
 def relationships_for_person(s: Session, tool_name: str, person_id: int) -> list[ToolPersonRelationship]:
