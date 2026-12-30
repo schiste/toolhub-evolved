@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
 import { apiGet, backendGetJson, cachedCanonicalTools, normalizeTool, normalizeList, paginate } from "./api.js";
 import { isAccountPerson } from "./tool-records.js";
@@ -51,7 +52,13 @@ export async function homeSnapshot() {
 	const recentTools = (isJsonArray(data.recentTools) ? data.recentTools : [])
 		.filter((tool) => isJsonRecord(tool))
 		.map((tool) => normalizeTool(tool));
-	return { lists, recentTools, summaries: data.summaries, endorsements: data.endorsements, replica: data.replica };
+	return {
+		lists,
+		recentTools,
+		summaries: data.summaries,
+		endorsements: data.endorsements,
+		replica: data.replica
+	};
 }
 
 /** @param {URLSearchParams} filters */
@@ -77,15 +84,31 @@ export async function homeSections(filters) {
 		apiGet("/search/tools/", recentParams).catch(onFail),
 		filtered ? apiGet("/search/tools/", toolParams).catch(onFail) : Promise.resolve(null)
 	]);
-	const fallbackTools = failures > 0 ? await cachedCanonicalTools({ limit: filtered ? 24 : 18 }).catch(() => []) : [];
+	const fallbackTools =
+		failures > 0
+			? await cachedCanonicalTools({ limit: filtered ? 24 : 18 }).catch(() => {
+					reportFailure("home-cache");
+					return [];
+				})
+			: [];
 	/** @type {ToolList[]} */
 	const lists = (flists.results || []).filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
 	const recentTools = (recent.results || []).map((tool) => normalizeTool(tool));
 	const filteredTools = (filteredToolsData?.results || []).map((tool) => normalizeTool(tool));
-	return { lists, recentTools, filteredTools, filtered, failures, fallbackTools };
+	return {
+		lists,
+		recentTools,
+		filteredTools,
+		filtered,
+		failures,
+		fallbackTools
+	};
 }
 
 export async function homeReplica() {
-	const data = await apiGet("/ui/home/").catch(() => ({ replica: undefined }));
+	const data = await apiGet("/ui/home/").catch(() => {
+		reportFailure("home-replica");
+		return { replica: undefined };
+	});
 	return { replica: data.replica };
 }

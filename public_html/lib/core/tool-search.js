@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
 import { apiCached, apiGet, backendGetJson, normalizeTool } from "./api.js";
 
@@ -61,7 +62,10 @@ export function requestSearchFacets(api) {
 	facetParams.delete("ordering");
 
 	const facetsWereCached = apiCached("/search/facets/", facetParams);
-	const facetsPending = apiGet("/search/facets/", facetParams).catch(() => ({ facets: {} }));
+	const facetsPending = apiGet("/search/facets/", facetParams).catch(() => {
+		reportFailure("search-facets");
+		return { facets: {} };
+	});
 	return { facetsWereCached, facetsPending };
 }
 

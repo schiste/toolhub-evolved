@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "../lib/core/failures.js";
 import { localCandidates, readFacets, requestSearchFacets, searchToolCards } from "../lib/core/tool-search.js";
 /** @import { LocalCandidate } from "../lib/core/tool-search.js" */
 import { $, $$, $input, dirAttrs, esc } from "../lib/core/dom.js";
@@ -167,12 +168,20 @@ export async function viewSearch() {
 					limit: page * pageSize,
 					includeArchived: statuses.has(STATUS_ARCHIVED),
 					statuses: statusKinds.length === STATUS_DEFAULT.length ? null : statusKinds
-				}).catch(() => []);
+				}).catch(() => {
+					reportFailure("cached-search");
+					return [];
+				});
 				const offset = (page - 1) * pageSize;
 				const cachedResults = cached.slice(offset, offset + pageSize);
 				if (cachedResults.length === 0) {
 					if (!globalQuery) throw error;
-					return { data: { count: 0 }, results: [], canonicalFallback: false, unavailable: true };
+					return {
+						data: { count: 0 },
+						results: [],
+						canonicalFallback: false,
+						unavailable: true
+					};
 				}
 				return {
 					data: { count: cached.length, facets: {} },
@@ -292,14 +301,22 @@ export async function viewSearch() {
 	function mount() {
 		if (!initialFacetData) {
 			const holder = /** @type {HTMLElement | null} */ ($("[data-facet-groups]"));
-			facetsPending.then((facetData) => {
-				if (!holder?.isConnected) return;
-				const rendered = renderFacets(facetData.facets || {});
-				holder.innerHTML =
-					rendered ||
-					`<p class="facet__empty">${t("search.noFiltersAvailable", "No filters available.")}</p>`;
-				holder.removeAttribute("aria-busy");
-			});
+			facetsPending
+				.then((facetData) => {
+					if (!holder?.isConnected) return;
+					const rendered = renderFacets(facetData.facets || {});
+					holder.innerHTML =
+						rendered ||
+						`<p class="facet__empty">${t("search.noFiltersAvailable", "No filters available.")}</p>`;
+					holder.removeAttribute("aria-busy");
+				})
+				.catch(() => {
+					reportFailure("search-facets");
+					if (holder?.isConnected) {
+						holder.textContent = t("search.noFiltersAvailable", "No filters available.");
+						holder.removeAttribute("aria-busy");
+					}
+				});
 		}
 		/** @type {HTMLInputElement} */ ($input("#sort")).value = sort;
 		/** @type {HTMLInputElement} */ ($input("#page-size")).value = String(pageSize);
@@ -349,7 +366,9 @@ export async function viewSearch() {
 		/** @type {HTMLElement} */ ($(".pager")).addEventListener("click", (e) => {
 			const b = /** @type {EventTarget} */ (e.target).closest("[data-page]");
 			if (!b) return;
-			navigate({ page: Number.parseInt(/** @type {string} */ (b.getAttribute("data-page")), 10) });
+			navigate({
+				page: Number.parseInt(/** @type {string} */ (b.getAttribute("data-page")), 10)
+			});
 		});
 	}
 	return {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure, runTask } from "../lib/core/failures.js";
 import { isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc, textAttrs } from "../lib/core/dom.js";
 import { ownToolsForHome, featuredLists, homeSnapshot, homeSections, homeReplica } from "../lib/core/home-data.js";
@@ -544,12 +545,38 @@ function homeViewContext() {
 	return { initialState, authenticated: signedIn() };
 }
 
+/** @param {(model: PersonalHomeModel)=>void} update */
+async function loadPersonalHome(update) {
+	const result = await personalHomeModel().catch(() => {
+		reportFailure("personal-home");
+		return null;
+	});
+	if (!result) {
+		update({ favorites: unavailableTools(), ownTools: unavailableTools() });
+		return;
+	}
+	update(result.model);
+	if (result.refresh) {
+		const refreshed = await result.refresh.catch(() => {
+			reportFailure("personal-home-refresh");
+			return null;
+		});
+		if (refreshed) update(refreshed);
+	}
+}
+
 export async function viewHome() {
 	initIntentCleanup();
 	const { initialState, authenticated } = homeViewContext();
 	// Signed-out home is composed in one request; filtered and personal views
 	// retain their parallel local queries and deferred enrichment.
-	const composed = authenticated || hasHomeFilters(initialState) ? null : await composedHomeModel().catch(() => null);
+	const composed =
+		authenticated || hasHomeFilters(initialState)
+			? null
+			: await composedHomeModel().catch(() => {
+					reportFailure("composed-home");
+					return null;
+				});
 	const [home, initialModel] = composed
 		? [{ replica: composed.replica }, composed]
 		: await Promise.all([
@@ -706,18 +733,14 @@ export async function viewHome() {
 				homeRecent.innerHTML = `<li class="recent__empty">${t("home.recentRefreshError", "Unable to refresh recently updated tools.")}</li>`;
 			};
 			if (authenticated) {
-				personalHomeModel().then(({ model: personal, refresh }) => {
-					if (!homeMain.isConnected) return;
-					initialModel.personal = personal;
-					renderHomeModel(initialModel);
-					if (refresh) {
-						refresh.then((next) => {
-							if (!homeMain.isConnected) return;
-							initialModel.personal = next;
-							renderHomeModel(initialModel);
-						});
-					}
-				});
+				runTask(
+					"personal-home",
+					loadPersonalHome((personal) => {
+						if (!homeMain.isConnected) return;
+						initialModel.personal = personal;
+						renderHomeModel(initialModel);
+					})
+				);
 			}
 			const refreshHome = async () => {
 				// Stryker disable next-line UpdateOperator: refreshSeq is only ever compared for equality to detect a superseded refresh; ++ and -- both produce a unique value per call, so the stale-guard behaves identically — equivalent.
@@ -767,7 +790,7 @@ export async function viewHome() {
 				}
 				syncIntent();
 				persistIntent();
-				refreshHome();
+				runTask("refresh-home", refreshHome());
 				closeMenus();
 			});
 			/** @type {HTMLElement} */ ($("[data-intent-clear]", intentForm)).addEventListener("click", () => {
@@ -776,7 +799,7 @@ export async function viewHome() {
 				state.wiki = "";
 				syncIntent();
 				persistIntent();
-				refreshHome();
+				runTask("refresh-home", refreshHome());
 				closeMenus();
 			});
 			// Replacing a same-route view (for example after a background refresh)
