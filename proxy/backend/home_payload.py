@@ -21,10 +21,22 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 from threading import Lock
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict
 
 from backend import api_cache, cache_json, canonical_tools, catalog_read
 from backend.models import utcnow
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from datetime import datetime
+
+    from backend.tool_summaries import SummaryRead
+
+
+class _MemoryCache(TypedDict, total=False):
+    expires_at: datetime
+    payload: dict[str, object]
+
 
 # Bump when the payload shape changes, so old cached rows are ignored rather
 # than deserialized into a shape the client no longer understands.
@@ -43,7 +55,7 @@ RECENT_TOOL_COUNT = 5
 MEMBERSHIP_PAGE_SIZE = 50
 MEMBERSHIP_MAX_PAGES = 4
 
-_CACHE: dict[str, Any] = {}
+_CACHE: _MemoryCache = {}
 _CACHE_LOCK = Lock()
 
 
@@ -52,7 +64,7 @@ def _cache_url() -> str:
     return f"https://toolhub-evolved.local/v1/home/?version={HOME_CACHE_VERSION}"
 
 
-def _results(payload: object) -> list[dict[str, Any]]:
+def _results(payload: object) -> list[dict[str, object]]:
     """Return the `results` array of a Toolhub collection response."""
     if not isinstance(payload, dict):
         return []
@@ -60,7 +72,7 @@ def _results(payload: object) -> list[dict[str, Any]]:
     return [row for row in results if isinstance(row, dict)] if isinstance(results, list) else []
 
 
-def _tool_names(tools: list[dict[str, Any]]) -> list[str]:
+def _tool_names(tools: list[dict[str, object]]) -> list[str]:
     """Return the distinct tool names in a list of tool records, in order."""
     seen: list[str] = []
     for tool in tools:
@@ -70,16 +82,19 @@ def _tool_names(tools: list[dict[str, Any]]) -> list[str]:
     return seen
 
 
-def _featured_lists() -> list[dict[str, Any]]:
+def _listed_tools(row: dict[str, object]) -> list[dict[str, object]]:
+    tools = row.get("tools")
+    return [tool for tool in tools if isinstance(tool, dict)] if isinstance(tools, list) else []
+
+
+def _featured_lists() -> list[dict[str, object]]:
     """Return the administrator-featured lists, with their embedded tools."""
     payload = catalog_read.collection_payload(
         "/api/lists/", {"featured": "true", "page_size": FEATURED_LIST_COUNT}, include_replica=False
     )
     return [
         {
-            key: (
-                [canonical_tools.compact_record(tool) for tool in row.get("tools") or []] if key == "tools" else value
-            )
+            key: ([canonical_tools.compact_record(tool) for tool in _listed_tools(row)] if key == "tools" else value)
             for key, value in row.items()
             if key in {"id", "title", "description", "featured", "published", "tools"}
         }
@@ -87,7 +102,7 @@ def _featured_lists() -> list[dict[str, Any]]:
     ]
 
 
-def _recent_tools() -> list[dict[str, Any]]:
+def _recent_tools() -> list[dict[str, object]]:
     """Return the most recently modified tools."""
     payload = catalog_read.search_payload(
         {
@@ -118,8 +133,8 @@ def _memberships() -> dict[str, list[dict[str, str]]]:
             if row.get("published") is False:
                 continue  # count only public/curated lists
             entry = {"id": str(row.get("id") or ""), "title": str(row.get("title") or "Untitled list")}
-            for tool in row.get("tools") or []:
-                name = str((tool or {}).get("name") or "").strip() if isinstance(tool, dict) else ""
+            for tool in _listed_tools(row):
+                name = str(tool.get("name") or "").strip()
                 if name:
                     memberships.setdefault(name, []).append(entry)
         if not rows or not (isinstance(payload, dict) and payload.get("next")):
@@ -127,11 +142,11 @@ def _memberships() -> dict[str, list[dict[str, str]]]:
     return memberships
 
 
-def build(summaries_for: Any) -> dict[str, Any]:  # noqa: ANN401 - injected to avoid a v1 import cycle
+def build(summaries_for: Callable[[list[str]], SummaryRead]) -> dict[str, object]:
     """Compose the landing-page payload from data the server already holds."""
     lists = _featured_lists()
     recent = _recent_tools()
-    featured_tools = [tool for row in lists for tool in (row.get("tools") or []) if isinstance(tool, dict)]
+    featured_tools = [tool for row in lists for tool in _listed_tools(row)]
     names = _tool_names([*featured_tools, *recent])
     memberships = _memberships()
     read = summaries_for(names)
@@ -152,14 +167,14 @@ def build(summaries_for: Any) -> dict[str, Any]:  # noqa: ANN401 - injected to a
     }
 
 
-def _remember(payload: dict[str, Any]) -> None:
+def _remember(payload: dict[str, object]) -> None:
     """Keep a short-lived per-worker copy in front of the shared cache."""
     with _CACHE_LOCK:
         _CACHE["payload"] = payload
         _CACHE["expires_at"] = utcnow() + timedelta(seconds=HOME_MEMORY_FRESH_SECONDS)
 
 
-def _remembered() -> dict[str, Any] | None:
+def _remembered() -> dict[str, object] | None:
     """Return the per-worker copy while it is fresh."""
     with _CACHE_LOCK:
         expires_at = _CACHE.get("expires_at")
@@ -181,7 +196,7 @@ def _shared(*, allow_stale: bool = False) -> dict[str, object] | None:
     return cache_json.object_payload(cached.body, lists=("lists",))
 
 
-def payload(summaries_for: Any) -> dict[str, Any]:  # noqa: ANN401 - injected to avoid a v1 import cycle
+def payload(summaries_for: Callable[[list[str]], SummaryRead]) -> dict[str, object]:
     """Return the landing-page payload, composing it only when nothing is cached."""
     remembered = _remembered()
     if remembered is not None:
@@ -214,5 +229,6 @@ def payload(summaries_for: Any) -> dict[str, Any]:  # noqa: ANN401 - injected to
 def invalidate() -> int:
     """Drop the composed payload after a change that affects the landing page."""
     with _CACHE_LOCK:
-        _CACHE.clear()
+        _CACHE.pop("expires_at", None)
+        _CACHE.pop("payload", None)
     return api_cache.invalidate_url(_cache_url())

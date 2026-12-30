@@ -7,8 +7,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from threading import Lock
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -28,7 +28,7 @@ _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="tool-summary-c
 _REFRESH_LOCK = Lock()
 _REFRESHING: set[str] = set()
 
-SummaryBuilder = Callable[[Session, str], dict[str, Any]]
+SummaryBuilder = Callable[[Session, str], dict[str, object]]
 
 #: The two shapes a stored summary is served in. "full" is the materialized
 #: record; "card" is the subset a tool card can render.
@@ -47,14 +47,14 @@ MAINTAINER_COUNT_KEYS = ("counts", "healthCounts")
 HEALTH_POPOVER_KEYS = ("dimensions", "calculation", "sourceHealth")
 
 
-def _card_people(value: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - materialized JSON input
+def _card_people(value: object) -> list[dict[str, object]]:
     """Project compact public relationship identities for card links."""
     people = value if isinstance(value, list) else []
-    projected: list[dict[str, Any]] = []
+    projected: list[dict[str, object]] = []
     for person in people:
         if not isinstance(person, dict) or not str(person.get("id") or "").strip():
             continue
-        relationships: list[dict[str, Any]] = []
+        relationships: list[dict[str, object]] = []
         for relationship in person.get("relationships") or []:
             if not isinstance(relationship, dict) or relationship.get("type") not in {"author", "maintainer"}:
                 continue
@@ -84,7 +84,7 @@ def _card_people(value: Any) -> list[dict[str, Any]]:  # noqa: ANN401 - material
     return projected
 
 
-def card_view(summary: dict[str, Any]) -> dict[str, Any]:
+def card_view(summary: dict[str, object]) -> dict[str, object]:
     """Project a stored summary down to what a tool card paints immediately.
 
     A card paints a score chip and a maintainer byline. It also carries the
@@ -95,7 +95,7 @@ def card_view(summary: dict[str, Any]) -> dict[str, Any]:
     What is left is the score, the grade, the maintainer counts behind the
     byline, and a compact identity projection used for author/maintainer links.
     """
-    projected: dict[str, Any] = {key: value for key, value in summary.items() if key != "maintainer"}
+    projected: dict[str, object] = {key: value for key, value in summary.items() if key != "maintainer"}
     health = summary.get("health")
     if isinstance(health, dict):
         projected["health"] = {key: value for key, value in health.items() if key not in HEALTH_POPOVER_KEYS}
@@ -107,16 +107,17 @@ def card_view(summary: dict[str, Any]) -> dict[str, Any]:
         # loses its confirmed-maintainer byline. Both are small. The full people
         # and evidence records remain detail-only; cards get a compact identity
         # projection with observed names for safe person links.
-        projected["maintainer"] = {
+        card_maintainer: dict[str, object] = {
             key: maintainer[key] for key in MAINTAINER_COUNT_KEYS if isinstance(maintainer.get(key), dict)
         }
         people = _card_people(maintainer.get("people"))
         if people:
-            projected["maintainer"]["people"] = people
+            card_maintainer["people"] = people
+        projected["maintainer"] = card_maintainer
     return projected
 
 
-def project(summary: dict[str, Any], view: str) -> dict[str, Any]:
+def project(summary: dict[str, object], view: str) -> dict[str, object]:
     """Return `summary` in the requested view."""
     return card_view(summary) if view == VIEW_CARD else summary
 
@@ -125,7 +126,7 @@ def project(summary: dict[str, Any], view: str) -> dict[str, Any]:
 class SummaryRead:
     """Results plus per-tool cache metadata for one summary read."""
 
-    results: dict[str, dict[str, Any]]
+    results: dict[str, dict[str, object]]
     cache_meta: dict[str, dict[str, str]]
 
 
@@ -145,14 +146,14 @@ def _cache_meta(row: ToolSummaryCache, status: str) -> dict[str, str]:
     }
 
 
-def _fresh_payload(row: ToolSummaryCache, now: datetime) -> tuple[dict[str, Any], dict[str, str]] | None:
+def _fresh_payload(row: ToolSummaryCache, now: datetime) -> tuple[dict[str, object], dict[str, str]] | None:
     """Return a fresh cached payload when the row has not expired."""
     if now >= row.expires_at:
         return None
     return dict(row.summary), _cache_meta(row, "hit")
 
 
-def _stale_payload(row: ToolSummaryCache, now: datetime) -> tuple[dict[str, Any], dict[str, str]] | None:
+def _stale_payload(row: ToolSummaryCache, now: datetime) -> tuple[dict[str, object], dict[str, str]] | None:
     """Return a stale-but-servable cached payload when it is inside the stale window."""
     if now >= row.stale_until:
         return None
@@ -164,7 +165,7 @@ def _store(
     row: ToolSummaryCache | None,
     *,
     tool_name: str,
-    summary: dict[str, Any],
+    summary: dict[str, object],
     now: datetime,
 ) -> ToolSummaryCache:
     """Upsert one materialized summary row."""
@@ -211,7 +212,7 @@ def _build_and_store(
     row: ToolSummaryCache | None,
     build_summary: SummaryBuilder,
     now: datetime,
-) -> tuple[dict[str, Any], dict[str, str]]:
+) -> tuple[dict[str, object], dict[str, str]]:
     """Build one summary and persist it before returning the payload."""
     summary = build_summary(s, tool_name)
     stored = _store(s, _rebuild_target(s, row), tool_name=tool_name, summary=summary, now=now)
@@ -250,7 +251,7 @@ def summaries_for(
     now = utcnow()
     with db.session_scope() as s:
         rows = _rows_by_name(s, ordered_names)
-        results: dict[str, dict[str, Any]] = {}
+        results: dict[str, dict[str, object]] = {}
         cache_meta: dict[str, dict[str, str]] = {}
         for name in ordered_names:
             row = rows.get(name)
@@ -313,7 +314,7 @@ def refresh(names: list[str], build_summary: SummaryBuilder) -> int:
     built = 0
     for name in ordered_names:
         try:
-            db.run_with_lock_retry(lambda name=name: _build_one(name, build_summary))
+            db.run_with_lock_retry(partial(_build_one, name, build_summary))
         except SQLAlchemyError as error:
             if not db.is_transient_lock_error(error):
                 raise

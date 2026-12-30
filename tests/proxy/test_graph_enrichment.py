@@ -506,3 +506,12 @@ def test_the_status_summary_counts_without_reading_the_facets_it_counts():
     for column in ("facets", "provenance", "source_timestamps", "last_error"):
         offenders = _selects_from(seen, "graph_tool_enrichment", column)
         assert not offenders, f"status summary read {column}: {offenders[:1]}"
+
+
+def test_report_patch_requires_nested_mapping():
+    for value in (None, [], {"toolinfoPatch": False}):
+        report = SourceAnalysisReport(report={"suggestions": value})
+        assert graph_enrichment._report_patch(report) == {}
+    patch = {"keywords": ["graph"]}
+    report = SourceAnalysisReport(report={"suggestions": {"toolinfoPatch": patch}})
+    assert graph_enrichment._report_patch(report) == patch

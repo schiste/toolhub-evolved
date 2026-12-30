@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -21,6 +21,9 @@ from backend.models import (
     utcnow,
 )
 from backend.sync import REVIEW_APPROVED
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 ENRICHMENT_VERSION = 1
 # Measured 2026-08-27: this sweep costs 0.049s a tool and was capped at 500,
@@ -43,15 +46,15 @@ SOURCE_DISCOVERY = "self_hosted_toolinfo"
 SOURCE_REPOSITORY = "repository_analysis"
 
 
-def _clean_name(value: Any) -> str:  # noqa: ANN401 - job/API inputs
+def _clean_name(value: object) -> str:
     return str(value or "").strip()[:255]
 
 
-def _clean_value(value: Any) -> str:  # noqa: ANN401 - public metadata
+def _clean_value(value: object) -> str:
     return " ".join(str(value or "").split()).strip()
 
 
-def _values(value: Any) -> list[str]:  # noqa: ANN401 - public metadata
+def _values(value: object) -> list[str]:
     if isinstance(value, list):
         return [clean for item in value if (clean := _clean_value(item))]
     clean = _clean_value(value)
@@ -62,14 +65,15 @@ def _iso(value: datetime | None) -> str:
     return value.isoformat(timespec="seconds") + "Z" if value is not None else ""
 
 
-def _report_patch(row: SourceAnalysisReport | None) -> dict[str, Any]:
+def _report_patch(row: SourceAnalysisReport | None) -> dict[str, object]:
     report = row.report if row is not None and isinstance(row.report, dict) else {}
-    suggestions = report.get("suggestions") if isinstance(report.get("suggestions"), dict) else {}
-    return suggestions.get("toolinfoPatch") if isinstance(suggestions.get("toolinfoPatch"), dict) else {}
+    suggestions = report.get("suggestions")
+    patch = suggestions.get("toolinfoPatch") if isinstance(suggestions, dict) else None
+    return patch if isinstance(patch, dict) else {}
 
 
-def _source_rows(s: Any, names: list[str]) -> dict[str, list[tuple[dict[str, Any], str, datetime | None]]]:  # noqa: ANN401
-    out: dict[str, list[tuple[dict[str, Any], str, datetime | None]]] = defaultdict(list)
+def _source_rows(s: Session, names: list[str]) -> dict[str, list[tuple[dict[str, object], str, datetime | None]]]:
+    out: dict[str, list[tuple[dict[str, object], str, datetime | None]]] = defaultdict(list)
     rows = s.execute(
         select(ToolinfoSourceItem, ToolinfoSource)
         .join(ToolinfoSource, ToolinfoSourceItem.source_id == ToolinfoSource.id)
@@ -82,7 +86,7 @@ def _source_rows(s: Any, names: list[str]) -> dict[str, list[tuple[dict[str, Any
     return out
 
 
-def _latest_reports(s: Any, names: list[str]) -> dict[str, SourceAnalysisReport]:  # noqa: ANN401
+def _latest_reports(s: Session, names: list[str]) -> dict[str, SourceAnalysisReport]:
     rows = list(
         s.execute(
             select(SourceAnalysisReport)
@@ -106,11 +110,16 @@ def _latest_reports(s: Any, names: list[str]) -> dict[str, SourceAnalysisReport]
     return out
 
 
+class _FacetEvidence(TypedDict):
+    value: str
+    sources: list[dict[str, str]]
+
+
 def _merge_sources(  # noqa: C901 - one pass keeps value ordering and provenance in lockstep
-    sources: list[tuple[dict[str, Any], str, datetime | None]],
-) -> tuple[dict[str, Any], dict[str, list[dict[str, Any]]], dict[str, str], bool]:
+    sources: list[tuple[dict[str, object], str, datetime | None]],
+) -> tuple[dict[str, object], dict[str, list[_FacetEvidence]], dict[str, str], bool]:
     values: dict[str, dict[str, str]] = {field: {} for field in LIST_FIELDS}
-    provenance: dict[str, dict[str, dict[str, Any]]] = {field: {} for field in FACET_FIELDS}
+    provenance: dict[str, dict[str, _FacetEvidence]] = {field: {} for field in FACET_FIELDS}
     scalar_values: dict[str, str] = {}
     source_timestamps: dict[str, str] = {}
     derived_seen = False
@@ -143,7 +152,7 @@ def _merge_sources(  # noqa: C901 - one pass keeps value ordering and provenance
                 evidence["observedAt"] = timestamp
             if evidence not in entry["sources"]:
                 entry["sources"].append(evidence)
-    facets: dict[str, Any] = {
+    facets: dict[str, object] = {
         field: list(field_values.values()) for field, field_values in values.items() if field_values
     }
     facets.update({field: value for field, value in scalar_values.items() if value})
@@ -189,7 +198,7 @@ def _refresh_batch(names: list[str]) -> dict[str, int]:
             reports = _latest_reports(s, names)
             for name in names:
                 canonical_row = canonical.get(name)
-                sources: list[tuple[dict[str, Any], str, datetime | None]] = []
+                sources: list[tuple[dict[str, object], str, datetime | None]] = []
                 if canonical_row is not None and isinstance(canonical_row.record, dict):
                     sources.append((canonical_row.record, SOURCE_CANONICAL, canonical_row.fetched_at))
                 sources.extend(crawler.get(name, []))
@@ -197,8 +206,7 @@ def _refresh_batch(names: list[str]) -> dict[str, int]:
                 if discovery is not None and isinstance(discovery.payload, dict):
                     sources.append((discovery.payload, SOURCE_DISCOVERY, discovery.checked_at))
                 report = reports.get(name)
-                patch = _report_patch(report)
-                if patch:
+                if report is not None and (patch := _report_patch(report)):
                     sources.append((patch, SOURCE_REPOSITORY, report.reviewed_at or report.created_at))
                 facets, provenance, timestamps, derived_seen = _merge_sources(sources)
                 row = s.get(GraphToolEnrichment, name)
@@ -282,7 +290,7 @@ def refresh_candidates(limit: int = 500) -> dict[str, int]:
     return {"candidates": len(candidates), **refresh_tool_names(names)}
 
 
-def merge_cached_records(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def merge_cached_records(rows: list[dict[str, object]]) -> list[dict[str, object]]:
     """Overlay materialized facets on canonical payload rows without writing."""
     names = [_clean_name(row.get("toolName")) for row in rows]
     names = [name for name in names if name]
@@ -301,7 +309,8 @@ def merge_cached_records(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out = []
     for payload in rows:
         item = dict(payload)
-        record = dict(item.get("record")) if isinstance(item.get("record"), dict) else {}
+        stored = item.get("record")
+        record = dict(stored) if isinstance(stored, dict) else {}
         enrichment = enrichments.get(_clean_name(item.get("toolName")))
         facets = enrichment.facets if enrichment is not None and isinstance(enrichment.facets, dict) else {}
         for field in LIST_FIELDS:

@@ -45,7 +45,7 @@ def _int(value: str | float | None, default: int, *, minimum: int = 1, maximum: 
         return default
 
 
-def _values(params: Mapping[str, str], key: str) -> list[str]:
+def _values(params: Mapping[str, str | int], key: str) -> list[str]:
     raw = params.getlist(key) if hasattr(params, "getlist") else params.get(key, [])
     values = raw if isinstance(raw, list | tuple) else [raw]
     return list(dict.fromkeys(str(value).strip().casefold() for value in values if str(value).strip()))
@@ -78,7 +78,7 @@ def replica_status(*, record_count: int | None = None) -> dict[str, object]:
     }
 
 
-def include_archived(params: Mapping[str, str]) -> bool:
+def include_archived(params: Mapping[str, str | int]) -> bool:
     """Whether the reader has asked for archived tools as well as current ones.
 
     Off unless asked. The census files far more archived user scripts than live
@@ -89,11 +89,11 @@ def include_archived(params: Mapping[str, str]) -> bool:
     return str(params.get("include_archived", "")).strip().casefold() in {"1", "true", "yes"}
 
 
-def _filtered_statement(params: Mapping[str, str]) -> Select[CanonicalToolCache]:
+def _filtered_statement(params: Mapping[str, str | int]) -> Select[CanonicalToolCache]:
     statement = (
         catalog_facets.complete_population() if include_archived(params) else catalog_facets.default_population()
     )
-    predicate = search_predicate(params.get("q", ""))
+    predicate = search_predicate(str(params.get("q", "") or ""))
     if predicate is not None:
         statement = statement.where(predicate)
     for public_field, stored_field in FACET_FIELDS.items():
@@ -115,7 +115,7 @@ def _facet_payload(session: Session, filtered: Select[CanonicalToolCache]) -> Ma
     return catalog_facets.dynamic_payload(session, filtered)
 
 
-def _departs_from_published_populations(params: Mapping[str, str]) -> bool:
+def _departs_from_published_populations(params: Mapping[str, str | int]) -> bool:
     """Whether this request narrows the catalog past any published aggregate.
 
     `include_archived` is deliberately absent. It chooses between the two
@@ -133,7 +133,7 @@ def _departs_from_published_populations(params: Mapping[str, str]) -> bool:
     return any(_values(params, f"{field}__term") for field in FACET_FIELDS)
 
 
-def _has_catalog_filters(params: Mapping[str, str]) -> bool:
+def _has_catalog_filters(params: Mapping[str, str | int]) -> bool:
     """Whether this request departs from the default catalog view.
 
     Wider than `_departs_from_published_populations` by exactly
@@ -144,12 +144,12 @@ def _has_catalog_filters(params: Mapping[str, str]) -> bool:
     return _departs_from_published_populations(params) or include_archived(params)
 
 
-def _include_facets(params: Mapping[str, str]) -> bool:
+def _include_facets(params: Mapping[str, str | int]) -> bool:
     return str(params.get("include_facets", "true")).strip().casefold() not in {"0", "false", "no"}
 
 
 def _facets_for(
-    session: Session, filtered: Select[CanonicalToolCache], params: Mapping[str, str]
+    session: Session, filtered: Select[CanonicalToolCache], params: Mapping[str, str | int]
 ) -> Mapping[str, object]:
     if not _departs_from_published_populations(params):
         cached = catalog_facets.cached_global_payload(session, include_archived=include_archived(params))
@@ -180,7 +180,7 @@ def _with_related_artifacts(
     return result
 
 
-def search_payload(params: Mapping[str, str]) -> dict[str, object]:
+def search_payload(params: Mapping[str, str | int]) -> dict[str, object]:
     """Return a Toolhub-compatible, filtered and paginated local search page."""
     # Bounded because this is a SQL OFFSET over the ordered canonical table, so
     # the cost tracks the page number rather than the page size.
@@ -233,7 +233,7 @@ def search_payload(params: Mapping[str, str]) -> dict[str, object]:
     }
 
 
-def facet_search_payload(params: Mapping[str, str]) -> dict[str, object]:
+def facet_search_payload(params: Mapping[str, str | int]) -> dict[str, object]:
     """Return exact facets independently so card first paint never waits for aggregation."""
     filtered = _filtered_statement(params)
     with db.session_scope() as session:
@@ -400,7 +400,9 @@ def _cached_rows(path: str) -> list[dict[str, object]]:
     return rows
 
 
-def collection_payload(path: str, params: Mapping[str, str], *, include_replica: bool = True) -> dict[str, object]:
+def collection_payload(
+    path: str, params: Mapping[str, str | int], *, include_replica: bool = True
+) -> dict[str, object]:
     rows = _cached_rows(path)
     if path == "/api/lists/" and str(params.get("featured") or "").casefold() == "true":
         rows = [row for row in rows if row.get("featured") is True]
