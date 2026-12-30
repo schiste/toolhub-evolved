@@ -7,6 +7,8 @@ own blueprint. Helpers still shared with other families are reached as
 reloading backend.v1 keeps working.
 """
 
+from collections.abc import Mapping
+
 from flask import Blueprint, Response, jsonify, request
 from sqlalchemy import select
 
@@ -43,7 +45,7 @@ UPSTREAM = "https://toolhub.wikimedia.org"
 RESOURCE_PATH_PARTS = 2
 
 
-def _local_json(payload: dict, *, status: int = 200, cache: bool = True) -> Response:
+def _local_json(payload: Mapping[str, object], *, status: int = 200, cache: bool = True) -> Response:
     response = jsonify(payload)
     response.status_code = status
     response.headers["Cache-Control"] = "public, max-age=30, stale-if-error=86400" if cache else "no-store"
@@ -89,9 +91,12 @@ def v1_catalog_read(path: str) -> Response:  # noqa: PLR0911 - explicit compatib
     """Serve Toolhub-compatible reads without network I/O on the request path."""
     normalized = path.strip("/")
     if normalized == "search/tools":
-        payload = catalog_read.search_payload(request.args)
-        has_related = any(row and "related_artifacts" in row for row in payload.get("results", ()))
-        return _local_json(payload, cache=not has_related)
+        search = catalog_read.search_payload(request.args)
+        results = search.get("results", [])
+        cacheable = isinstance(results, list) and all(
+            row is None or (isinstance(row, dict) and "related_artifacts" not in row) for row in results
+        )
+        return _local_json(search, cache=cacheable)
     if normalized == "search/facets":
         return _local_json(catalog_read.facet_search_payload(request.args))
     if normalized == "ui/home":
@@ -213,7 +218,7 @@ def v1_catalog_curation_create(name: str) -> Response:
             object_type="catalog-curations",
             object_key=str(row.id),
             official_status=SYNC_EVOLVED_REAL,
-            payload=item,
+            payload=dict(item),
         )
     response = jsonify({"ok": True, "source": SOURCE_LOCAL, "syncStatus": SYNC_EVOLVED_REAL, "item": item})
     response.status_code = 201
@@ -309,10 +314,11 @@ def v1_catalog_owner_edit_create(name: str) -> Response:  # noqa: PLR0911 - fail
             context = wiki_user_script_edits.owner_edit_context(
                 s, signed_user, canonical, identity_matches=wiki_client.user_identity_matches
             )
-            if not context["canEdit"]:
+            proof = context.get("ownerProof")
+            if context["canEdit"] is not True or not isinstance(proof, dict) or not proof:
                 return common.deny(common.HTTP_FORBIDDEN, "verified Wikimedia ownership of this script is required")
             now = utcnow()
-            owner_proof = dict(context["ownerProof"])
+            owner_proof = dict(proof)
             owner_proof["verifiedAt"] = now.isoformat(timespec="seconds") + "Z"
             record = canonical.record if isinstance(canonical.record, dict) else {}
             base_values = {field: record.get(field) for field in patch}
@@ -339,7 +345,7 @@ def v1_catalog_owner_edit_create(name: str) -> Response:  # noqa: PLR0911 - fail
                 object_type="catalog-curations",
                 object_key=str(row.id),
                 official_status=SYNC_EVOLVED_REAL,
-                payload=item,
+                payload=dict(item),
             )
     except WikimediaAPIError:
         return common.deny(common.HTTP_BAD_GATEWAY, "Wikimedia identity verification is unavailable")

@@ -1165,3 +1165,34 @@ def test_owner_edit_submission_returns_gateway_error_when_wikimedia_identity_is_
     assert response.get_json()["error"] == "Wikimedia identity verification is unavailable"
     with db.session_scope() as s:
         assert s.query(CatalogCuration).filter_by(tool_name=name).count() == 0
+
+
+@pytest.mark.parametrize("proof", [None, [], "unverified", {}])
+def test_owner_edits_require_structured_proof_even_when_edit_bit_is_true(client, monkeypatch, proof):
+    from backend import wiki_user_script_edits
+
+    name = "enwiki-example"
+    add_user_script(name)
+    sign_in(client, add_user())
+    monkeypatch.setattr(
+        wiki_user_script_edits, "owner_edit_context", lambda *args, **kwargs: {"canEdit": True, "ownerProof": proof}
+    )
+    response = client.post(
+        f"/v1/catalog/tools/{name}/owner-edits/",
+        json={"patch": {"title": "Changed"}, "rationale": "Correct the title."},
+        headers={"X-CSRF-Token": "tok"},
+    )
+    assert response.status_code == 403
+    with db.session_scope() as session:
+        assert session.query(CatalogCuration).count() == 0
+
+
+def test_catalog_cache_decision_skips_null_search_placeholders(client, monkeypatch):
+    results = [None, {"name": "alpha"}]
+    monkeypatch.setattr(catalog_read, "search_payload", lambda _params: {"results": results})
+    response = client.get("/v1/catalog/search/tools/")
+    assert response.get_json()["results"] == results
+    assert response.headers["Cache-Control"].startswith("public, ")
+    results.append({"name": "beta", "related_artifacts": []})
+    response = client.get("/v1/catalog/search/tools/")
+    assert response.headers["Cache-Control"] == "no-store"

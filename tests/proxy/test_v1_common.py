@@ -1512,3 +1512,9 @@ def test_health_rejects_non_numeric_included_score():
             [{"includedInScore": True, "score": [], "weight": 1}],
             source_health=None,
         )
+
+
+def test_moderation_serializer_rejects_a_mismatched_kind():
+    row = ToolThanks(id=5, tool_name="sample", user_id=1, created_at=utcnow(), updated_at=utcnow())
+    with pytest.raises(KeyError, match="media"):
+        v1c.moderation_item("media", row)

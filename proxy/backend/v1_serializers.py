@@ -3,10 +3,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, TypedDict
 
 from backend.author_claims import claim_payload as author_claim_payload
 from backend.author_claims import public_key_fingerprint
+from backend.models import ToolHealthTarget, ToolMedia, ToolRecord, ToolThanks
 from backend.sync import (
     REVIEW_APPROVED,
     REVIEW_OPEN,
@@ -26,15 +27,12 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from backend.models import (
+        CatalogCuration,
         CrawlerUrl,
         SourceAnalysisReport,
         ToolAuthorClaim,
         ToolAuthorKey,
-        ToolHealthTarget,
         ToolList,
-        ToolMedia,
-        ToolRecord,
-        ToolThanks,
     )
 
 
@@ -175,33 +173,47 @@ def thanks_payload(row: ToolThanks) -> dict:
     }
 
 
-class _ModerationRow(Protocol):
+class _ModerationItem(TypedDict):
+    """Public moderation envelope with a mutable resource payload."""
+
+    kind: str
     id: int
+    data: dict[str, object]
 
 
-def moderation_item(kind: str, row: _ModerationRow) -> dict:
-    payload_builders = {
-        "catalog-curations": lambda item: {
-            "id": item.id,
-            "toolName": item.tool_name,
-            "patch": item.patch,
-            "rationale": item.rationale,
-            "reviewStatus": item.review_status,
-            "editKind": item.edit_kind or "community",
-            "ownerProof": public_owner_proof(item.owner_proof),
-            "baseValues": item.base_values if isinstance(item.base_values, dict) else {},
-            "baseSourceValues": item.base_source_values if isinstance(item.base_source_values, dict) else {},
-            "createdByUserId": item.created_by_user_id,
-            "createdAt": iso(item.created_at),
-            "modifiedAt": iso(item.modified_at),
-            "reviewedAt": iso(item.reviewed_at),
-        },
-        "tool-records": tool_record_payload,
-        "health-targets": health_target_payload,
-        "media": media_payload,
-        "thanks": thanks_payload,
-    }
-    return {"kind": kind, "id": row.id, "data": payload_builders[kind](row)}
+def moderation_item(
+    kind: str, row: CatalogCuration | ToolRecord | ToolHealthTarget | ToolMedia | ToolThanks
+) -> _ModerationItem:
+    """Serialize a moderation resource using the builder for its model."""
+    data: dict[str, object]
+    if isinstance(row, ToolRecord):
+        expected, data = "tool-records", tool_record_payload(row)
+    elif isinstance(row, ToolHealthTarget):
+        expected, data = "health-targets", health_target_payload(row)
+    elif isinstance(row, ToolMedia):
+        expected, data = "media", media_payload(row)
+    elif isinstance(row, ToolThanks):
+        expected, data = "thanks", thanks_payload(row)
+    else:
+        expected = "catalog-curations"
+        data = {
+            "id": row.id,
+            "toolName": row.tool_name,
+            "patch": row.patch,
+            "rationale": row.rationale,
+            "reviewStatus": row.review_status,
+            "editKind": row.edit_kind or "community",
+            "ownerProof": public_owner_proof(row.owner_proof),
+            "baseValues": row.base_values if isinstance(row.base_values, dict) else {},
+            "baseSourceValues": row.base_source_values if isinstance(row.base_source_values, dict) else {},
+            "createdByUserId": row.created_by_user_id,
+            "createdAt": iso(row.created_at),
+            "modifiedAt": iso(row.modified_at),
+            "reviewedAt": iso(row.reviewed_at),
+        }
+    if kind != expected:
+        raise KeyError(kind)
+    return {"kind": kind, "id": row.id, "data": data}
 
 
 def claim_payload(row: ToolAuthorClaim) -> dict:

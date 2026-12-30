@@ -284,7 +284,7 @@ def _public_moderation_item(session: Session, kind: str, row: _ModerationRow) ->
     if isinstance(row, CatalogCuration) and row.edit_kind == CURATION_KIND_WIKI_USERSCRIPT_OWNER:
         canonical = session.get(CanonicalToolCache, row.tool_name)
         item["data"]["conflictFields"] = catalog_projection.owner_curation_conflicts(canonical, row)
-    return item
+    return dict(item)
 
 
 def _owner_curation_conflict_response(session: Session, row: _ModerationRow, review_status: str) -> Response | None:
