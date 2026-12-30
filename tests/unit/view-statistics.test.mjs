@@ -367,3 +367,17 @@ test("a non-object lens does not replace the combined statistics", () => {
 	const html = statisticsHTML({ ...payload, lenses: { ...payload.lenses, wiki: "invalid" } }, "wiki");
 	assert.match(html, /data-statistics-lens="all"/);
 });
+
+test("an unknown lens control cannot select an arbitrary report key", async () => {
+	window.history.replaceState({}, "", "/statistics?lens=wiki");
+	h.backendGetJson.mockResolvedValue(payload);
+	const view = viewStatistics();
+	document.body.innerHTML = view.html;
+	view.mount();
+	await vi.waitFor(() => assert.ok(document.querySelector(".statistics-lens")));
+	const option = document.querySelector('[data-statistics-lens-option][value="catalog"]');
+	option.value = "unlisted";
+	option.dispatchEvent(new window.Event("change", { bubbles: true }));
+	assert.equal(location.search, "?lens=wiki");
+	assert.ok(document.querySelector('[data-statistics-lens="wiki"]'));
+});

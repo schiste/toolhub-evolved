@@ -142,7 +142,7 @@ const LENS_PARAM = "lens";
  */
 function lensFromLocation(search = globalThis.location.search) {
 	const requested = new URLSearchParams(search).get(LENS_PARAM) || "";
-	return LENSES.some((entry) => entry.key === requested) ? requested : LENS_ALL;
+	return LENSES.find((entry) => entry.key === requested)?.key ?? LENS_ALL;
 }
 
 /**
@@ -390,7 +390,9 @@ function mountStatistics() {
 		if (!payload || !(option instanceof HTMLInputElement) || !option.hasAttribute("data-statistics-lens-option")) {
 			return;
 		}
-		lens = option.value;
+		const selected = LENSES.find((entry) => entry.key === option.value);
+		if (!selected) return;
+		lens = selected.key;
 		rememberLens(lens);
 		root.innerHTML = statisticsHTML(payload, lens);
 		// The radio that was just clicked no longer exists. Without this the

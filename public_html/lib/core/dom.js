@@ -38,12 +38,21 @@ export function hash(str) {
 }
 /** @param {unknown} s */
 export function esc(s) {
-	return String(s ?? "")
-		.replaceAll("&", "&amp;")
-		.replaceAll("<", "&lt;")
-		.replaceAll(">", "&gt;")
-		.replaceAll('"', "&quot;")
-		.replaceAll("'", "&#39;");
+	// Encode exactly the five HTML delimiters in a single pass.
+	return String(s ?? "").replaceAll(/[&<>"']/g, (character) => {
+		switch (character) {
+			case "&":
+				return "&amp;";
+			case "<":
+				return "&lt;";
+			case ">":
+				return "&gt;";
+			case '"':
+				return "&quot;";
+			default:
+				return "&#39;";
+		}
+	});
 }
 /** @param {unknown} u */
 export function normalizeVcsUrl(u) {
