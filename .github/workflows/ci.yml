@@ -164,6 +164,10 @@ jobs:
               run: time python -S tools/check_job_queries.py
             - name: Check SQL and response projections
               run: time python -S tools/check_payloads.py
+            - name: Check catalog and identity projections
+              run: |
+                  time python -S tools/check_catalog_payload.py
+                  time python -S tools/check_people_payload.py
             - name: Check database reads in backend modules
               run: |
                   time python -S tools/check_catalog_queries.py
