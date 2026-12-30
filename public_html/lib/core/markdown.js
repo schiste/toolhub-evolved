@@ -145,15 +145,19 @@ function renderList(lines, start, ordered) {
 	/** @type {string[]} */
 	const items = [];
 	let i = start;
-	// Stryker disable next-line EqualityOperator — at EOF lines[length] is undefined, which matcher() rejects (break), so the `<=` off-by-one is unobservable.
-	while (i < lines.length) {
-		const first = matcher(lines[i]);
+
+	for (let line = lines[i]; line !== undefined; line = lines[i]) {
+		const first = matcher(line);
 		if (!first) break;
 		const itemLines = [first[1]];
 		i++;
-		// Stryker disable next-line ConditionalExpression,EqualityOperator — at EOF lines[length] is undefined and isBlank(undefined) is true, so the `i < length` bound (vs `<=`/true) is unobservable.
-		while (i < lines.length && !isBlank(lines[i]) && !matcher(lines[i]) && !isBlockStart(lines[i])) {
-			itemLines.push(lines[i].trim());
+
+		for (
+			let next = lines[i];
+			next !== undefined && !isBlank(next) && !matcher(next) && !isBlockStart(next);
+			next = lines[i]
+		) {
+			itemLines.push(next.trim());
 			i++;
 		}
 		items.push(`<li>${renderInline(itemLines.join(" "))}</li>`);
@@ -171,18 +175,17 @@ function renderBlocks(escaped) {
 	const out = [];
 	let i = 0;
 
-	// Stryker disable next-line EqualityOperator — at EOF lines[length] is undefined and isBlank(undefined) is true, so the extra `<=` iteration just skips and exits: unobservable.
-	while (i < lines.length) {
-		if (isBlank(lines[i])) {
+	for (let line = lines[i]; line !== undefined; line = lines[i]) {
+		if (isBlank(line)) {
 			i++;
 			continue;
 		}
 
-		if (isFence(lines[i])) {
+		if (isFence(line)) {
 			const code = [];
 			i++;
-			while (i < lines.length && !isFence(lines[i])) {
-				code.push(lines[i]);
+			for (let next = lines[i]; next !== undefined && !isFence(next); next = lines[i]) {
+				code.push(next);
 				i++;
 			}
 			// Stryker disable next-line ConditionalExpression,EqualityOperator — when the fence is unterminated i is already at EOF, so the `<=`/true variants only no-op past end: unobservable.
@@ -191,19 +194,19 @@ function renderBlocks(escaped) {
 			continue;
 		}
 
-		const heading = headingMatch(lines[i]);
-		if (heading) {
+		const heading = headingMatch(line);
+		if (heading?.[1] && heading[2] !== undefined) {
 			const level = heading[1].length;
 			out.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
 			i++;
 			continue;
 		}
 
-		if (blockquoteMatch(lines[i])) {
+		if (blockquoteMatch(line)) {
 			const quote = [];
-			// Stryker disable next-line EqualityOperator — at EOF blockquoteMatch(undefined) is null (break), so the `<=` off-by-one is unobservable.
-			while (i < lines.length) {
-				const quoted = blockquoteMatch(lines[i]);
+
+			for (let next = lines[i]; next !== undefined; next = lines[i]) {
+				const quoted = blockquoteMatch(next);
 				if (!quoted) break;
 				quote.push(quoted[1]);
 				i++;
@@ -213,14 +216,14 @@ function renderBlocks(escaped) {
 			continue;
 		}
 
-		if (unorderedMatch(lines[i])) {
+		if (unorderedMatch(line)) {
 			const rendered = renderList(lines, i, false);
 			out.push(rendered.html);
 			i = rendered.next;
 			continue;
 		}
 
-		if (orderedMatch(lines[i])) {
+		if (orderedMatch(line)) {
 			const rendered = renderList(lines, i, true);
 			out.push(rendered.html);
 			i = rendered.next;
@@ -228,9 +231,9 @@ function renderBlocks(escaped) {
 		}
 
 		const paragraph = [];
-		// Stryker disable next-line ConditionalExpression,EqualityOperator — at EOF lines[length] is undefined and isBlank(undefined) is true, so the `i < length` bound (vs `<=`/true) is unobservable.
-		while (i < lines.length && !isBlank(lines[i]) && !isBlockStart(lines[i])) {
-			paragraph.push(lines[i]);
+
+		for (let next = lines[i]; next !== undefined && !isBlank(next) && !isBlockStart(next); next = lines[i]) {
+			paragraph.push(next);
 			i++;
 		}
 		out.push(`<p>${renderInline(paragraph.join("\n"))}</p>`);

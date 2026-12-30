@@ -170,7 +170,7 @@ function redact(value) {
 	// Drop the remainder of unstructured text at a credential marker. Values
 	// may span words, escaped JSON or several cookie pairs.
 	const safe = value.replaceAll(/(?:https?:\/\/|\/)[^\s"'<>]+/gi, (url) =>
-		url.split(/[?#]/, 1)[0].replace(/^(https?:)?\/\/[^/]*@/i, "$1//")
+		url.replace(/[?#].*/s, "").replace(/^(https?:)?\/\/[^/]*@/i, "$1//")
 	);
 	const marker = safe.search(
 		/(?:authorization|cookie|token|secret|password|csrf|api[-_]?key)["']?\s*[:=]|\bbearer\s/i
@@ -258,7 +258,7 @@ export function initPageDiagnostics() {
 /** @param {string} [path] */
 export function markPageDiagnostics(path = typeof location === "object" ? location.pathname : "/") {
 	pageStartedAt = Date.now();
-	pagePath = path.split(/[?#]/, 1)[0];
+	pagePath = path.replace(/[?#].*/s, "");
 }
 
 export function pageDiagnostics() {

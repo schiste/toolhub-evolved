@@ -182,7 +182,7 @@ function recentOwnerCacheWrite(cache) {
 /** @param {string} name */
 export function recentOwnerCacheGet(name) {
 	const cache = recentOwnerCacheRead();
-	return Object.hasOwn(cache, name) ? cache[name].owner : undefined;
+	return Object.hasOwn(cache, name) ? cache[name]?.owner : undefined;
 }
 /** @param {string} name @param {string} owner */
 export function recentOwnerCacheSet(name, owner) {

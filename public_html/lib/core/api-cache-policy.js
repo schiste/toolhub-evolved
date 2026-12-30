@@ -74,7 +74,7 @@ function apiResourceParts(url) {
 /** @param {string} path */
 function isDetailPath(path) {
 	const parts = apiResourceParts(path);
-	return parts.length === 2 && DETAIL_COLLECTIONS.has(parts[0]) && Boolean(parts[1]);
+	return parts.length === 2 && parts[0] !== undefined && DETAIL_COLLECTIONS.has(parts[0]) && Boolean(parts[1]);
 }
 
 /**
@@ -109,7 +109,7 @@ export function matchesToolCache(url, toolNames) {
 	const path = apiPath(url);
 	if (path === RECENT_COLLECTION_PATH || TOOL_AGGREGATE_PATHS.has(path)) return toolNames.size > 0;
 	const parts = apiResourceParts(url);
-	return parts.length >= 2 && parts[0] === "tools" && toolNames.has(parts[1]);
+	return parts[0] === "tools" && parts[1] !== undefined && toolNames.has(parts[1]);
 }
 
 /**
@@ -120,7 +120,7 @@ export function matchesListCache(url, listIds) {
 	const path = apiPath(url);
 	if (path === RECENT_COLLECTION_PATH || path === LIST_COLLECTION_PATH) return listIds.size > 0;
 	const parts = apiResourceParts(url);
-	return parts.length >= 2 && parts[0] === "lists" && listIds.has(parts[1]);
+	return parts[0] === "lists" && parts[1] !== undefined && listIds.has(parts[1]);
 }
 
 /**
