@@ -1,0 +1,4 @@
+{"module":"public_html.lib.core.tool-validation","symbol":"WIKI_PATTERN","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:y4nrghqepz67buarciafd4l6ym","file":"public_html/lib/core/tool-validation.js"}
+{"module":"public_html.lib.core.tool-validation","symbol":"WIKI_PATTERN.test","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:sdvmpwc6mql6qtfvyz3l3a7jcm","file":"public_html/lib/core/tool-validation.js"}
+{"module":"public_html.lib.core.tool-validation","symbol":"exceedsWikiLimit","kind":"function","node_id":"function:schiste/toolhub-evolved:l4gucrzto7ayy353cg3akr5lbm","file":"public_html/lib/core/tool-validation.js"}
+{"module":"public_html.lib.core.tool-validation","symbol":"isOfficialWikiTarget","kind":"function","node_id":"function:schiste/toolhub-evolved:ofo7g7kemd6pq5i3ykl6sy4e3u","file":"public_html/lib/core/tool-validation.js"}
