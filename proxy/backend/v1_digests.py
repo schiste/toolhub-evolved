@@ -14,7 +14,7 @@ from flask import Blueprint, Response, jsonify, request
 from backend import db, digest_opt_in, digest_repository, identity_graph
 from backend.digest_delivery import public_base_url, read_subscription_token
 from backend.digest_health import status_counts
-from backend.digests import CADENCES, DEFAULT_LANGUAGE, LIFTWING_AUTHOR, WEBSITE_VISIBLE_STATUSES
+from backend.digests import CADENCES, DEFAULT_LANGUAGE, LIFTWING_AUTHOR
 from backend.failure_reporting import report_failure
 from backend.models import (
     DigestEdition,
@@ -89,10 +89,10 @@ def _visible_editions(
     *,
     limit: int = MAX_FEED_EDITIONS,
     offset: int = 0,
-    statuses: tuple[str, ...] = WEBSITE_VISIBLE_STATUSES,
+    feed: bool = False,
 ) -> list[DigestEdition]:
     with db.session_scope() as session:
-        return digest_repository.visible_editions(session, cadence, limit=limit, offset=offset, statuses=statuses)
+        return digest_repository.visible_editions(session, cadence, limit=limit, offset=offset, feed=feed)
 
 
 def _edition_tool_counts(editions: list[DigestEdition]) -> dict[int, int]:
@@ -155,7 +155,7 @@ def digest_feed(cadence: str) -> Response:
     """Serve a full-content RSS 2.0 feed for one digest cadence."""
     if cadence not in CADENCES:
         return Response("Digest feed not found\n", status=HTTP_NOT_FOUND, content_type="text/plain; charset=utf-8")
-    editions = _visible_editions(cadence, statuses=("published",))
+    editions = _visible_editions(cadence, feed=True)
     base = public_base_url()
     items: list[str] = []
     for edition in editions:

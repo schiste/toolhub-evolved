@@ -517,8 +517,10 @@ def facts_for_period(period: Period) -> list[tuple[ToolActivityEvent, dict[str, 
         records = {
             row.tool_name: row.record
             for row in session.execute(
-                select(CanonicalToolCache).where(CanonicalToolCache.tool_name.in_(names or {""}))
-            ).scalars()
+                select(CanonicalToolCache.tool_name, CanonicalToolCache.record).where(
+                    CanonicalToolCache.tool_name.in_(names or {""})
+                )
+            )
         }
         people = _resolved_people_for_tools(session, names)
     return [(event, _tool_facts(event, records.get(event.tool_name), people.get(event.tool_name))) for event in events]

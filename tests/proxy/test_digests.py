@@ -2985,3 +2985,31 @@ def test_digest_rechecks_edition_and_channel_after_lookup(monkeypatch, field, ch
     with db.session_scope() as session:
         assert session.get(DigestDelivery, delivery_id).status == "cancelled"
         assert getattr(session.get(DigestSubscription, subscription_id), field) == changed
+
+
+def test_archive_omits_renderings_and_only_feed_and_detail_read_html(monkeypatch):
+    monkeypatch.setenv("DIGEST_META_BASE_TITLE", "Toolhub/Digest")
+    from sqlalchemy import event
+
+    client = _web_client()
+    edition = _generated_edition(monkeypatch)
+    digests.publish_edition(edition.id, client=FakeWiki())
+    statements = []
+
+    def capture(_conn, _cursor, sql, _params, _context, _many):
+        if "digest_editions" in sql and "digest_editions.title" in sql:
+            statements.append(sql)
+
+    engine = db.engine()
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        for url, html in [("/v1/digests/", False), ("/feeds/digests/daily.xml", True),
+                          ("/v1/digests/daily/2026-08-12/", True)]:
+            statements.clear()
+            assert client.get(url).status_code == 200
+            assert len(statements) == 1
+            query = statements[0]
+            assert ("rendered_html" in query) is html
+            assert all(key not in query for key in ("rendered_wikitext", "rendered_text", "last_error"))
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)

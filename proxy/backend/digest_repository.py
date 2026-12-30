@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import func, select, update
+from sqlalchemy.orm import load_only
 
 from backend.digests import DEFAULT_LANGUAGE, WEBSITE_VISIBLE_STATUSES
 from backend.models import DigestEdition, DigestEditionTool, DigestSubscription, User
@@ -23,12 +24,39 @@ class SubscriptionSettings(NamedTuple):
     domain: str
 
 
+_SUMMARY = (
+    DigestEdition.id,
+    DigestEdition.cadence,
+    DigestEdition.edition_key,
+    DigestEdition.language_code,
+    DigestEdition.period_start,
+    DigestEdition.period_end,
+    DigestEdition.title,
+    DigestEdition.introduction,
+    DigestEdition.published_at,
+    DigestEdition.used_fallback,
+)
+_FEED = (
+    DigestEdition.cadence,
+    DigestEdition.edition_key,
+    DigestEdition.meta_page_url,
+    DigestEdition.published_at,
+    DigestEdition.title,
+    DigestEdition.introduction,
+    DigestEdition.rendered_html,
+)
+
+
 def visible_editions(
-    session: Session, cadence: str | None, *, statuses: tuple[str, ...], limit: int, offset: int
+    session: Session, cadence: str | None, *, limit: int, offset: int, feed: bool = False
 ) -> list[DigestEdition]:
-    statement = select(DigestEdition).where(
-        DigestEdition.status.in_(statuses),
-        DigestEdition.language_code == DEFAULT_LANGUAGE,
+    statement = (
+        select(DigestEdition)
+        .options(load_only(*(_FEED if feed else _SUMMARY), raiseload=True))
+        .where(
+            DigestEdition.status.in_(("published",) if feed else WEBSITE_VISIBLE_STATUSES),
+            DigestEdition.language_code == DEFAULT_LANGUAGE,
+        )
     )
     if cadence:
         statement = statement.where(DigestEdition.cadence == cadence)
@@ -64,7 +92,18 @@ def archive_size(session: Session, cadence: str | None) -> int:
 
 def visible_edition(session: Session, cadence: str, edition_key: str) -> DigestEdition | None:
     return session.execute(
-        select(DigestEdition).where(
+        select(DigestEdition)
+        .options(
+            load_only(
+                *_SUMMARY,
+                DigestEdition.rendered_html,
+                DigestEdition.meta_page_title,
+                DigestEdition.meta_page_url,
+                DigestEdition.model_name,
+                raiseload=True,
+            )
+        )
+        .where(
             DigestEdition.cadence == cadence,
             DigestEdition.edition_key == edition_key,
             DigestEdition.language_code == DEFAULT_LANGUAGE,
@@ -87,6 +126,21 @@ def user_subscriptions(session: Session, uid: int | None) -> list[DigestSubscrip
     return list(
         session.execute(
             select(DigestSubscription)
+            .options(
+                load_only(
+                    DigestSubscription.id,
+                    DigestSubscription.channel,
+                    DigestSubscription.cadence,
+                    DigestSubscription.language_code,
+                    DigestSubscription.wiki_domain,
+                    DigestSubscription.wiki_username,
+                    DigestSubscription.active,
+                    DigestSubscription.confirmed_at,
+                    DigestSubscription.created_at,
+                    DigestSubscription.last_error,
+                    raiseload=True,
+                )
+            )
             .where(DigestSubscription.user_id == uid)
             .order_by(DigestSubscription.created_at, DigestSubscription.id)
         ).scalars()
