@@ -518,6 +518,7 @@ beforeEach(() => {
 	localStorage.clear();
 	document.body.innerHTML = "";
 	for (const fn of Object.values(h)) fn.mockReset();
+	h.demoStoreSet.mockReturnValue(true);
 	h.isNewTool.mockReturnValue(false);
 	h.crawlerUrls.mockReturnValue([]);
 	h.toolNewMap.mockReturnValue({});
@@ -627,7 +628,7 @@ test("mount addtools loads recent local crawler runs", async () => {
 	assert.ok(document.querySelector("[data-crawler-runs]").textContent.includes("2 URLs, 1 added, 0 updated"));
 });
 
-test("mount addtools renders successful crawler runs and ignores run-load failures", async () => {
+test("mount addtools distinguishes empty crawler runs from a failed load", async () => {
 	h.backendGetJson.mockResolvedValueOnce({
 		results: [
 			{ ok: true, urlsCount: 1, added: 1, updated: 1, endedAt: "2026-07-26T11:00:00Z" },
@@ -658,7 +659,7 @@ test("mount addtools renders successful crawler runs and ignores run-load failur
 	r.mount();
 	await tick();
 	assert.ok(
-		document.querySelector("[data-crawler-runs]").textContent.includes("No local crawler runs recorded yet.")
+		document.querySelector("[data-crawler-runs]").textContent.includes("This worker's history is unavailable")
 	);
 });
 
@@ -825,6 +826,23 @@ test("mount create: Toolhub validation fallback stores a local draft with proven
 	assert.equal(h.logActivity.mock.calls.length, 0);
 	assert.equal(h.navigateTo.mock.calls.length, 0);
 	assert.ok(document.querySelector("[data-official-result]").textContent.includes("validation failed"));
+});
+
+test("mount create: blocked storage does not claim a draft was saved", async () => {
+	h.officialWriteAvailable.mockReturnValue(true);
+	h.officialWrite.mockResolvedValue(localFallbackResponse("validation failed"));
+	h.demoStoreSet.mockReturnValue(false);
+	await mountToolForm(null);
+	setVal("tf-name", "new-tool");
+	setVal("tf-title", "New Tool");
+	setVal("tf-url", "https://example.org");
+	document.querySelector("[data-tool-form]").dispatchEvent(new Event("submit", { cancelable: true }));
+	await tick();
+	assert.equal(h.demoStoreSet.mock.calls.length, 1);
+	assert.equal(h.navigateTo.mock.calls.length, 0);
+	const message = document.querySelector("[data-official-result]").textContent;
+	assert.match(message, /validation failed/);
+	assert.doesNotMatch(message, /Saved locally/);
 });
 
 test("mount create: backend transport failure does not create a local draft", async () => {
@@ -1072,6 +1090,13 @@ test("mount edit (existing): revert button clears the demo edit and navigates", 
 	await mountToolForm("my-tool");
 	document.querySelector("[data-tf-revert]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	await tick();
+	assert.equal(h.demoStoreSet.mock.calls.length, 0);
+	assert.equal(h.navigateTo.mock.calls.length, 0);
+	assert.match(document.querySelector("[data-official-result]").textContent, /discard failed/);
+	h.officialWrite.mockResolvedValue({});
+	document.querySelector("[data-tf-revert]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	await tick();
+	assert.equal(h.officialWrite.mock.calls.length, 2);
 	assert.deepEqual(h.officialWrite.mock.calls[0], ["DELETE", "/v1/write/tools/my-tool/fallback/", { kind: "edit" }]);
 	assert.equal(h.demoStoreSet.mock.calls[0][0], DEMO_KEYS.toolEdits);
 	assert.deepEqual(h.demoStoreSet.mock.calls[0][1], {}, "edit entry deleted");
@@ -1118,6 +1143,13 @@ test("mount edit (new tool): delete button removes the submission and navigates"
 	await mountToolForm("brand-new");
 	document.querySelector("[data-tf-delete]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	await tick();
+	assert.equal(h.demoStoreSet.mock.calls.length, 0);
+	assert.equal(h.navigateTo.mock.calls.length, 0);
+	assert.match(document.querySelector("[data-official-result]").textContent, /discard failed/);
+	h.officialWrite.mockResolvedValue({});
+	document.querySelector("[data-tf-delete]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	await tick();
+	assert.equal(h.officialWrite.mock.calls.length, 2);
 	assert.deepEqual(h.officialWrite.mock.calls[0], ["DELETE", "/v1/write/tools/brand-new/fallback/", { kind: "new" }]);
 	assert.equal(h.demoStoreSet.mock.calls[0][0], DEMO_KEYS.toolNew);
 	assert.deepEqual(h.demoStoreSet.mock.calls[0][1], {});
@@ -2093,6 +2125,13 @@ test("mount annotations: signed-in revert discards annotation fallback in Evolve
 	r.mount();
 	document.querySelector("[data-an-revert]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	await tick();
+	assert.equal(h.demoStoreSet.mock.calls.length, 0);
+	assert.equal(h.navigateTo.mock.calls.length, 0);
+	assert.match(document.querySelector("[data-official-result]").textContent, /discard failed/);
+	h.officialWrite.mockResolvedValue({});
+	document.querySelector("[data-an-revert]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	await tick();
+	assert.equal(h.officialWrite.mock.calls.length, 2);
 	assert.deepEqual(h.officialWrite.mock.calls[0], [
 		"DELETE",
 		"/v1/write/tools/my-tool/fallback/",
@@ -2384,4 +2423,16 @@ test("the edit form ignores inherited drafts", async () => {
 	const result = await tf.viewToolForm("my-tool");
 	assert.ok(!result.html.includes("Wrong tool draft"));
 	assert.ok(!result.html.includes("data-tf-revert"));
+});
+
+test("annotation discard stays on the form when local removal fails", async () => {
+	h.getTool.mockResolvedValue(toolFixture("my-tool", { title: "My Tool" }));
+	h.toolAnnosMap.mockReturnValue({ "my-tool": {} });
+	h.demoStoreSet.mockReturnValue(false);
+	const form = await tf.viewAnnotationsEdit("my-tool");
+	document.body.innerHTML = form.html;
+	form.mount();
+	document.querySelector("[data-an-revert]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	assert.equal(h.demoStoreSet.mock.calls.length, 1);
+	assert.equal(h.navigateTo.mock.calls.length, 0);
 });

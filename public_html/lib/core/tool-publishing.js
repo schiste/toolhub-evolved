@@ -15,7 +15,7 @@ function toolPath(name) {
 export function clearLocalAnnotationDraft(name) {
 	const annotations = toolAnnosMap();
 	delete annotations[name];
-	demoStore.set(DEMO_KEYS.toolAnnos, annotations);
+	return demoStore.set(DEMO_KEYS.toolAnnos, annotations);
 }
 
 /** @param {string} name @param {boolean} editing @param {ToolFields} fields */
