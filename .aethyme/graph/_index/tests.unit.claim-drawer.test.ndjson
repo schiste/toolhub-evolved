@@ -1,3 +1,4 @@
+{"module":"tests.unit.claim-drawer.test","symbol":"a claim in progress excludes conflicting actions but leaves close available","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:hemsrn4m3yvrzi7u6tdj3gd4wm","file":"tests/unit/claim-drawer.test.mjs"}
 {"module":"tests.unit.claim-drawer.test","symbol":"assert","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ikjzoxysvkwpsuv4ja345azuiy","file":"tests/unit/claim-drawer.test.mjs"}
 {"module":"tests.unit.claim-drawer.test","symbol":"beforeEach","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nofonqee5cvh2mgrrmum542x7m","file":"tests/unit/claim-drawer.test.mjs"}
 {"module":"tests.unit.claim-drawer.test","symbol":"claim drawer can verify and revoke active proof rows","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:fsn244vm4a7ypwz7ptqd7r5une","file":"tests/unit/claim-drawer.test.mjs"}
