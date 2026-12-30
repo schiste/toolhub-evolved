@@ -8,13 +8,14 @@ import { personHref } from "../lib/core/routing.js";
 
 const PEOPLE_PREVIEW_SIZE = 4;
 
-/** @param {string} query */
-export async function searchPeoplePreview(query) {
+/** @param {string} query @param {AbortSignal} [signal] */
+export async function searchPeoplePreview(query, signal) {
 	const q = query.trim().slice(0, 255);
 	if (!q) return "";
 
 	const directoryHref = `/people?${new URLSearchParams({ q })}`;
-	const directory = await searchCommunity({ q, pageSize: PEOPLE_PREVIEW_SIZE }).catch(() => {
+	const directory = await searchCommunity({ q, pageSize: PEOPLE_PREVIEW_SIZE }, signal).catch(() => {
+		signal?.throwIfAborted();
 		reportFailure("search-people");
 		return null;
 	});

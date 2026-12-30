@@ -153,8 +153,8 @@ function activityStats(activity, toolCount) {
 		.join("")}</dl>`;
 }
 
-/** @param {Profile} person @param {Tool[]} tools */
-function renderPerson(person, tools) {
+/** @param {Profile} person @param {Tool[]} tools @param {string} [canonicalHref] */
+function renderPerson(person, tools, canonicalHref) {
 	const name = person.displayName || t("authors.unknownPerson", "Unknown person");
 	const profile = person.profile;
 	const externalLinks = profileLinks(person);
@@ -198,6 +198,7 @@ function renderPerson(person, tools) {
 			${body}
 		</div>`,
 		mount() {
+			if (canonicalHref) globalThis.history.replaceState({}, "", canonicalHref);
 			$("[data-person-tools-pager]")?.addEventListener("click", (event) => {
 				const button = event.target instanceof Element ? event.target.closest("[data-page]") : null;
 				if (!button || !person.id) return;
@@ -209,8 +210,8 @@ function renderPerson(person, tools) {
 	};
 }
 
-/** @param {DirectoryRow|null} data */
-async function resolvedView(data) {
+/** @param {DirectoryRow|null} data @param {string} [canonicalHref] */
+async function resolvedView(data, canonicalHref) {
 	const person = publicProfile(data);
 	const tools = toolsForPerson(data);
 	for (const tool of tools) {
@@ -227,7 +228,7 @@ async function resolvedView(data) {
 			: [];
 	}
 	await attachEvolvedSummaries(tools, { graceMs: EVOLVED_SUMMARY_GRACE_MS });
-	return renderPerson(person, tools);
+	return renderPerson(person, tools, canonicalHref);
 }
 
 function profileToolPage() {
@@ -274,24 +275,29 @@ function renderDisambiguation(name, resolution) {
 	};
 }
 
-/** Legacy name route; the name is resolved through current identifiers first. @param {string} name */
-export async function viewAuthor(name) {
+/** Legacy name route; the name is resolved through current identifiers first. @param {string} name @param {AbortSignal} [signal] */
+export async function viewAuthor(name, signal) {
 	const context = new URLSearchParams(globalThis.location.search).get("context");
-	const resolution = await resolvePersonHandle(name, context === "attribution" ? { context } : {}).catch(() => {
-		reportFailure("resolve-person");
-		return null;
-	});
+	const resolution = await resolvePersonHandle(name, context === "attribution" ? { context } : {}, signal).catch(
+		() => {
+			signal?.throwIfAborted();
+			reportFailure("resolve-person");
+			return null;
+		}
+	);
+	signal?.throwIfAborted();
 	if (resolution?.status === "resolved" && resolution.person?.id) {
 		const page = profileToolPage();
 		const canonicalHref = `${personHref(resolution.person)}${page > 1 ? `?page=${page}` : ""}`;
-		globalThis.history.replaceState({}, "", canonicalHref);
-		const person = await personById(resolution.person.id, { toolPage: page });
-		return resolvedView(person);
+		const person = await personById(resolution.person.id, { toolPage: page }, signal);
+		signal?.throwIfAborted();
+		return resolvedView(person, canonicalHref);
 	}
 	if (resolution?.status === "ambiguous") return renderDisambiguation(name, resolution);
 	// Toolhub remains canonical and is the final fallback while a newly changed
 	// catalog record is waiting for the local people projection to refresh.
 	const { tools = [], profile, name: displayName } = await toolsByAuthor(name);
+	signal?.throwIfAborted();
 	await attachEvolvedSummaries(tools, { graceMs: EVOLVED_SUMMARY_GRACE_MS });
 	return renderPerson(
 		publicProfile({
@@ -304,15 +310,16 @@ export async function viewAuthor(name) {
 	);
 }
 
-/** Canonical-slug route with immutable public-id compatibility. @param {string} personReference */
-export async function viewPerson(personReference) {
-	const person = await personById(personReference, { toolPage: profileToolPage() });
+/** Canonical-slug route with immutable public-id compatibility. @param {string} personReference @param {AbortSignal} [signal] */
+export async function viewPerson(personReference, signal) {
+	const person = await personById(personReference, { toolPage: profileToolPage() }, signal);
+	signal?.throwIfAborted();
 	if (!person) return resolvedView(null);
-	const canonicalHref = `${personHref(person)}${globalThis.location.search}`;
-	if (globalThis.location.pathname !== personHref(person)) {
-		globalThis.history.replaceState({}, "", canonicalHref);
-	}
-	return resolvedView(person);
+	const path = personHref(person);
+	return resolvedView(
+		person,
+		globalThis.location.pathname === path ? undefined : `${path}${globalThis.location.search}`
+	);
 }
 
 /** @param {string} role @param {boolean} verified */
@@ -834,15 +841,20 @@ function directoryResultControls(state) {
 	</span>`;
 }
 
-export async function viewPeople() {
+/** @param {AbortSignal} [signal] */
+export async function viewPeople(signal) {
 	const state = peopleDirectoryState();
 	let directory;
 	try {
-		directory = await searchCommunity({
-			...state,
-			contributor: state.contributor ? "observed" : ""
-		});
+		directory = await searchCommunity(
+			{
+				...state,
+				contributor: state.contributor ? "observed" : ""
+			},
+			signal
+		);
 	} catch {
+		signal?.throwIfAborted();
 		directory = null;
 	}
 	return {

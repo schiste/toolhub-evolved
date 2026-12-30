@@ -26,7 +26,10 @@ test("people preview displays only up to four public people or accounts with a q
 	});
 	const html = await searchPeoplePreview("  Ada & friends  ");
 	const url = "/v1/community/?q=Ada+%26+friends&page_size=4";
-	assert.deepEqual(backendGetJson.mock.calls, [[url]]);
+	assert.deepEqual(
+		backendGetJson.mock.calls.map(([path]) => path),
+		[url]
+	);
 	assert.match(html, /9 results/);
 	assert.match(html, /href="\/people\/ada%2Flovelace"/);
 	assert.match(html, /Ada &lt;script&gt;/);

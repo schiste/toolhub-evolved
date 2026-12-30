@@ -32,9 +32,9 @@ function isPublicPerson(value) {
 	);
 }
 
-/** @param {string} toolName */
-export async function peopleForTool(toolName) {
-	const data = await backendGetJson(`/v1/people/tools/${encodeURIComponent(toolName)}/`);
+/** @param {string} toolName @param {AbortSignal} [signal] */
+export async function peopleForTool(toolName, signal) {
+	const data = await backendGetJson(`/v1/people/tools/${encodeURIComponent(toolName)}/`, signal);
 	if (!data) return null;
 	const people = data.people ?? [];
 	const unresolvedAttributions = data.unresolvedAttributions ?? [];
@@ -42,14 +42,15 @@ export async function peopleForTool(toolName) {
 	return { ...data, people: people.filter((person) => isPublicPerson(person)), unresolvedAttributions };
 }
 
-/** @param {string} publicId @param {{toolPage?: number, toolPageSize?: number}} [options] */
-export function personById(publicId, options = {}) {
+/** @param {string} publicId @param {{toolPage?: number, toolPageSize?: number}} [options] @param {AbortSignal} [signal] */
+export function personById(publicId, options = {}, signal) {
 	const params = new URLSearchParams();
 	if (options.toolPage && options.toolPage > 1) params.set("tool_page", String(options.toolPage));
 	if (options.toolPageSize) params.set("tool_page_size", String(options.toolPageSize));
-	return backendGetJson(`/v1/people/${encodeURIComponent(publicId)}/${params.size > 0 ? `?${params}` : ""}`).then(
-		(data) => (hasIdentityFields(data) ? data : null)
-	);
+	return backendGetJson(
+		`/v1/people/${encodeURIComponent(publicId)}/${params.size > 0 ? `?${params}` : ""}`,
+		signal
+	).then((data) => (hasIdentityFields(data) ? data : null));
 }
 
 /**
@@ -87,11 +88,12 @@ function directorySection(value) {
 /**
  * Search the public community directory without exposing its backing projections.
  * @param {PeopleDirectorySearch|string} [search]
+ * @param {AbortSignal} [signal]
  */
-export async function searchCommunity(search = {}) {
+export async function searchCommunity(search = {}, signal) {
 	const options = typeof search === "string" ? { q: search } : search;
 	const params = directoryParams(options);
-	const data = await backendGetJson(`/v1/community/${params.size > 0 ? `?${params}` : ""}`);
+	const data = await backendGetJson(`/v1/community/${params.size > 0 ? `?${params}` : ""}`, signal);
 	if (!data) throw new Error("Community directory unavailable");
 	const primaryResults = directoryRows(isJsonArray(data.primaryResults) ? data.primaryResults : data.results);
 	return {
@@ -126,11 +128,12 @@ export async function searchCommunity(search = {}) {
  * Ask the backend to resolve a legacy /by/{name} route under identity policy.
  * @param {string} query
  * @param {{context?: "attribution"}} [options]
+ * @param {AbortSignal} [signal]
  */
-export function resolvePersonHandle(query, options = {}) {
+export function resolvePersonHandle(query, options = {}, signal) {
 	const params = new URLSearchParams({ handle: query });
 	if (options.context) params.set("context", options.context);
-	return backendGetJson(`/v1/people/resolve/?${params}`).then((data) => {
+	return backendGetJson(`/v1/people/resolve/?${params}`, signal).then((data) => {
 		if (!data) return null;
 		const person = data.person;
 		return {

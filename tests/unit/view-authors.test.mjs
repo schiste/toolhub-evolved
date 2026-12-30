@@ -136,6 +136,8 @@ test("viewPerson renders every role with distinct provenance on one tool", async
 	assert.match(view.html, /<dt>Tools with a verified relationship<\/dt><dd>1<\/dd>/);
 	assert.match(view.html, /Maintained by/);
 	assert.match(view.html, /href="\/people\/ada-lovelace-4ced"/);
+	assert.equal(window.location.pathname, "/people");
+	view.mount();
 	assert.equal(window.location.pathname, "/people/ada-lovelace-4ced");
 	assert.equal(h.getToolsByName.mock.calls.length, 0);
 });
@@ -250,6 +252,8 @@ test("viewAuthor resolves one exact handle through the dedicated resolver", asyn
 	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/people/resolve/?handle=Ada");
 	assert.equal(h.backendGetJson.mock.calls[1][0], "/v1/people/person-ada/");
 	assert.equal(view.title, "Ada Lovelace — Toolhub");
+	assert.equal(window.location.pathname, "/people");
+	view.mount();
 	assert.equal(window.location.pathname, "/people/ada-lovelace-4ced");
 	assert.equal(authorIndex.toolsByAuthor.mock.calls.length, 0);
 });
@@ -275,6 +279,8 @@ test("viewAuthor canonicalizes one current attribution handle onto the stable pe
 
 	assert.equal(h.backendGetJson.mock.calls[0][0], "/v1/people/resolve/?handle=Christophe&context=attribution");
 	assert.equal(h.backendGetJson.mock.calls[1][0], "/v1/people/person-christophe/");
+	assert.equal(window.location.pathname, "/by/Christophe");
+	view.mount();
 	assert.equal(window.location.pathname, "/people/christophe-4ced");
 	assert.equal(view.title, "Christophe — Toolhub");
 	assert.doesNotMatch(view.html, /Attributions awaiting identity evidence/);
@@ -684,4 +690,17 @@ test("invalid identity evidence cannot attribute a label to a person", async () 
 	assert.equal(personForRelationshipLabel([person], "Ada", "author"), person);
 	assert.deepEqual(peopleFromRelationships([{ personId: {}, personName: "Not a person", type: "author" }]), []);
 	assert.equal(personForRelationshipLabel([{ ...person, id: [], displayName: "Ada" }], "Ada", "author"), null);
+});
+
+test("superseded author resolution skips profile lookup, fallback and canonicalization", async () => {
+	const controller = new AbortController();
+	const pending = Promise.withResolvers();
+	h.backendGetJson.mockReturnValueOnce(pending.promise);
+	const view = viewAuthor("Ada", controller.signal);
+	controller.abort();
+	pending.resolve({ status: "resolved", person: { id: "ada", displayName: "Ada" } });
+	await assert.rejects(view, { name: "AbortError" });
+	assert.equal(window.location.pathname, "/people");
+	assert.equal(h.backendGetJson.mock.calls.length, 1);
+	assert.equal(authorIndex.toolsByAuthor.mock.calls.length, 0);
 });
