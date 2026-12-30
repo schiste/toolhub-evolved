@@ -19,6 +19,7 @@ let pageStartedAt = Date.now();
 let pagePath = typeof location === "object" ? location.pathname : "/";
 let consoleCaptureReady = false;
 
+/** @returns {Partial<Performance> | null} */
 function perf() {
 	return typeof globalThis.performance === "object" ? globalThis.performance : null;
 }
@@ -266,7 +267,7 @@ function recent(items) {
 
 export function pageDiagnostics() {
 	const navigation = /** @type {PerformanceNavigationTiming | undefined} */ (
-		perf()?.getEntriesByType?.("navigation")?.[0]
+		perf()?.getEntriesByType?.("navigation")[0]
 	);
 	return {
 		url: typeof location === "object" ? location.origin + location.pathname : pagePath,
@@ -301,7 +302,7 @@ export function observeFirstContentPaint() {
 	}
 	/** @param {PerformanceEntry} entry */
 	const recordPaint = (entry) => {
-		if (!entry || entry.name !== "first-contentful-paint") return;
+		if (entry.name !== "first-contentful-paint") return;
 		markFrontendTimingOnce("first-content-paint", { source: "paint", entryType: entry.entryType }, entry.startTime);
 	};
 	for (const entry of p.getEntriesByType("paint")) recordPaint(entry);

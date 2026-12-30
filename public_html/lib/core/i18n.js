@@ -36,7 +36,7 @@ export const BOOT_MESSAGES = Object.freeze({
 
 function storedLocale() {
 	try {
-		return globalThis.localStorage?.getItem(LOCALE_KEY) || "";
+		return globalThis.localStorage.getItem(LOCALE_KEY) || "";
 	} catch {
 		return "";
 	}
@@ -177,7 +177,7 @@ export function pseudoLocalize(text) {
 	let out = "";
 	let lastIndex = 0;
 	for (const match of source.matchAll(BANANA_PARAM)) {
-		const index = match.index ?? 0;
+		const index = match.index;
 		out += pseudoSegment(source.slice(lastIndex, index));
 		out += match[0];
 		lastIndex = index + match[0].length;
@@ -438,7 +438,7 @@ export function tWithElements(key, fallback, ...params) {
 	let out = "";
 	let lastIndex = 0;
 	for (const match of message.matchAll(BANANA_PARAM)) {
-		const index = match.index ?? 0;
+		const index = match.index;
 		const value = params[Number(match[1]) - 1];
 		out += esc(message.slice(lastIndex, index));
 		if (value === undefined) out += esc(match[0]);
@@ -454,7 +454,7 @@ export function tWithElements(key, fallback, ...params) {
  */
 export function setLocale(locale) {
 	try {
-		globalThis.localStorage?.setItem(LOCALE_KEY, String(locale));
+		globalThis.localStorage.setItem(LOCALE_KEY, String(locale));
 	} catch {
 		// Locale persistence is progressive enhancement; the shell must still boot.
 	}

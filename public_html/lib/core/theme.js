@@ -6,7 +6,9 @@
 const THEME_KEY = "toolhub-theme";
 const darkMQ =
 	// Stryker disable next-line ConditionalExpression,LogicalOperator,StringLiteral — the no-DOM/no-matchMedia guard is always true under the (always-present) test DOM, so darkMQ === matchMedia(...) for every variant: equivalent.
-	typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+	typeof window !== "undefined" && typeof window.matchMedia === "function"
+		? window.matchMedia("(prefers-color-scheme: dark)")
+		: null;
 
 export function getThemeChoice() {
 	let v = null;
@@ -49,6 +51,6 @@ export function initTheme() {
 		// Stryker disable next-line StringLiteral — resolve() treats "system" and "" identically (both fall through to the OS-preference branch), so applyTheme("") behaves exactly like applyTheme("system"): equivalent.
 		if (getThemeChoice() === "system") applyTheme("system");
 	};
-	if (darkMQ.addEventListener) darkMQ.addEventListener("change", onChange);
-	else if (darkMQ.addListener) darkMQ.addListener(onChange);
+	if (typeof darkMQ.addEventListener === "function") darkMQ.addEventListener("change", onChange);
+	else if (typeof darkMQ.addListener === "function") darkMQ.addListener(onChange);
 }

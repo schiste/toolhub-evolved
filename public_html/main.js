@@ -124,7 +124,7 @@ function setShellHtml(selector, html) {
 function localizeShell() {
 	for (const node of document.querySelectorAll("[data-i18n]")) {
 		const key = node.getAttribute("data-i18n") || "";
-		node.textContent = tData(key, node.getAttribute("data-i18n-fallback") || node.textContent?.trim() || "");
+		node.textContent = tData(key, node.getAttribute("data-i18n-fallback") || node.textContent.trim());
 	}
 	for (const [target, keyAttr] of SHELL_I18N_ATTRS) {
 		for (const node of document.querySelectorAll(`[${keyAttr}]`)) {
@@ -259,7 +259,9 @@ if (themeToggle) {
 	});
 }
 // While no explicit choice is stored, keep the active highlight in sync with the OS.
-if (window.matchMedia) window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderThemeToggle);
+if (typeof window.matchMedia === "function") {
+	window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", renderThemeToggle);
+}
 
 /* Public API cache refresh toast: stale cached Toolhub data can render first,
    then these events tell users the live refresh is happening in the background. */

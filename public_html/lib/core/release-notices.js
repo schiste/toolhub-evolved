@@ -7,7 +7,7 @@ export const WHATS_NEW_COLLAPSED_KEY = "toolhub-whats-new-collapsed";
 /** @param {string} key @returns {string} */
 function read(key) {
 	try {
-		return globalThis.localStorage?.getItem(key) || "";
+		return globalThis.localStorage.getItem(key) || "";
 	} catch {
 		return "";
 	}
@@ -21,7 +21,7 @@ export function whatsNewNever() {
 /** @returns {boolean} */
 export function whatsNewForced() {
 	try {
-		return new URLSearchParams(globalThis.location?.search || "").get("whats-new") === "1";
+		return new URLSearchParams(typeof location === "undefined" ? "" : location.search).get("whats-new") === "1";
 	} catch {
 		return false;
 	}
@@ -34,24 +34,24 @@ export function whatsNewCollapsed() {
 /** @param {string} id */
 export function markWhatsNewSeen(id) {
 	try {
-		if (id) globalThis.localStorage?.setItem(WHATS_NEW_SEEN_KEY, id);
+		if (id) globalThis.localStorage.setItem(WHATS_NEW_SEEN_KEY, id);
 	} catch {}
 }
 
 export function markWhatsNewCollapsed() {
 	try {
-		globalThis.localStorage?.setItem(WHATS_NEW_COLLAPSED_KEY, "1");
+		globalThis.localStorage.setItem(WHATS_NEW_COLLAPSED_KEY, "1");
 	} catch {}
 }
 
 export function clearWhatsNewCollapsed() {
 	try {
-		globalThis.localStorage?.removeItem(WHATS_NEW_COLLAPSED_KEY);
+		globalThis.localStorage.removeItem(WHATS_NEW_COLLAPSED_KEY);
 	} catch {}
 }
 
 export function disableWhatsNewAutoOpen() {
 	try {
-		globalThis.localStorage?.setItem(WHATS_NEW_NEVER_KEY, "1");
+		globalThis.localStorage.setItem(WHATS_NEW_NEVER_KEY, "1");
 	} catch {}
 }
