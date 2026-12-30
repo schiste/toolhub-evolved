@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from backend import activity_policy, json_boundary
+from backend.failure_reporting import report_failure
 
 if TYPE_CHECKING:
     from collections.abc import Container
@@ -28,6 +29,7 @@ def _published_list_ids() -> frozenset[str]:
 
         return catalog_read.published_list_ids()
     except Exception:  # noqa: BLE001 - an unreadable replica must fail closed, not leak
+        report_failure("activity_privacy.published_list_ids")
         return frozenset()
 
 

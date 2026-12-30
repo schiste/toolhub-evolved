@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import requests
 
 from backend import outbound, toolhub
+from backend.failure_reporting import report_failure
 
 CENTRALAUTH_API_URL = "https://meta.wikimedia.org/w/api.php"
 # Wikimedia's published backpressure mechanisms: decline the request when
@@ -112,6 +113,7 @@ class WikimediaIdentityProvider:
         try:
             status, payload = self.fetcher(expected_id)
         except (OSError, TimeoutError, ValueError, requests.RequestException):
+            report_failure("public_identity.lookup")
             return None
         if status != HTTP_OK or not isinstance(payload, dict):
             return None
@@ -147,6 +149,7 @@ class WikimediaIdentityProvider:
         try:
             status, payload = self.username_fetcher(wanted)
         except (OSError, TimeoutError, ValueError, requests.RequestException):
+            report_failure("public_identity.lookup_username")
             return None
         if status != HTTP_OK or not isinstance(payload, dict):
             return None
@@ -256,6 +259,7 @@ class ToolforgeIdentityProvider:
         try:
             rows = self.lookup(expected_id)
         except (ldap_client.LDAPException, OSError, TimeoutError, ValueError):
+            report_failure("public_identity.lookup_global")
             return None
         exact = []
         for row in rows:
@@ -286,6 +290,7 @@ class ToolforgeIdentityProvider:
         try:
             return bool(self.schema_probe())
         except (ldap_client.LDAPException, OSError, TimeoutError, ValueError):
+            report_failure("public_identity.probe_schema")
             return False
 
     @staticmethod

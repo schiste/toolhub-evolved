@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend import db, toolhub
+from backend.failure_reporting import report_failure
 from backend.models import ListRevisionChange, utcnow
 
 if TYPE_CHECKING:
@@ -140,6 +141,7 @@ def _changes_by_revision(revision_ids: list[int]) -> dict[int, tuple[list[str], 
             stored = session.query(ListRevisionChange).filter(ListRevisionChange.revision_id.in_(revision_ids)).all()
             return {row.revision_id: (list(row.added or []), list(row.removed or [])) for row in stored}
     except SQLAlchemyError:
+        report_failure("list_revisions.changes_by_revision")
         # An enrichment nobody can read costs the reader a tool name, not the
         # page. The generic upstream comment is still rendered underneath.
         return {}

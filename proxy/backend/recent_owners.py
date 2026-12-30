@@ -10,6 +10,7 @@ from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
 
 from backend import canonical_tools, db
+from backend.failure_reporting import report_failure
 from backend.models import ToolOwnerCache, utcnow
 
 OWNER_FRESH_SECONDS = 24 * 60 * 60
@@ -91,6 +92,7 @@ def _cached_owner(tool_name: str) -> OwnerResult | None:
             if row.stale_until > now:
                 return _row_payload(row, stale=True)
     except SQLAlchemyError:
+        report_failure("recent_owners.cached_owner")
         return None
     return None
 
@@ -112,6 +114,7 @@ def _store_owner(tool_name: str, owner: str, *, source: str = "local_catalog", e
         with db.session_scope() as s:
             s.merge(row)
     except SQLAlchemyError:
+        report_failure("recent_owners.store_owner")
         return
 
 
@@ -122,6 +125,7 @@ def _mark_failure(tool_name: str, error: str) -> None:
             if row is not None:
                 row.last_error = error[:OWNER_ERROR_LIMIT]
     except SQLAlchemyError:
+        report_failure("recent_owners.mark_failure")
         return
 
 
@@ -143,8 +147,9 @@ def _fetch_owner(tool_name: str) -> OwnerResult:
         owner = owner_from_tool_record(tool)
         _store_owner(tool_name, owner)
         return OwnerResult(tool_name, owner, "local_catalog", cached=True)
-    except Exception as exc:  # noqa: BLE001 - owner enrichment must never break Recent.
-        return _owner_failure(tool_name, str(exc))
+    except Exception:  # noqa: BLE001 - owner enrichment must never break Recent.
+        report_failure("recent_owners.fetch_owner")
+        return _owner_failure(tool_name, "local catalog read failed")
 
 
 def purge_expired() -> int:
@@ -161,6 +166,7 @@ def purge_expired() -> int:
             result = s.connection().execute(delete(ToolOwnerCache).where(ToolOwnerCache.stale_until <= now))
             return int(result.rowcount or 0)
     except SQLAlchemyError:
+        report_failure("recent_owners.purge_expired")
         return 0
 
 
