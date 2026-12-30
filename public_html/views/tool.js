@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { actionHandler, reportFailure, runTask } from "../lib/core/failures.js";
+import { actionHandler, exclusiveAction, reportFailure, runTask } from "../lib/core/failures.js";
 import {
 	toolViewerContext,
 	toolPanels,
@@ -907,57 +907,71 @@ function mediaPanel(media) {
 function bindOptionalToolPanelEvents(name) {
 	document.querySelector("[data-thanks]")?.addEventListener(
 		"click",
-		actionHandler("tool-thanks", async (event) => {
-			const btn = /** @type {HTMLElement} */ (event.currentTarget);
-			const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-signals-result]"));
-			const thanked = btn.getAttribute("data-thanked") === "1";
-			try {
-				await setToolThanks(name, !thanked);
-				btn.setAttribute("data-thanked", thanked ? "0" : "1");
-				btn.textContent = thanked ? t("tool.thankTool", "Thank this tool") : t("tool.thanked", "Thanks sent");
-				if (out) {
-					out.className = "at__result at__result--ok";
-					out.textContent = thanked
-						? t("tool.thanksRemoved", "Thanks removed.")
-						: t("tool.thanksSaved", "Thanks saved.");
+		exclusiveAction(
+			"tool-thanks",
+			async (event) => {
+				const btn = /** @type {HTMLElement} */ (event.currentTarget);
+				const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-signals-result]"));
+				const thanked = btn.getAttribute("data-thanked") === "1";
+				try {
+					await setToolThanks(name, !thanked);
+					if (!btn.isConnected) return;
+					btn.setAttribute("data-thanked", thanked ? "0" : "1");
+					btn.textContent = thanked
+						? t("tool.thankTool", "Thank this tool")
+						: t("tool.thanked", "Thanks sent");
+					if (out) {
+						out.className = "at__result at__result--ok";
+						out.textContent = thanked
+							? t("tool.thanksRemoved", "Thanks removed.")
+							: t("tool.thanksSaved", "Thanks saved.");
+					}
+				} catch {
+					if (out) {
+						out.className = "at__result at__result--err";
+						out.textContent = t("tool.thanksFailed", "Could not update thanks.");
+					}
 				}
-			} catch {
-				if (out) {
-					out.className = "at__result at__result--err";
-					out.textContent = t("tool.thanksFailed", "Could not update thanks.");
-				}
-			}
-		})
+			},
+			`tool:${name}`
+		)
 	);
 	document.querySelector("[data-media-form]")?.addEventListener(
 		"submit",
-		actionHandler("tool-media", async (event) => {
-			event.preventDefault();
-			const form = /** @type {HTMLElement} */ (event.currentTarget);
-			/** @param {string} selector */
-			const value = (selector) =>
-				/** @type {HTMLInputElement | null} */ (form.querySelector(selector))?.value.trim() || "";
-			const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-media-result]"));
-			try {
-				await submitToolMedia(name, {
-					url: value("[data-media-url]"),
-					license: value("[data-media-license]"),
-					source: value("[data-media-source]")
-				});
-				if (out) {
-					out.className = "at__result at__result--ok";
-					out.textContent = t("tool.mediaSubmitted", "Screenshot submitted for review.");
+		exclusiveAction(
+			"tool-media",
+			async (event) => {
+				event.preventDefault();
+				const form = /** @type {HTMLElement} */ (event.currentTarget);
+				/** @param {string} selector */
+				const value = (selector) =>
+					/** @type {HTMLInputElement | null} */ (form.querySelector(selector))?.value.trim() || "";
+				const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-media-result]"));
+				try {
+					const inputs = [...form.querySelectorAll("input")];
+					const values = inputs.map((input) => input.value);
+					await submitToolMedia(name, {
+						url: value("[data-media-url]"),
+						license: value("[data-media-license]"),
+						source: value("[data-media-source]")
+					});
+					if (!form.isConnected) return;
+					if (out) {
+						out.className = "at__result at__result--ok";
+						out.textContent = t("tool.mediaSubmitted", "Screenshot submitted for review.");
+					}
+					if (inputs.every((input, i) => input.value === values[i])) {
+						for (const input of inputs) input.value = "";
+					}
+				} catch {
+					if (out) {
+						out.className = "at__result at__result--err";
+						out.textContent = t("tool.mediaFailed", "Could not submit screenshot.");
+					}
 				}
-				form.querySelectorAll("input").forEach((input) => {
-					/** @type {HTMLInputElement} */ (input).value = "";
-				});
-			} catch {
-				if (out) {
-					out.className = "at__result at__result--err";
-					out.textContent = t("tool.mediaFailed", "Could not submit screenshot.");
-				}
-			}
-		})
+			},
+			`tool:${name}`
+		)
 	);
 }
 
@@ -1312,7 +1326,8 @@ export async function viewTool(name) {
 	</div>`;
 	function mount() {
 		const mountedPath = window.location.pathname;
-		const stillCurrentTool = () => window.location.pathname === mountedPath;
+		const mountedHeader = document.querySelector(".toolpage__head");
+		const stillCurrentTool = () => mountedHeader?.isConnected && window.location.pathname === mountedPath;
 		runTask(
 			"tool-panels",
 			toolPanels(name).then(({ signals, mediaRows }) => {
@@ -1381,35 +1396,40 @@ export async function viewTool(name) {
 				false
 			);
 		}, 2200);
-		bindToolDelete(name);
+		bindToolDelete(name, stillCurrentTool);
 	}
 	return { title: t("tool.docTitle", "$1 — Toolhub", tool.title), html, mount, styles: [STYLESHEET] };
 }
 
-/** @param {string} name */
-function bindToolDelete(name) {
+/** @param {string} name @param {()=> boolean | undefined} stillCurrentTool */
+function bindToolDelete(name, stillCurrentTool) {
 	document.querySelector("[data-tool-delete]")?.addEventListener(
 		"click",
-		actionHandler("tool-delete", async () => {
-			const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-tool-delete-result]"));
-			if (out) {
-				out.className = "at__result";
-				out.textContent = t("tool.publishingToToolhub", "Publishing to official Toolhub…");
-			}
-			try {
-				await deleteOfficialTool(name);
-				navigateTo("/my-tools");
-			} catch (error) {
+		exclusiveAction(
+			"tool-delete",
+			async () => {
+				const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-tool-delete-result]"));
 				if (out) {
-					out.className = "at__result at__result--err";
-					out.textContent = t(
-						"tool.officialDeleteFailed",
-						"Official Toolhub did not delete the tool: $1",
-						backendErrorExplanation(error)
-					);
+					out.className = "at__result";
+					out.textContent = t("tool.publishingToToolhub", "Publishing to official Toolhub…");
 				}
-			}
-		})
+				try {
+					await deleteOfficialTool(name);
+					if (!stillCurrentTool()) return;
+					navigateTo("/my-tools");
+				} catch (error) {
+					if (out) {
+						out.className = "at__result at__result--err";
+						out.textContent = t(
+							"tool.officialDeleteFailed",
+							"Official Toolhub did not delete the tool: $1",
+							backendErrorExplanation(error)
+						);
+					}
+				}
+			},
+			`tool:${name}`
+		)
 	);
 }
 

@@ -723,7 +723,9 @@ async function mountToolForm(name) {
 function setVal(id, v) {
 	document.querySelector(`#${id}`).value = v;
 }
-function confirmChangeReview() {
+async function confirmChangeReview() {
+	// Let the review-only submit finish before simulating the next user click.
+	await Promise.resolve();
 	const confirm = document.querySelector("[data-change-review-confirm]");
 	assert.ok(confirm, "change review confirmation is visible");
 	confirm.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -935,7 +937,7 @@ test("mount edit: signed-in submit publishes official tool update", async () => 
 	assert.equal(h.officialWrite.mock.calls.length, 0);
 	assert.ok(document.querySelector("[data-change-review]").textContent.includes("Review changes before saving"));
 	assert.ok(document.querySelector("[data-change-review]").textContent.includes("Renamed"));
-	confirmChangeReview();
+	await confirmChangeReview();
 	await tick();
 	assert.deepEqual(h.officialWrite.mock.calls[0], [
 		"PUT",
@@ -972,7 +974,7 @@ test("mount edit: Toolhub validation fallback stores a local edit draft with pro
 	document.querySelector("[data-tool-form]").dispatchEvent(new Event("submit", { cancelable: true }));
 	assert.equal(h.officialWrite.mock.calls.length, 0);
 	assert.ok(document.querySelector("[data-change-review]").textContent.includes("Renamed"));
-	confirmChangeReview();
+	await confirmChangeReview();
 	await tick();
 	assert.deepEqual(h.officialWrite.mock.calls[0].slice(0, 2), ["PUT", "/v1/write/tools/my-tool/"]);
 	assert.equal(h.demoStoreSet.mock.calls[0][0], DEMO_KEYS.toolEdits);
@@ -1910,7 +1912,7 @@ test("mount annotations: signed-in submit publishes official annotations", async
 	document.querySelector("[data-anno-form]").dispatchEvent(new Event("submit", { cancelable: true }));
 	assert.equal(h.officialWrite.mock.calls.length, 0);
 	assert.ok(document.querySelector("[data-change-review]").textContent.includes("Audiences"));
-	confirmChangeReview();
+	await confirmChangeReview();
 	await tick();
 	assert.deepEqual(h.officialWrite.mock.calls[0], [
 		"PUT",
@@ -1957,7 +1959,7 @@ test("mount annotations: Toolhub rejection stores a local annotation fallback", 
 	document.querySelector("[data-anno-form]").dispatchEvent(new Event("submit", { cancelable: true }));
 	assert.equal(h.officialWrite.mock.calls.length, 0);
 	assert.ok(document.querySelector("[data-change-review]").textContent.includes("editor"));
-	confirmChangeReview();
+	await confirmChangeReview();
 	await tick();
 	assert.deepEqual(h.officialWrite.mock.calls[0].slice(0, 2), ["PUT", "/v1/write/tools/my-tool/annotations/"]);
 	assert.equal(h.demoStoreSet.mock.calls[0][0], DEMO_KEYS.toolAnnos);
@@ -1991,7 +1993,7 @@ test("mount annotations: sparse Toolhub fallback shows an unknown-error message"
 	r.mount();
 	setVal("an-aud", "editor");
 	document.querySelector("[data-anno-form]").dispatchEvent(new Event("submit", { cancelable: true }));
-	confirmChangeReview();
+	await confirmChangeReview();
 	await tick();
 	assert.equal(h.demoStoreSet.mock.calls[0][0], DEMO_KEYS.toolAnnos);
 	assert.ok(
@@ -2009,7 +2011,7 @@ test("mount annotations: backend transport failure shows an error without local 
 	r.mount();
 	setVal("an-aud", "editor");
 	document.querySelector("[data-anno-form]").dispatchEvent(new Event("submit", { cancelable: true }));
-	confirmChangeReview();
+	await confirmChangeReview();
 	await tick();
 	assert.deepEqual(h.officialWrite.mock.calls[0].slice(0, 2), ["PUT", "/v1/write/tools/my-tool/annotations/"]);
 	assert.equal(h.demoStoreSet.mock.calls.length, 0);
@@ -2435,4 +2437,44 @@ test("annotation discard stays on the form when local removal fails", async () =
 	document.querySelector("[data-an-revert]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	assert.equal(h.demoStoreSet.mock.calls.length, 1);
 	assert.equal(h.navigateTo.mock.calls.length, 0);
+});
+
+test("tool race: duplicate suggestions invalidate immediately on input before debounce", async () => {
+	vi.useFakeTimers();
+	const pending = Promise.withResolvers();
+	h.getSimilarityIndex.mockReturnValue(pending.promise);
+	h.nearestNeighbors.mockReturnValue([]);
+	await mountToolForm(null);
+	const title = document.querySelector("#tf-title");
+	title.value = "citation";
+	title.dispatchEvent(new Event("input"));
+	await flushDebounce();
+	title.value = "";
+	title.dispatchEvent(new Event("input"));
+	pending.resolve({ tools: [toolFixture("citation-helper", { title: "Citation Helper" })] });
+	await vi.advanceTimersByTimeAsync(1);
+	assert.equal(document.querySelector("[data-dupes]").hidden, true);
+	assert.equal(h.nearestNeighbors.mock.calls.length, 0);
+});
+
+test("tool race: discard excludes retry, releases after rejection, and ignores a detached editor", async () => {
+	h.officialWriteAvailable.mockReturnValue(true);
+	const pending = Promise.withResolvers();
+	h.officialWrite.mockRejectedValueOnce(new Error("try again")).mockReturnValue(pending.promise);
+	h.getTool.mockResolvedValue(toolFixture("my-tool", { title: "T", url: "https://x.example", origin: "api" }));
+	h.toolEditsMap.mockReturnValue({ "my-tool": { syncStatus: "local_fallback" } });
+	await mountToolForm("my-tool");
+	const discard = document.querySelector("[data-tf-revert]");
+	const retry = document.querySelector("[data-tf-retry]");
+	for (let i = 0; i < 10; i++) discard.click();
+	retry.click();
+	await tick();
+	assert.equal(h.officialWrite.mock.calls.length, 1);
+	discard.click();
+	assert.equal(h.officialWrite.mock.calls.length, 2);
+	await mountToolForm(null);
+	pending.resolve({});
+	await tick();
+	assert.equal(h.navigateTo.mock.calls.length, 0);
+	assert.equal(h.demoStoreSet.mock.calls.length, 0);
 });

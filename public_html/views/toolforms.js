@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { actionHandler, reportFailure } from "../lib/core/failures.js";
+import { actionHandler, exclusiveAction, reportFailure } from "../lib/core/failures.js";
 import {
 	registerCrawlerUrl,
 	retryCrawlerRegistration,
@@ -445,7 +445,7 @@ async function confirmToolDiscard(name, kind) {
 	const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
 	try {
 		await discardToolFallback(name, kind);
-		return true;
+		return out.isConnected;
 	} catch (error) {
 		reportFailure("tool-discard");
 		out.className = "at__result at__result--err";
@@ -460,31 +460,37 @@ function setupToolCoreRetry(name) {
 	if (!retry || !name) return;
 	retry.addEventListener(
 		"click",
-		actionHandler("tool-retry", async () => {
-			const kind = retry.getAttribute("data-tf-retry") || "edit";
-			const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
-			out.className = "at__result";
-			out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
-			try {
-				const res = await retryToolPublication(name, kind);
-				if (res?.result === SYNC_STATUS.localFallback) {
-					showToolFallbackResult(
-						out,
-						res,
-						saveLocalToolDraft(name, readToolFormFields(), kind === "edit", lifecycleMeta(res))
+		exclusiveAction(
+			"tool-retry",
+			async () => {
+				const kind = retry.getAttribute("data-tf-retry") || "edit";
+				const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
+				out.className = "at__result";
+				out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
+				try {
+					const fields = readToolFormFields();
+					const res = await retryToolPublication(name, kind);
+					if (!out.isConnected) return;
+					if (res?.result === SYNC_STATUS.localFallback) {
+						showToolFallbackResult(
+							out,
+							res,
+							saveLocalToolDraft(name, fields, kind === "edit", lifecycleMeta(res))
+						);
+						return;
+					}
+					navigateTo(toolHref(name));
+				} catch (error) {
+					out.className = "at__result at__result--err";
+					out.textContent = t(
+						"toolforms.officialWriteFailedNoDraft",
+						"Official Toolhub did not accept the write: $1",
+						backendErrorExplanation(error)
 					);
-					return;
 				}
-				navigateTo(toolHref(name));
-			} catch (error) {
-				out.className = "at__result at__result--err";
-				out.textContent = t(
-					"toolforms.officialWriteFailedNoDraft",
-					"Official Toolhub did not accept the write: $1",
-					backendErrorExplanation(error)
-				);
-			}
-		})
+			},
+			`tool:${name}`
+		)
 	);
 }
 
@@ -494,26 +500,32 @@ function setupAnnotationRetry(name) {
 	if (!retry) return;
 	retry.addEventListener(
 		"click",
-		actionHandler("annotations-retry", async () => {
-			const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
-			out.className = "at__result";
-			out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
-			try {
-				const res = await retryToolPublication(name, "annotations");
-				if (res?.result === SYNC_STATUS.localFallback) {
-					saveAnnotationFallbackResult(name, readAnnotationFormFields(), res, out);
-					return;
+		exclusiveAction(
+			"annotations-retry",
+			async () => {
+				const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
+				out.className = "at__result";
+				out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
+				try {
+					const fields = readAnnotationFormFields();
+					const res = await retryToolPublication(name, "annotations");
+					if (!out.isConnected) return;
+					if (res?.result === SYNC_STATUS.localFallback) {
+						saveAnnotationFallbackResult(name, fields, res, out);
+						return;
+					}
+					navigateTo(toolHref(name));
+				} catch (error) {
+					out.className = "at__result at__result--err";
+					out.textContent = t(
+						"toolforms.officialWriteFailedNoDraft",
+						"Official Toolhub did not accept the write: $1",
+						backendErrorExplanation(error)
+					);
 				}
-				navigateTo(toolHref(name));
-			} catch (error) {
-				out.className = "at__result at__result--err";
-				out.textContent = t(
-					"toolforms.officialWriteFailedNoDraft",
-					"Official Toolhub did not accept the write: $1",
-					backendErrorExplanation(error)
-				);
-			}
-		})
+			},
+			`tool:${name}`
+		)
 	);
 }
 
@@ -527,6 +539,7 @@ function toolhubSignInRequiredMessage() {
  * @param {Record<string, string[]>} [fieldMap]
  */
 function showOfficialWriteFailure(out, error, fieldMap) {
+	if (!out.isConnected) return;
 	const msg = backendErrorExplanation(error);
 	if (fieldMap) applyBackendFieldErrors(error, fieldMap);
 	out.className = "at__result at__result--err";
@@ -592,8 +605,11 @@ function setupDuplicateSuggestions() {
 		if (!indexPromise) indexPromise = getSimilarityIndex();
 		return indexPromise;
 	};
+	let revision = 0;
 	const update = debounce(
 		actionHandler("tool-duplicates", async () => {
+			if (!document.contains(titleEl)) return;
+			const queryRevision = revision;
 			const typedTitle = fieldValue("tf-title");
 			const typedName = normStr(fieldValue("tf-name"));
 			const keywords = fromCsv(fieldValue("tf-keywords"));
@@ -609,6 +625,7 @@ function setupDuplicateSuggestions() {
 				reportFailure("tool-similarity");
 				indexPromise = null;
 			}
+			if (queryRevision !== revision || !document.contains(titleEl)) return;
 			if (!index || !Array.isArray(index.tools)) {
 				renderDuplicates([]);
 				return;
@@ -641,11 +658,17 @@ function setupDuplicateSuggestions() {
 		}),
 		300
 	);
-	titleEl.addEventListener("input", update);
-	keywordsEl.addEventListener("input", update);
+	const changed = () => {
+		revision++;
+		renderDuplicates([]);
+		update();
+	};
+	titleEl.addEventListener("input", changed);
+	keywordsEl.addEventListener("input", changed);
+	document.querySelector("#tf-name")?.addEventListener("input", changed);
 	const typeEl = document.querySelector("#tf-type");
 	// Stryker disable next-line ConditionalExpression: the create form always renders the #tf-type select, so this guard is always true — defensive.
-	if (typeEl) typeEl.addEventListener("change", update);
+	if (typeEl) typeEl.addEventListener("change", changed);
 }
 
 /**
@@ -655,77 +678,86 @@ function setupDuplicateSuggestions() {
 function setupToolCoreSubmit(form, { editing, name, current, changeReview }) {
 	form.addEventListener(
 		"submit",
-		actionHandler("tool-save", async (e) => {
-			e.preventDefault();
-			const title = fieldValue("tf-title");
-			const tname = editing ? name : fieldValue("tf-name");
-			const invalidUrl = validateHttpField("tf-url", t("toolforms.errInvalidUrl", "Enter a valid http(s) URL."), {
-				required: true
-			});
-			const invalidRepo = validateHttpField(
-				"tf-repo",
-				t("toolforms.errInvalidRepoUrl", "Enter a valid http(s) repository URL.")
-			);
-			const invalidToolinfo = editing
-				? null
-				: validateHttpField(
-						"tf-toolinfo-url",
-						t("toolforms.errInvalidCreateToolinfoUrl", "Enter a valid https toolinfo URL."),
-						{ httpsOnly: true }
-					);
-			const invalidWikis = validateWikiTargets("tf-wikis");
-			if (!tname || !title) {
-				/** @type {HTMLElement} */ ($(editing ? "#tf-title" : "#tf-name")).focus();
-				return;
-			}
-			if (invalidUrl || invalidRepo || invalidToolinfo || invalidWikis) {
-				/** @type {HTMLElement} */ (invalidUrl || invalidRepo || invalidToolinfo || invalidWikis).focus();
-				return;
-			}
-			if (!editing && isNewTool(tname)) {
-				setFieldError(
-					"tf-name",
-					t("toolforms.errDuplicateName", "An Evolved-local tool with that name already exists.")
-				);
-				/** @type {HTMLElement} */ ($("#tf-name")).focus();
-				return;
-			}
-			const fields = readToolFormFields();
-			const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
-			const canOfficialWrite = officialWriteAvailable();
-			if (
-				editing &&
-				canOfficialWrite &&
-				!shouldProceedWithFieldChanges(changeReview, toolCoreChangeDescriptors(current, fields), out)
-			) {
-				return;
-			}
-			if (canOfficialWrite) {
-				out.className = "at__result";
-				out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
-				try {
-					const res = await publishTool(tname, editing, fields);
-					if (res?.result === SYNC_STATUS.localFallback) {
-						showToolFallbackResult(
-							out,
-							res,
-							saveLocalToolDraft(tname, fields, editing, lifecycleMeta(res))
-						);
-						return;
+		exclusiveAction(
+			"tool-save",
+			async (e) => {
+				e.preventDefault();
+				const title = fieldValue("tf-title");
+				const tname = editing ? name : fieldValue("tf-name");
+				const invalidUrl = validateHttpField(
+					"tf-url",
+					t("toolforms.errInvalidUrl", "Enter a valid http(s) URL."),
+					{
+						required: true
 					}
-					navigateTo(toolHref(tname));
-					return;
-				} catch (error) {
-					showOfficialWriteFailure(out, error, {
-						"tf-toolinfo-url": ["toolinfo_url", "toolinfoUrl"],
-						"tf-url": ["url"]
-					});
+				);
+				const invalidRepo = validateHttpField(
+					"tf-repo",
+					t("toolforms.errInvalidRepoUrl", "Enter a valid http(s) repository URL.")
+				);
+				const invalidToolinfo = editing
+					? null
+					: validateHttpField(
+							"tf-toolinfo-url",
+							t("toolforms.errInvalidCreateToolinfoUrl", "Enter a valid https toolinfo URL."),
+							{ httpsOnly: true }
+						);
+				const invalidWikis = validateWikiTargets("tf-wikis");
+				if (!tname || !title) {
+					/** @type {HTMLElement} */ ($(editing ? "#tf-title" : "#tf-name")).focus();
 					return;
 				}
-			}
-			out.className = "at__result at__result--err";
-			out.textContent = toolhubSignInRequiredMessage();
-		})
+				if (invalidUrl || invalidRepo || invalidToolinfo || invalidWikis) {
+					/** @type {HTMLElement} */ (invalidUrl || invalidRepo || invalidToolinfo || invalidWikis).focus();
+					return;
+				}
+				if (!editing && isNewTool(tname)) {
+					setFieldError(
+						"tf-name",
+						t("toolforms.errDuplicateName", "An Evolved-local tool with that name already exists.")
+					);
+					/** @type {HTMLElement} */ ($("#tf-name")).focus();
+					return;
+				}
+				const fields = readToolFormFields();
+				const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
+				const canOfficialWrite = officialWriteAvailable();
+				if (
+					editing &&
+					canOfficialWrite &&
+					!shouldProceedWithFieldChanges(changeReview, toolCoreChangeDescriptors(current, fields), out)
+				) {
+					return;
+				}
+				if (canOfficialWrite) {
+					out.className = "at__result";
+					out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
+					try {
+						const res = await publishTool(tname, editing, fields);
+						if (!out.isConnected) return;
+						if (res?.result === SYNC_STATUS.localFallback) {
+							showToolFallbackResult(
+								out,
+								res,
+								saveLocalToolDraft(tname, fields, editing, lifecycleMeta(res))
+							);
+							return;
+						}
+						navigateTo(toolHref(tname));
+						return;
+					} catch (error) {
+						showOfficialWriteFailure(out, error, {
+							"tf-toolinfo-url": ["toolinfo_url", "toolinfoUrl"],
+							"tf-url": ["url"]
+						});
+						return;
+					}
+				}
+				out.className = "at__result at__result--err";
+				out.textContent = toolhubSignInRequiredMessage();
+			},
+			name === null ? "tool-create" : `tool:${name}`
+		)
 	);
 }
 
@@ -838,85 +870,106 @@ export async function viewToolForm(name = null) {
 		if (curation && name !== null) {
 			curation.addEventListener(
 				"click",
-				actionHandler("tool-curation", async () => {
-					const out = /** @type {HTMLElement} */ ($("[data-curation-result]"));
-					const patch = localCurationPatch(cur, readToolFormFields());
-					const rationale = fieldValue("tf-curation-rationale");
-					if (Object.keys(patch).length === 0) {
-						out.className = "at__result at__result--err";
-						out.textContent = t(
-							"toolforms.localCorrectionNoChanges",
-							"Change at least one supported field first."
-						);
-						return;
-					}
-					if (!rationale) {
-						setFieldError(
-							"tf-curation-rationale",
-							t("toolforms.localCorrectionRationaleRequired", "Explain why this correction is needed.")
-						);
-						return;
-					}
-					try {
-						await proposeToolCorrection(name, patch, rationale);
-						out.className = "at__result at__result--ok";
-						out.textContent = t(
-							"toolforms.localCorrectionSubmitted",
-							"Local correction submitted for reviewer approval."
-						);
-					} catch (error) {
-						out.className = "at__result at__result--err";
-						out.textContent = backendErrorExplanation(error);
-					}
-				})
+				exclusiveAction(
+					"tool-curation",
+					async () => {
+						const out = /** @type {HTMLElement} */ ($("[data-curation-result]"));
+						const patch = localCurationPatch(cur, readToolFormFields());
+						const rationale = fieldValue("tf-curation-rationale");
+						if (Object.keys(patch).length === 0) {
+							out.className = "at__result at__result--err";
+							out.textContent = t(
+								"toolforms.localCorrectionNoChanges",
+								"Change at least one supported field first."
+							);
+							return;
+						}
+						if (!rationale) {
+							setFieldError(
+								"tf-curation-rationale",
+								t(
+									"toolforms.localCorrectionRationaleRequired",
+									"Explain why this correction is needed."
+								)
+							);
+							return;
+						}
+						try {
+							await proposeToolCorrection(name, patch, rationale);
+							if (!out.isConnected) return;
+							out.className = "at__result at__result--ok";
+							out.textContent = t(
+								"toolforms.localCorrectionSubmitted",
+								"Local correction submitted for reviewer approval."
+							);
+						} catch (error) {
+							out.className = "at__result at__result--err";
+							out.textContent = backendErrorExplanation(error);
+						}
+					},
+					`tool:${name}`
+				)
 			);
 		}
 		const rev = $("[data-tf-revert]");
 		if (rev && name !== null) {
 			rev.addEventListener(
 				"click",
-				actionHandler("tool-revert", async () => {
-					if (officialWriteAvailable() && !(await confirmToolDiscard(name, "edit"))) return;
-					const m = toolEditsMap();
-					delete m[name];
-					if (!demoStore.set(DEMO_KEYS.toolEdits, m)) return;
-					navigateTo(toolHref(name));
-				})
+				exclusiveAction(
+					"tool-revert",
+					async () => {
+						if (officialWriteAvailable() && !(await confirmToolDiscard(name, "edit"))) return;
+						const m = toolEditsMap();
+						delete m[name];
+						if (!demoStore.set(DEMO_KEYS.toolEdits, m)) return;
+						navigateTo(toolHref(name));
+					},
+					`tool:${name}`
+				)
 			);
 		}
 		const del = $("[data-tf-delete]");
 		if (del && name !== null) {
 			del.addEventListener(
 				"click",
-				actionHandler("tool-remove-draft", async () => {
-					if (officialWriteAvailable() && !(await confirmToolDiscard(name, "new"))) return;
-					const m = toolNewMap();
-					delete m[name];
-					if (!demoStore.set(DEMO_KEYS.toolNew, m)) return;
-					navigateTo("/my-tools");
-				})
+				exclusiveAction(
+					"tool-remove-draft",
+					async () => {
+						if (officialWriteAvailable() && !(await confirmToolDiscard(name, "new"))) return;
+						const m = toolNewMap();
+						delete m[name];
+						if (!demoStore.set(DEMO_KEYS.toolNew, m)) return;
+						navigateTo("/my-tools");
+					},
+					`tool:${name}`
+				)
 			);
 		}
 		const officialDel = $("[data-tf-official-delete]");
 		if (officialDel && name !== null) {
 			officialDel.addEventListener(
 				"click",
-				actionHandler("tool-delete", async () => {
-					const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
-					out.className = "at__result";
-					out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
-					try {
-						await deleteOfficialTool(name);
-						navigateTo("/my-tools");
-					} catch (error) {
-						out.className = "at__result at__result--err";
-						out.textContent = t(
-							"toolforms.officialDeleteFailed",
-							"Official Toolhub did not delete the tool: $1",
-							backendErrorExplanation(error)
-						);
-					}
-				})
+				exclusiveAction(
+					"tool-delete",
+					async () => {
+						const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
+						out.className = "at__result";
+						out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
+						try {
+							await deleteOfficialTool(name);
+							if (!out.isConnected) return;
+							navigateTo("/my-tools");
+						} catch (error) {
+							out.className = "at__result at__result--err";
+							out.textContent = t(
+								"toolforms.officialDeleteFailed",
+								"Official Toolhub did not delete the tool: $1",
+								backendErrorExplanation(error)
+							);
+						}
+					},
+					`tool:${name}`
+				)
 			);
 		}
 		clearHttpErrorWhenValid("tf-url");
@@ -1013,6 +1066,7 @@ async function addToolRegisterCrawlerUrl(url, out) {
 	out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
 	try {
 		const res = await registerCrawlerUrl(url);
+		if (!out.isConnected) return false;
 		const local = res?.local || {};
 		const officialId =
 			local.officialId ??
@@ -1050,6 +1104,7 @@ async function addToolDiscoverToolinfoUrl(url, out, discoveryMisses, renderUrlLi
 	out.textContent = t("toolforms.discoveringToolinfo", "Looking for toolinfo.json…");
 	try {
 		const res = await discoverToolinfo(url);
+		if (!out.isConnected) return null;
 		if (res?.ok && res.toolinfoUrl) {
 			out.textContent =
 				res.method === "sitemap"
@@ -1102,61 +1157,71 @@ function toolinfoControlWorkspace() {
 		if (!form || !result || !challengeBox) return;
 		form.addEventListener(
 			"submit",
-			actionHandler("crawler-challenge", async (event) => {
-				event.preventDefault();
-				const toolName = fieldValue("control-tool-name").trim();
-				const toolinfoUrl = fieldValue("control-toolinfo-url").trim();
-				if (!toolName || !toolinfoUrl) return;
-				result.className = "at__result";
-				result.textContent = t(
-					"toolforms.issuingControlChallenge",
-					"Checking the URL and issuing a challenge…"
-				);
-				try {
-					const response = await startOwnershipChallenge(toolName, toolinfoUrl);
-					const challenge = response?.challenge;
-					if (!challenge?.id || !challenge.token) {
-						throw new Error(
-							t("toolforms.controlChallengeMissing", "The server did not return a usable challenge.")
-						);
-					}
-					challengeBox.hidden = false;
-					challengeBox.innerHTML = `<p><strong>${esc(t("toolforms.controlPublishLabel", "Publish this value in your toolinfo.json:"))}</strong></p>
+			exclusiveAction(
+				"crawler-challenge",
+				async (event) => {
+					event.preventDefault();
+					const toolName = fieldValue("control-tool-name").trim();
+					const toolinfoUrl = fieldValue("control-toolinfo-url").trim();
+					if (!toolName || !toolinfoUrl) return;
+					result.className = "at__result";
+					result.textContent = t(
+						"toolforms.issuingControlChallenge",
+						"Checking the URL and issuing a challenge…"
+					);
+					try {
+						const response = await startOwnershipChallenge(toolName, toolinfoUrl);
+						if (!form.isConnected) return;
+						const challenge = response?.challenge;
+						if (!challenge?.id || !challenge.token) {
+							throw new Error(
+								t("toolforms.controlChallengeMissing", "The server did not return a usable challenge.")
+							);
+						}
+						challengeBox.hidden = false;
+						challengeBox.innerHTML = `<p><strong>${esc(t("toolforms.controlPublishLabel", "Publish this value in your toolinfo.json:"))}</strong></p>
 					<pre><code>${esc(JSON.stringify({ x_toolhub_evolved_verification: { challenge: challenge.token } }, null, 2))}</code></pre>
 					<p class="signin-note">${esc(t("toolforms.controlPublishHint", "Keep the field in the exact URL above, wait for the file to update, then verify it here. The challenge expires in 24 hours."))}</p>
 					${button(t("toolforms.verifyControl", "Verify URL control"), { variant: "primary", type: "button", attrs: `data-control-verify="${esc(String(challenge.id))}"` })}`;
-					result.className = "at__result at__result--ok";
-					result.textContent = t(
-						"toolforms.controlChallengeIssued",
-						"Challenge issued. Publish it in the metadata file, then verify."
-					);
-				} catch (error) {
-					result.className = "at__result at__result--err";
-					result.textContent = backendErrorExplanation(error);
-				}
-			})
+						result.className = "at__result at__result--ok";
+						result.textContent = t(
+							"toolforms.controlChallengeIssued",
+							"Challenge issued. Publish it in the metadata file, then verify."
+						);
+					} catch (error) {
+						result.className = "at__result at__result--err";
+						result.textContent = backendErrorExplanation(error);
+					}
+				},
+				"crawler-proof"
+			)
 		);
 		challengeBox.addEventListener(
 			"click",
-			actionHandler("crawler-verify", async (event) => {
-				const verify = /** @type {HTMLElement} */ (event.target).closest("[data-control-verify]");
-				if (!verify) return;
-				verify.setAttribute("disabled", "disabled");
-				result.className = "at__result";
-				result.textContent = t("toolforms.verifyingControl", "Refetching the metadata file…");
-				try {
-					await verifyOwnershipChallenge(verify.getAttribute("data-control-verify") || "");
-					result.className = "at__result at__result--ok";
-					result.textContent = t(
-						"toolforms.controlVerified",
-						"Verified. This account now has a maintainer claim for this tool based on control of its toolinfo URL."
-					);
-				} catch (error) {
-					verify.removeAttribute("disabled");
-					result.className = "at__result at__result--err";
-					result.textContent = backendErrorExplanation(error);
-				}
-			})
+			exclusiveAction(
+				"crawler-verify",
+				async (event) => {
+					const verify = /** @type {HTMLElement} */ (event.target).closest("[data-control-verify]");
+					if (!verify) return;
+					verify.setAttribute("disabled", "disabled");
+					result.className = "at__result";
+					result.textContent = t("toolforms.verifyingControl", "Refetching the metadata file…");
+					try {
+						await verifyOwnershipChallenge(verify.getAttribute("data-control-verify") || "");
+						if (!verify.isConnected) return;
+						result.className = "at__result at__result--ok";
+						result.textContent = t(
+							"toolforms.controlVerified",
+							"Verified. This account now has a maintainer claim for this tool based on control of its toolinfo URL."
+						);
+					} catch (error) {
+						verify.removeAttribute("disabled");
+						result.className = "at__result at__result--err";
+						result.textContent = backendErrorExplanation(error);
+					}
+				},
+				"crawler-proof"
+			)
 		);
 	}
 	return { html, mount };
@@ -1217,130 +1282,145 @@ export function toolRegistrationWorkspace() {
 				body: `<div data-crawler-runs>${addToolCrawlerRunRows([])}</div>`
 			})}`;
 	function mount() {
+		const list = /** @type {HTMLElement} */ ($("[data-url-list]"));
+		const box = $("[data-crawler-runs]");
 		const renderUrlList = () => {
-			/** @type {HTMLElement} */ ($("[data-url-list]")).innerHTML = addToolUrlRows(discoveryMisses);
+			list.innerHTML = addToolUrlRows(discoveryMisses);
 		};
 		recentCrawlerRuns()
 			.then((rows) => {
-				const box = $("[data-crawler-runs]");
-				if (box) box.innerHTML = addToolCrawlerRunRows(rows);
+				if (box?.isConnected) box.innerHTML = addToolCrawlerRunRows(rows);
 				return undefined;
 			})
 			.catch(() => {
 				reportFailure("crawler-runs");
-				const box = $("[data-crawler-runs]");
-				if (box) box.textContent = t("worker.errorTitle", "This worker's history is unavailable");
+				if (box?.isConnected) box.textContent = t("worker.errorTitle", "This worker's history is unavailable");
 			});
 		control.mount();
 		/** @type {HTMLElement} */ ($("[data-url-form]")).addEventListener(
 			"submit",
-			actionHandler("crawler-register", async (e) => {
-				e.preventDefault();
-				// Stryker disable next-line MethodExpression: #at-url is a type="url" input, which strips surrounding whitespace, so the value is already trimmed — equivalent.
-				const u = /** @type {HTMLInputElement} */ ($input("#at-url")).value.trim();
-				const invalidUrl = validateHttpField(
-					"at-url",
-					t("toolforms.errInvalidToolinfoUrl", "Enter a valid http(s) toolinfo URL.")
-				);
-				if (invalidUrl) {
-					invalidUrl.focus();
-					return;
-				}
-				if (!u) return;
-				const out = /** @type {HTMLElement} */ ($("[data-ingest-result]"));
-				if (!officialWriteAvailable()) {
-					out.className = "at__result at__result--err";
-					out.textContent = toolhubSignInRequiredMessage();
-					return;
-				}
-				const toolinfoUrl = await addToolDiscoverToolinfoUrl(u, out, discoveryMisses, renderUrlList);
-				if (!toolinfoUrl) return;
-				if (!(await addToolRegisterCrawlerUrl(toolinfoUrl, out))) return;
-				/** @type {HTMLInputElement} */ ($input("#at-url")).value = "";
-				clearFieldError("at-url");
-				renderUrlList();
-			})
+			exclusiveAction(
+				"crawler-register",
+				async (e) => {
+					e.preventDefault();
+					// Stryker disable next-line MethodExpression: #at-url is a type="url" input, which strips surrounding whitespace, so the value is already trimmed — equivalent.
+					const u = /** @type {HTMLInputElement} */ ($input("#at-url")).value.trim();
+					const invalidUrl = validateHttpField(
+						"at-url",
+						t("toolforms.errInvalidToolinfoUrl", "Enter a valid http(s) toolinfo URL.")
+					);
+					if (invalidUrl) {
+						invalidUrl.focus();
+						return;
+					}
+					if (!u) return;
+					const out = /** @type {HTMLElement} */ ($("[data-ingest-result]"));
+					if (!officialWriteAvailable()) {
+						out.className = "at__result at__result--err";
+						out.textContent = toolhubSignInRequiredMessage();
+						return;
+					}
+					const toolinfoUrl = await addToolDiscoverToolinfoUrl(u, out, discoveryMisses, renderUrlList);
+					if (!toolinfoUrl || !document.contains(out)) return;
+					if (!(await addToolRegisterCrawlerUrl(toolinfoUrl, out))) return;
+					if (!document.contains(out)) return;
+					const current = /** @type {HTMLInputElement} */ ($input("#at-url"));
+					if (current.value.trim() === u) {
+						current.value = "";
+						clearFieldError("at-url");
+					}
+					renderUrlList();
+				},
+				"crawler-urls"
+			)
 		);
 		/** @type {HTMLElement} */ ($("[data-url-list]")).addEventListener(
 			"click",
-			actionHandler("crawler-action", async (e) => {
-				const retry = /** @type {EventTarget} */ (e.target).closest("[data-url-retry]");
-				if (retry) {
-					const localId = retry.getAttribute("data-url-retry");
-					const url = retry.getAttribute("data-url-retry-url") || "";
+			exclusiveAction(
+				"crawler-action",
+				async (e) => {
+					const retry = /** @type {EventTarget} */ (e.target).closest("[data-url-retry]");
+					if (retry) {
+						const localId = retry.getAttribute("data-url-retry");
+						const url = retry.getAttribute("data-url-retry-url") || "";
+						const out = /** @type {HTMLElement} */ ($("[data-ingest-result]"));
+						if (!localId) return;
+						out.className = "at__result";
+						out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
+						try {
+							const res = await retryCrawlerRegistration(localId);
+							if (!out.isConnected) return;
+							const local = res?.local || {};
+							const officialId =
+								local.officialId ??
+								(res?.result === SYNC_STATUS.official && typeof res.toolhub?.id === "number"
+									? res.toolhub.id
+									: undefined);
+							const meta = lifecycleMeta(res);
+							const parsedLocalId = Number(localId);
+							if (typeof local.localId === "number") meta.localId = local.localId;
+							else if (Number.isFinite(parsedLocalId)) meta.localId = parsedLocalId;
+							crawlerUrlAdd(local.url || url, officialId, meta);
+							out.className =
+								res?.result === SYNC_STATUS.localFallback
+									? "at__result at__result--err"
+									: "at__result at__result--ok";
+							out.textContent =
+								res?.result === SYNC_STATUS.localFallback
+									? t(
+											"toolforms.officialWriteFailed",
+											"Official Toolhub did not accept the write. Saved locally in Evolved instead: $1",
+											backendErrorExplanation(res)
+										)
+									: t("toolforms.officialUrlRegistered", "Registered with official Toolhub.");
+							renderUrlList();
+						} catch (error) {
+							out.className = "at__result at__result--err";
+							out.textContent = t(
+								"toolforms.officialWriteFailedNoDraft",
+								"Official Toolhub did not accept the write: $1",
+								backendErrorExplanation(error)
+							);
+						}
+						return;
+					}
+					const b = /** @type {EventTarget} */ (e.target).closest("[data-url-rm]");
+					if (!b) return;
+					const officialId = b.getAttribute("data-url-id");
+					const localId = b.getAttribute("data-url-local-id");
 					const out = /** @type {HTMLElement} */ ($("[data-ingest-result]"));
-					if (!localId) return;
-					out.className = "at__result";
-					out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
-					try {
-						const res = await retryCrawlerRegistration(localId);
-						const local = res?.local || {};
-						const officialId =
-							local.officialId ??
-							(res?.result === SYNC_STATUS.official && typeof res.toolhub?.id === "number"
-								? res.toolhub.id
-								: undefined);
-						const meta = lifecycleMeta(res);
-						const parsedLocalId = Number(localId);
-						if (typeof local.localId === "number") meta.localId = local.localId;
-						else if (Number.isFinite(parsedLocalId)) meta.localId = parsedLocalId;
-						crawlerUrlAdd(local.url || url, officialId, meta);
-						out.className =
-							res?.result === SYNC_STATUS.localFallback
-								? "at__result at__result--err"
-								: "at__result at__result--ok";
-						out.textContent =
-							res?.result === SYNC_STATUS.localFallback
-								? t(
-										"toolforms.officialWriteFailed",
-										"Official Toolhub did not accept the write. Saved locally in Evolved instead: $1",
-										backendErrorExplanation(res)
-									)
-								: t("toolforms.officialUrlRegistered", "Registered with official Toolhub.");
-						renderUrlList();
-					} catch (error) {
-						out.className = "at__result at__result--err";
-						out.textContent = t(
-							"toolforms.officialWriteFailedNoDraft",
-							"Official Toolhub did not accept the write: $1",
-							backendErrorExplanation(error)
-						);
+					if (officialWriteAvailable() && officialId) {
+						try {
+							await unregisterCrawlerUrl(officialId);
+							if (!out.isConnected) return;
+						} catch (error) {
+							out.className = "at__result at__result--err";
+							out.textContent = t(
+								"toolforms.officialUrlDeleteFailed",
+								"Official Toolhub could not remove the URL: $1",
+								backendErrorExplanation(error)
+							);
+							return;
+						}
+					} else if (officialWriteAvailable() && localId) {
+						try {
+							await discardCrawlerFallback(localId);
+							if (!out.isConnected) return;
+						} catch (error) {
+							out.className = "at__result at__result--err";
+							out.textContent = t(
+								"toolforms.officialUrlDeleteFailed",
+								"Official Toolhub could not remove the URL: $1",
+								backendErrorExplanation(error)
+							);
+							return;
+						}
 					}
-					return;
-				}
-				const b = /** @type {EventTarget} */ (e.target).closest("[data-url-rm]");
-				if (!b) return;
-				const officialId = b.getAttribute("data-url-id");
-				const localId = b.getAttribute("data-url-local-id");
-				const out = /** @type {HTMLElement} */ ($("[data-ingest-result]"));
-				if (officialWriteAvailable() && officialId) {
-					try {
-						await unregisterCrawlerUrl(officialId);
-					} catch (error) {
-						out.className = "at__result at__result--err";
-						out.textContent = t(
-							"toolforms.officialUrlDeleteFailed",
-							"Official Toolhub could not remove the URL: $1",
-							backendErrorExplanation(error)
-						);
-						return;
-					}
-				} else if (officialWriteAvailable() && localId) {
-					try {
-						await discardCrawlerFallback(localId);
-					} catch (error) {
-						out.className = "at__result at__result--err";
-						out.textContent = t(
-							"toolforms.officialUrlDeleteFailed",
-							"Official Toolhub could not remove the URL: $1",
-							backendErrorExplanation(error)
-						);
-						return;
-					}
-				}
-				crawlerUrlDelete(/** @type {string} */ (b.getAttribute("data-url-rm")));
-				renderUrlList();
-			})
+					crawlerUrlDelete(/** @type {string} */ (b.getAttribute("data-url-rm")));
+					renderUrlList();
+				},
+				"crawler-urls"
+			)
 		);
 		/** @type {HTMLElement} */ ($("[data-ingest]")).addEventListener("click", () => {
 			const res = ingestToolinfo(/** @type {HTMLInputElement} */ ($input("#at-json")).value.trim());
@@ -1425,50 +1505,59 @@ ${iconDiagnostic ? `\t\t\t${iconDiagnostic}\n` : ""}\t\t\t<div class="le__action
 		form.addEventListener("change", resetChangeReview);
 		form.addEventListener(
 			"submit",
-			actionHandler("annotations-save", async (e) => {
-				e.preventDefault();
-				const anno = readAnnotationFormFields();
-				const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
-				const canOfficialWrite = officialWriteAvailable();
-				if (canOfficialWrite) {
-					if (!shouldProceedWithFieldChanges(changeReview, annotationChangeDescriptors(cur, anno), out)) {
-						return;
-					}
-					out.className = "at__result";
-					out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
-					try {
-						const res = await publishAnnotations(name, anno);
-						if (res?.result === SYNC_STATUS.localFallback) {
-							saveAnnotationFallbackResult(name, anno, res, out);
+			exclusiveAction(
+				"annotations-save",
+				async (e) => {
+					e.preventDefault();
+					const anno = readAnnotationFormFields();
+					const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
+					const canOfficialWrite = officialWriteAvailable();
+					if (canOfficialWrite) {
+						if (!shouldProceedWithFieldChanges(changeReview, annotationChangeDescriptors(cur, anno), out)) {
 							return;
 						}
-						navigateTo(toolHref(name));
-						return;
-					} catch (error) {
-						const msg = backendErrorExplanation(error);
-						out.className = "at__result at__result--err";
-						out.textContent = t(
-							"toolforms.officialWriteFailedNoDraft",
-							"Official Toolhub did not accept the write: $1",
-							msg
-						);
-						return;
+						out.className = "at__result";
+						out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
+						try {
+							const res = await publishAnnotations(name, anno);
+							if (!out.isConnected) return;
+							if (res?.result === SYNC_STATUS.localFallback) {
+								saveAnnotationFallbackResult(name, anno, res, out);
+								return;
+							}
+							navigateTo(toolHref(name));
+							return;
+						} catch (error) {
+							const msg = backendErrorExplanation(error);
+							out.className = "at__result at__result--err";
+							out.textContent = t(
+								"toolforms.officialWriteFailedNoDraft",
+								"Official Toolhub did not accept the write: $1",
+								msg
+							);
+							return;
+						}
 					}
-				}
-				out.className = "at__result at__result--err";
-				out.textContent = toolhubSignInRequiredMessage();
-			})
+					out.className = "at__result at__result--err";
+					out.textContent = toolhubSignInRequiredMessage();
+				},
+				`tool:${name}`
+			)
 		);
 		setupAnnotationRetry(name);
 		const rev = $("[data-an-revert]");
 		if (rev) {
 			rev.addEventListener(
 				"click",
-				actionHandler("annotations-revert", async () => {
-					if (officialWriteAvailable() && !(await confirmToolDiscard(name, "annotations"))) return;
-					if (!clearLocalAnnotationDraft(name)) return;
-					navigateTo(toolHref(name));
-				})
+				exclusiveAction(
+					"annotations-revert",
+					async () => {
+						if (officialWriteAvailable() && !(await confirmToolDiscard(name, "annotations"))) return;
+						if (!clearLocalAnnotationDraft(name)) return;
+						navigateTo(toolHref(name));
+					},
+					`tool:${name}`
+				)
 			);
 		}
 	}

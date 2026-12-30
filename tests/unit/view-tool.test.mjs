@@ -2034,3 +2034,23 @@ test("viewToolHistory keeps usable revisions when another row is malformed", asy
 	assert.ok(result.html.includes("system</strong>"));
 	assert.ok(!result.html.includes("1970"));
 });
+
+test("tool race: ten delete clicks cannot replay or redirect a remounted detail", async () => {
+	setServerUser("Grace Hopper");
+	h.officialWriteAvailable.mockReturnValue(true);
+	respondWithViewerAudience("tool_manager");
+	h.getTool.mockResolvedValue(toolFixture("delete-me", { title: "Delete Me", origin: "api" }));
+	const pending = Promise.withResolvers();
+	h.officialWrite.mockReturnValue(pending.promise);
+	const view = await tool.viewTool("delete-me");
+	document.body.innerHTML = view.html;
+	view.mount();
+	for (let i = 0; i < 10; i++) document.querySelector("[data-tool-delete]").click();
+	document.body.innerHTML = view.html;
+	view.mount();
+	document.querySelector("[data-tool-delete]").click();
+	pending.resolve({});
+	await tick();
+	assert.equal(h.officialWrite.mock.calls.length, 1);
+	assert.equal(h.navigateTo.mock.calls.length, 0);
+});
