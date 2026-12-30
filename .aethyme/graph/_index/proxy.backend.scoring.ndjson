@@ -1,0 +1,7 @@
+{"module":"proxy.backend.scoring","symbol":"HEALTH_GRADE_ATTENTION","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:3p44h43kueyy2xawdy5aeaimgi","file":"proxy/backend/scoring.py"}
+{"module":"proxy.backend.scoring","symbol":"HEALTH_GRADE_GOOD","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:lzqlqqsemiqsbocab5rnyqti6u","file":"proxy/backend/scoring.py"}
+{"module":"proxy.backend.scoring","symbol":"HEALTH_GRADE_STRONG","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:j4ip2lsiljgyorrz2t63czwljy","file":"proxy/backend/scoring.py"}
+{"module":"proxy.backend.scoring","symbol":"bounded_score","kind":"function","node_id":"function:schiste/toolhub-evolved:cyklw4cus57n5xqelws6hovwea","file":"proxy/backend/scoring.py"}
+{"module":"proxy.backend.scoring","symbol":"max","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4gxs2btxnp3bus76bh54ui4ft4","file":"proxy/backend/scoring.py"}
+{"module":"proxy.backend.scoring","symbol":"min","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bsw2gfe6oxh6o3ghy3jith5mhq","file":"proxy/backend/scoring.py"}
+{"module":"proxy.backend.scoring","symbol":"score_grade","kind":"function","node_id":"function:schiste/toolhub-evolved:4gyhdc6dnwzjvxza54xzxgr4um","file":"proxy/backend/scoring.py"}
