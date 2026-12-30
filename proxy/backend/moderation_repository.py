@@ -3,7 +3,7 @@
 
 from typing import TypeAlias
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from backend.models import (
@@ -19,7 +19,8 @@ from backend.models import (
 )
 from backend.sync import REVIEW_PENDING, VISIBILITY_PUBLIC
 
-MODERATION_MODELS = {
+ModerationRow: TypeAlias = CatalogCuration | ToolRecord | ToolHealthTarget | ToolMedia | ToolThanks
+MODERATION_MODELS: dict[str, type[ModerationRow]] = {
     "catalog-curations": CatalogCuration,
     "tool-records": ToolRecord,
     "health-targets": ToolHealthTarget,
@@ -27,11 +28,14 @@ MODERATION_MODELS = {
     "thanks": ToolThanks,
 }
 
-ModerationRow: TypeAlias = CatalogCuration | ToolRecord | ToolHealthTarget | ToolMedia | ToolThanks
-
 
 def moderation_row(s: Session, kind: str, item_id: int) -> ModerationRow | None:
-    row = s.get(MODERATION_MODELS[kind], item_id)
+    model = MODERATION_MODELS[kind]
+    if s.get_bind().dialect.name == "sqlite":
+        s.execute(
+            update(model).where(model.id == item_id).values(id=model.id).execution_options(synchronize_session=False)
+        )
+    row = s.get(model, item_id, with_for_update=True, populate_existing=True)
     return row if isinstance(row, ModerationRow) else None
 
 

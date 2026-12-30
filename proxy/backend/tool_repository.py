@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 
+from backend.login_repository import lock_user
 from backend.models import (
     SourceAnalysisReport,
     ToolEvent,
@@ -103,11 +104,15 @@ def add_event(s: Session, clean_name: str, event_type: str, uid: int, meta: dict
 
 def viewer_thanks(s: Session, clean_name: str, uid: int) -> ToolThanks | None:
     return s.execute(
-        select(ToolThanks).where(ToolThanks.tool_name == clean_name, ToolThanks.user_id == uid)
+        select(ToolThanks)
+        .where(ToolThanks.tool_name == clean_name, ToolThanks.user_id == uid)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ).scalar_one_or_none()
 
 
 def set_thanks(s: Session, clean_name: str, uid: int, *, active: bool) -> None:
+    lock_user(s, uid)
     row = viewer_thanks(s, clean_name, uid)
     if row is None:
         row = ToolThanks(
@@ -128,13 +133,15 @@ def set_thanks(s: Session, clean_name: str, uid: int, *, active: bool) -> None:
 
 def creator_health_target(s: Session, clean_name: str, uid: int) -> ToolHealthTarget | None:
     return s.execute(
-        select(ToolHealthTarget).where(
-            ToolHealthTarget.tool_name == clean_name, ToolHealthTarget.created_by_user_id == uid
-        )
+        select(ToolHealthTarget)
+        .where(ToolHealthTarget.tool_name == clean_name, ToolHealthTarget.created_by_user_id == uid)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ).scalar_one_or_none()
 
 
 def set_health_target(s: Session, clean_name: str, uid: int, target_url: str) -> ToolHealthTarget:
+    lock_user(s, uid)
     row = creator_health_target(s, clean_name, uid)
     if row is None:
         row = ToolHealthTarget(
