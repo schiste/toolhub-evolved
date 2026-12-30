@@ -16,9 +16,12 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.util import was_deleted
 
 from backend import db
+from backend.failure_reporting import report_failure
 from backend.models import ToolSummaryCache, utcnow
-from backend.sync import SOURCE_LOCAL, SYNC_EVOLVED_REAL, clean_error
+from backend.sync import SOURCE_LOCAL, SYNC_EVOLVED_REAL
 
+REFRESH_FAILED = "Summary refresh failed."
+REFRESH_DELAYED = "Summary refresh delayed by lock contention."
 SUMMARY_FRESH_SECONDS = 30 * 60
 SUMMARY_STALE_SECONDS = 24 * 60 * 60
 # Ceiling on names awaiting a background build. Reads re-queue what is dropped,
@@ -142,7 +145,8 @@ def _cache_meta(row: ToolSummaryCache, status: str) -> dict[str, str]:
         "computedAt": _iso(row.computed_at),
         "expiresAt": _iso(row.expires_at),
         "staleUntil": _iso(row.stale_until),
-        "lastError": row.last_error or "",
+        # Older rows may contain SQL or parameters from raw driver errors.
+        "lastError": REFRESH_FAILED if row.last_error else "",
     }
 
 
@@ -288,12 +292,12 @@ def _build_one(name: str, build_summary: SummaryBuilder) -> None:
         _build_and_store(s, tool_name=name, row=row, build_summary=build_summary, now=now)
 
 
-def _record_lock_failure(name: str, error: BaseException) -> None:
-    """Note on one tool that it lost its lock race, without touching the others."""
+def _record_failure(name: str, message: str) -> None:
+    """Record a fixed public message on the failed tool only."""
     with db.session_scope() as s:
         row = s.get(ToolSummaryCache, name)
         if row is not None:
-            row.last_error = clean_error(str(error))
+            row.last_error = message
 
 
 def refresh(names: list[str], build_summary: SummaryBuilder) -> int:
@@ -304,11 +308,8 @@ def refresh(names: list[str], build_summary: SummaryBuilder) -> int:
 
     A tool that loses a lock race is retried and then skipped, rather than being
     allowed to end the batch. The names behind it are unrelated tools whose
-    builds would otherwise be dropped untried -- and worse than dropped, since
-    `_refresh_worker` stamps `last_error` on every name it was given, so a
-    single 1205 on the third tool labelled the rest with an error they never
-    hit. Only transient lock errors are absorbed here; anything else still
-    stops the batch, because it is not evidence about one tool alone.
+    builds would otherwise be dropped untried. Only transient lock errors
+    are absorbed here; anything else still stops the batch.
     """
     ordered_names = tuple(dict.fromkeys(names))
     built = 0
@@ -318,7 +319,8 @@ def refresh(names: list[str], build_summary: SummaryBuilder) -> int:
         except SQLAlchemyError as error:
             if not db.is_transient_lock_error(error):
                 raise
-            _record_lock_failure(name, error)
+            report_failure("refresh_summary_lock")
+            _record_failure(name, REFRESH_DELAYED)
             continue
         built += 1
     return built
@@ -327,13 +329,16 @@ def refresh(names: list[str], build_summary: SummaryBuilder) -> int:
 def _refresh_worker(names: tuple[str, ...], build_summary: SummaryBuilder) -> None:
     """Background worker that refreshes stale summaries without blocking readers."""
     try:
-        refresh(list(names), build_summary)
-    except Exception as exc:  # noqa: BLE001 - stale refresh must never affect the request that queued it.
-        with db.session_scope() as s:
-            for name in names:
-                row = s.get(ToolSummaryCache, name)
-                if row is not None:
-                    row.last_error = clean_error(str(exc))
+        for name in names:
+            try:
+                refresh([name], build_summary)
+            except Exception:  # noqa: BLE001 - leave stale summaries available and stop this batch.
+                report_failure("refresh_summary")
+                try:
+                    _record_failure(name, REFRESH_FAILED)
+                except SQLAlchemyError:
+                    report_failure("record_summary_failure")
+                break
     finally:
         with _REFRESH_LOCK:
             _REFRESHING.difference_update(names)

@@ -2718,7 +2718,7 @@ def test_tool_summary_cache_refresh_worker_updates_rows_and_records_errors(monke
     assert submitted == [("expired-tool",), ("queued-tool",), ("error-tool", "missing-tool")]
     with db.session_scope() as s:
         assert s.get(ToolSummaryCache, "queued-tool").summary["health"]["score"] == 88
-        assert s.get(ToolSummaryCache, "error-tool").last_error == "refresh boom"
+        assert s.get(ToolSummaryCache, "error-tool").last_error == "Summary refresh failed."
     assert tool_summaries._REFRESHING == set()
 
 
@@ -6548,7 +6548,10 @@ def test_create_toolinfo_enrichment_handles_invalid_matching_item(monkeypatch):
     }
 
 
-def test_record_create_toolinfo_evidence_handles_no_item_and_provider_failure(client, monkeypatch):
+@pytest.mark.parametrize("fail_during_flush", [False, True])
+def test_record_create_toolinfo_evidence_handles_no_item_and_provider_failure(
+    client, monkeypatch, caplog, fail_during_flush
+):
     uid = add_user(username="schiste")
     with db.session_scope() as s:
         user = s.get(User, uid)
@@ -6560,7 +6563,12 @@ def test_record_create_toolinfo_evidence_handles_no_item_and_provider_failure(cl
             {"url": "https://toolinfo.example/no-item.json", "ok": True},
         )
 
-    def fail_verify(*_args, **_kwargs):
+    def fail_verify(session, owner, **_kwargs):
+        owner.username = "orphan-provider-change"
+        session.flush()
+        if fail_during_flush:
+            session.add(User(wm_sub=owner.wm_sub, username="duplicate"))
+            session.flush()
         msg = "verification backend failed"
         raise RuntimeError(msg)
 
@@ -6574,8 +6582,14 @@ def test_record_create_toolinfo_evidence_handles_no_item_and_provider_failure(cl
             {"name": "my-tool"},
             {"url": "https://toolinfo.example/provider-failure.json", "ok": True},
         )
+        # A failed proof must not prevent further work in the parent transaction.
+        assert s.get(User, uid).username == "schiste"
     with db.session_scope() as s:
         assert s.query(CrawlerUrl).count() == 2
+        assert s.get(User, uid).username == "schiste"
+    assert "verify_create_toolinfo" in caplog.text
+    assert "verification backend failed" not in caplog.text
+    assert ("IntegrityError" if fail_during_flush else "RuntimeError") in caplog.text
 
 
 def test_write_tool_create_fetches_toolinfo_and_records_evidence(client, monkeypatch):
@@ -6694,7 +6708,7 @@ def test_write_tool_create_toolinfo_fetch_failure_keeps_official_create(client, 
         "ok": False,
         "matched": False,
         "enrichedFields": [],
-        "lastError": "temporary crawler outage",
+        "lastError": "toolinfo fetch failed",
     }
     assert "toolinfo_url" not in official_calls[0]
     with db.session_scope() as s:
@@ -6702,7 +6716,7 @@ def test_write_tool_create_toolinfo_fetch_failure_keeps_official_create(client, 
             select(CrawlerUrl).where(CrawlerUrl.url == "https://toolinfo.example/toolinfo.json")
         ).scalar_one()
         assert crawler.sync_status == "sync_error"
-        assert crawler.last_error == "temporary crawler outage"
+        assert crawler.last_error == "toolinfo fetch failed"
 
 
 def test_write_tool_create_toolinfo_no_match_stays_in_local_fallback_response(client, monkeypatch):
@@ -8219,9 +8233,8 @@ def _seed_summary_rows(names):
 
 def test_one_tool_losing_a_lock_race_does_not_drop_the_tools_queued_behind_it(monkeypatch):
     # A batch is unrelated tools that happen to share a worker. Ending it on the
-    # first 1205 loses builds that never contended for anything -- and because
-    # `_refresh_worker` stamps every name it was handed, it also labels them
-    # with an error they never hit.
+    # first 1205 loses builds that never contended for anything. Other names
+    # must not be labelled with a failure they did not encounter.
     _seed_summary_rows(("alpha", "beta", "gamma"))
     attempted = []
 
@@ -8243,7 +8256,7 @@ def test_one_tool_losing_a_lock_race_does_not_drop_the_tools_queued_behind_it(mo
         errors = {row.tool_name: row.last_error for row in s.execute(select(ToolSummaryCache)).scalars()}
     assert errors["alpha"] is None
     assert errors["gamma"] is None
-    assert "1205" in errors["beta"]
+    assert errors["beta"] == "Summary refresh delayed by lock contention."
 
 
 def test_a_failure_that_is_not_a_lock_race_still_stops_the_batch(monkeypatch):
@@ -8540,3 +8553,22 @@ def test_write_retry_annotations_does_not_require_tool_fields(client, monkeypatc
     ]
     with db.session_scope() as session:
         assert session.query(ToolOverlay).count() == 0
+
+
+def test_summary_worker_only_marks_failed_name_and_sanitizes_legacy_metadata(monkeypatch):
+    _seed_summary_rows(("alpha", "beta", "gamma"))
+    with db.session_scope() as s:
+        s.get(ToolSummaryCache, "gamma").last_error = "SELECT secret FROM private_table"
+
+    def build_one(name, _builder):
+        if name == "beta":
+            raise OperationalError("SELECT private FROM users", {}, Exception("boom"))
+
+    monkeypatch.setattr(tool_summaries, "_build_one", build_one)
+    tool_summaries._refresh_worker(("alpha", "beta", "gamma"), lambda _s, _n: {})
+    with db.session_scope() as s:
+        assert s.get(ToolSummaryCache, "alpha").last_error is None
+        assert s.get(ToolSummaryCache, "beta").last_error == "Summary refresh failed."
+        assert s.get(ToolSummaryCache, "gamma").last_error == "SELECT secret FROM private_table"
+    result = tool_summaries.summaries_for(["gamma"], lambda _s, _n: {}, refresh_stale=False)
+    assert result.cache_meta["gamma"]["lastError"] == "Summary refresh failed."
