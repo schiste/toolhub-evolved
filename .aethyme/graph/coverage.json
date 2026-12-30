@@ -3,8 +3,8 @@
   "available": true,
   "source_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
   "indexed_revision": "45aae4f3182340b84529fb44bab6d069a5787686",
-  "source_tree_sha256": "c0ae3f0c84df164275dfdc646c794840b93f7f556edb75dc1d4c055d0cc9daaa",
-  "indexed_tree_sha256": "c0ae3f0c84df164275dfdc646c794840b93f7f556edb75dc1d4c055d0cc9daaa",
+  "source_tree_sha256": "f7a7db11c1bad35d45a391dcc7c14c12976c702d6060888f82619c4ee38f5ad2",
+  "indexed_tree_sha256": "f7a7db11c1bad35d45a391dcc7c14c12976c702d6060888f82619c4ee38f5ad2",
   "engine_version": "0.8.26",
   "coverage_mode": "partial",
   "safe_to_use": false,
@@ -13,29 +13,29 @@
     "unsupported_languages"
   ],
   "files": {
-    "discovered": 855,
-    "eligible": 843,
-    "parsed": 724,
+    "discovered": 858,
+    "eligible": 846,
+    "parsed": 727,
     "partial": 0,
     "unsupported": 7,
     "non_code": 112,
     "excluded": 12
   },
   "bytes": {
-    "discovered": 11986862,
-    "eligible": 11812127,
-    "parsed": 9284826,
+    "discovered": 12014277,
+    "eligible": 11839542,
+    "parsed": 9310857,
     "partial": 0,
     "unsupported": 42107,
-    "non_code": 2485194,
+    "non_code": 2486578,
     "excluded": 174735,
-    "source_read": 11505150
+    "source_read": 11532565
   },
   "by_language": {
     "javascript": {
-      "files": 291,
-      "bytes": 2963059,
-      "parsed": 291,
+      "files": 294,
+      "bytes": 2989090,
+      "parsed": 294,
       "partial": 0,
       "unsupported": 0,
       "non_code": 0,
@@ -52,7 +52,7 @@
     },
     "markdown": {
       "files": 53,
-      "bytes": 1223651,
+      "bytes": 1224942,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -115,7 +115,7 @@
     },
     "yaml": {
       "files": 8,
-      "bytes": 84497,
+      "bytes": 84590,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -126,7 +126,7 @@
   "by_parser": {
     "none": {
       "files": 112,
-      "bytes": 2485194,
+      "bytes": 2486578,
       "parsed": 0,
       "partial": 0,
       "unsupported": 0,
@@ -134,9 +134,9 @@
       "excluded": 0
     },
     "oxc_parser": {
-      "files": 293,
-      "bytes": 2972163,
-      "parsed": 293,
+      "files": 296,
+      "bytes": 2998194,
+      "parsed": 296,
       "partial": 0,
       "unsupported": 0,
       "non_code": 0,
@@ -166,53 +166,53 @@
     "parser_unavailable": 7
   },
   "node_counts_by_kind": {
-    "behavior_test_surface": 4659,
+    "behavior_test_surface": 4671,
     "class": 406,
     "config_value": 1712,
     "credential_operation": 491,
-    "doc_section": 819,
-    "file": 731,
-    "function": 8975,
-    "global_variable": 2984,
+    "doc_section": 820,
+    "file": 734,
+    "function": 8979,
+    "global_variable": 2988,
     "interface": 16,
     "method": 378,
     "non_code_file": 112,
     "proxy_surface": 166,
     "route_surface": 3,
     "type_alias": 2,
-    "unresolved_symbol": 47070
+    "unresolved_symbol": 47112
   },
   "node_counts_by_category": {
-    "callable": 9353,
-    "container": 843,
-    "non_code": 2531,
-    "partial_knowledge": 47070,
-    "sub_symbol": 2984,
-    "surface_flow_node": 5319,
+    "callable": 9357,
+    "container": 846,
+    "non_code": 2532,
+    "partial_knowledge": 47112,
+    "sub_symbol": 2988,
+    "surface_flow_node": 5331,
     "type_defining": 424
   },
   "edge_counts_by_kind": {
     "authorizes": 13,
-    "calls": 39295,
-    "contains": 14914,
+    "calls": 39319,
+    "contains": 14923,
     "defines": 378,
     "documents": 428,
     "exposes": 3,
     "forwards_to": 166,
-    "imports": 7775,
+    "imports": 7793,
     "issues_credential": 65,
     "stores_credential": 25,
-    "tested_by": 4659,
+    "tested_by": 4671,
     "tests": 3141,
     "uses_credential": 352,
-    "validates_credential": 4695
+    "validates_credential": 4707
   },
   "edge_counts_by_category": {
-    "behavioral": 39295,
+    "behavioral": 39319,
     "documentation": 428,
-    "structural": 23067,
-    "surface_flow_edge": 9978,
+    "structural": 23094,
+    "surface_flow_edge": 10002,
     "test": 3141
   },
-  "unit_count": 18286
+  "unit_count": 18309
 }
