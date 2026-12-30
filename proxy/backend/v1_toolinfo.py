@@ -9,21 +9,17 @@ adapter preserves provider patch points for existing integrations.
 import base64
 
 from flask import Blueprint, Response, jsonify
-from sqlalchemy import select
 
 from backend import (
     authz,
     db,
     json_boundary,
+    tool_evidence_repository,
 )
 from backend import v1_common as common
 from backend.author_claims import (
     SIGNATURE_META_KEY,
     canonical_toolinfo_string,
-)
-from backend.models import (
-    ToolAuthorKey,
-    ToolinfoControlChallenge,
 )
 from backend.security import current_user_id, login_required, write_guard
 from backend.toolinfo_control import (
@@ -62,14 +58,7 @@ def v1_toolinfo_control_challenges() -> Response:
     assert uid is not None  # noqa: S101 - login_required guarantees this
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_READ, authz.Resource(owner_user_id=uid))
     with db.session_scope() as s:
-        rows = list(
-            s.execute(
-                select(ToolinfoControlChallenge)
-                .where(ToolinfoControlChallenge.user_id == user.id)
-                .order_by(ToolinfoControlChallenge.created_at.desc(), ToolinfoControlChallenge.id.desc())
-                .limit(50)
-            ).scalars()
-        )
+        rows = tool_evidence_repository.recent_challenges(s, user.id)
         for row in rows:
             if row.status == CHALLENGE_STATUS_PENDING and challenge_expired(row):
                 row.status = CHALLENGE_STATUS_EXPIRED
@@ -111,12 +100,7 @@ def v1_toolinfo_control_challenge_verify(challenge_id: int) -> Response:
     assert uid is not None  # noqa: S101 - write_guard guarantees this
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_WRITE, authz.Resource(owner_user_id=uid))
     with db.session_scope() as s:
-        row = s.execute(
-            select(ToolinfoControlChallenge).where(
-                ToolinfoControlChallenge.id == challenge_id,
-                ToolinfoControlChallenge.user_id == user.id,
-            )
-        ).scalar_one_or_none()
+        row = tool_evidence_repository.owned_challenge(s, user.id, challenge_id)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "ownership challenge not found")
         claim, error = common.verify_control_challenge_record(s, user, row)
@@ -146,13 +130,7 @@ def v1_toolinfo_signing_payload() -> Response:
     if toolinfo is None:
         return common.bad("toolinfo must be one JSON object with a valid name")
     with db.session_scope() as s:
-        key = s.execute(
-            select(ToolAuthorKey).where(
-                common.author_key_owned_by(user),
-                ToolAuthorKey.key_id == key_id,
-                ToolAuthorKey.revoked_at.is_(None),
-            )
-        ).scalar_one_or_none()
+        key = tool_evidence_repository.active_key(s, common.author_key_owned_by(user), key_id)
         if key is None:
             return common.deny(common.HTTP_NOT_FOUND, "active public key not found")
     canonical_payload = canonical_toolinfo_string(toolinfo)

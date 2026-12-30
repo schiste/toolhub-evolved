@@ -10,9 +10,8 @@ from typing import TypeAlias
 from xml.sax.saxutils import escape, quoteattr
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import func, select
 
-from backend import db, identity_graph
+from backend import db, digest_repository, identity_graph
 from backend.digest_delivery import public_base_url, read_subscription_token
 from backend.digest_health import status_counts
 from backend.digests import CADENCES, DEFAULT_LANGUAGE, LIFTWING_AUTHOR, WEBSITE_VISIBLE_STATUSES
@@ -20,7 +19,6 @@ from backend.models import (
     DigestEdition,
     DigestEditionTool,
     DigestSubscription,
-    User,
     utcnow,
 )
 from backend.public_identity import WikimediaIdentityProvider
@@ -94,17 +92,7 @@ def _visible_editions(
     statuses: tuple[str, ...] = WEBSITE_VISIBLE_STATUSES,
 ) -> list[DigestEdition]:
     with db.session_scope() as session:
-        statement = select(DigestEdition).where(
-            DigestEdition.status.in_(statuses),
-            DigestEdition.language_code == DEFAULT_LANGUAGE,
-        )
-        if cadence:
-            statement = statement.where(DigestEdition.cadence == cadence)
-        return list(
-            session.execute(
-                statement.order_by(DigestEdition.period_end.desc(), DigestEdition.id.desc()).offset(offset).limit(limit)
-            ).scalars()
-        )
+        return digest_repository.visible_editions(session, cadence, limit=limit, offset=offset, statuses=statuses)
 
 
 def _edition_tool_counts(editions: list[DigestEdition]) -> dict[int, int]:
@@ -113,12 +101,7 @@ def _edition_tool_counts(editions: list[DigestEdition]) -> dict[int, int]:
     if not edition_ids:
         return {}
     with db.session_scope() as session:
-        rows = session.execute(
-            select(DigestEditionTool.edition_id, func.count())
-            .where(DigestEditionTool.edition_id.in_(edition_ids))
-            .group_by(DigestEditionTool.edition_id)
-        ).all()
-    return {edition_id: int(count) for edition_id, count in rows}
+        return digest_repository.edition_tool_counts(session, edition_ids)
 
 
 @v1_digests_bp.route("/v1/digests/")
@@ -135,17 +118,7 @@ def digest_archive() -> _DigestResponse:
     editions = _visible_editions(cadence, limit=limit, offset=(page - 1) * limit)
     tool_counts = _edition_tool_counts(editions)
     with db.session_scope() as session:
-        total_statement = (
-            select(func.count())
-            .select_from(DigestEdition)
-            .where(
-                DigestEdition.status.in_(WEBSITE_VISIBLE_STATUSES),
-                DigestEdition.language_code == DEFAULT_LANGUAGE,
-            )
-        )
-        if cadence:
-            total_statement = total_statement.where(DigestEdition.cadence == cadence)
-        total = session.execute(total_statement).scalar_one()
+        total = digest_repository.archive_size(session, cadence)
     payload = [_edition_summary_payload(edition, tool_counts.get(edition.id, 0)) for edition in editions]
     return jsonify(
         {
@@ -166,23 +139,10 @@ def digest_archive() -> _DigestResponse:
 def digest_detail(cadence: str, edition_key: str) -> _DigestResponse:
     """Return one published edition by its stable cadence and UTC period key."""
     with db.session_scope() as session:
-        edition = session.execute(
-            select(DigestEdition).where(
-                DigestEdition.cadence == cadence,
-                DigestEdition.edition_key == edition_key,
-                DigestEdition.language_code == DEFAULT_LANGUAGE,
-                DigestEdition.status.in_(WEBSITE_VISIBLE_STATUSES),
-            )
-        ).scalar_one_or_none()
+        edition = digest_repository.visible_edition(session, cadence, edition_key)
         if edition is None:
             return jsonify({"error": "digest edition not found"}), HTTP_NOT_FOUND
-        tools = list(
-            session.execute(
-                select(DigestEditionTool)
-                .where(DigestEditionTool.edition_id == edition.id)
-                .order_by(DigestEditionTool.position, DigestEditionTool.id)
-            ).scalars()
-        )
+        tools = digest_repository.edition_tools(session, edition.id)
         return jsonify(_edition_payload(edition, tools))
 
 
@@ -255,17 +215,11 @@ def _subscription_payload(row: DigestSubscription) -> dict[str, object]:
 def subscriptions_get() -> Response:
     uid = current_user_id()
     with db.session_scope() as session:
-        rows = list(
-            session.execute(
-                select(DigestSubscription)
-                .where(DigestSubscription.user_id == uid)
-                .order_by(DigestSubscription.created_at, DigestSubscription.id)
-            ).scalars()
-        )
+        rows = digest_repository.user_subscriptions(session, uid)
         return jsonify({"subscriptions": [_subscription_payload(row) for row in rows]})
 
 
-def _request_subscription() -> tuple[str, str, str, str]:
+def _request_subscription() -> digest_repository.SubscriptionSettings:
     body = json_object()
     if body is None:
         message = "a JSON object is required"
@@ -283,19 +237,19 @@ def _request_subscription() -> tuple[str, str, str, str]:
         message = "only English subscriptions are available right now"
         raise ValueError(message)
     domain = "meta.wikimedia.org" if channel == "email" else clean_wiki_domain(str(body.get("wikiDomain") or ""))
-    return channel, cadence, language, domain
+    return digest_repository.SubscriptionSettings(channel, cadence, language, domain)
 
 
 @v1_digests_bp.route("/v1/digests/subscriptions/", methods=["POST"])
 @write_guard
 def subscriptions_post() -> tuple[Response, int]:  # noqa: PLR0911 - each upstream/identity failure has a distinct API response
     try:
-        channel, cadence, language, domain = _request_subscription()
+        settings = _request_subscription()
     except (TypeError, ValueError) as exc:
         return jsonify({"error": str(exc)}), HTTP_BAD_REQUEST
     uid = current_user_id()
     with db.session_scope() as session:
-        user = session.get(User, uid)
+        user = digest_repository.subscriber(session, uid)
         # A sign-in resolves this now, but an account that signed in before it
         # did carries a session that never revisits identity, so fall back to
         # the official account projection rather than refusing a signed-in user.
@@ -318,31 +272,16 @@ def subscriptions_post() -> tuple[Response, int]:  # noqa: PLR0911 - each upstre
         _log.error("digest subscription refused: Wikimedia client configuration is invalid")
         return jsonify({"error": f"Wikimedia delivery is misconfigured: {exc}"}), HTTP_SERVER_ERROR
     try:
-        if not wiki.user_identity_matches(domain, identity.username, global_id):
-            return jsonify({"error": f"{identity.username} does not have an account on {domain}"}), HTTP_BAD_REQUEST
+        if not wiki.user_identity_matches(settings.domain, identity.username, global_id):
+            return jsonify(
+                {"error": f"{identity.username} does not have an account on {settings.domain}"}
+            ), HTTP_BAD_REQUEST
     except WikimediaAPIError as exc:
         _log.warning("digest subscription refused: Wikimedia identity check failed")
         return jsonify({"error": clean_error(str(exc)), "code": exc.code}), HTTP_BAD_GATEWAY
     now = utcnow()
     with db.session_scope() as session:
-        subscription = session.execute(
-            select(DigestSubscription).where(
-                DigestSubscription.user_id == uid,
-                DigestSubscription.channel == channel,
-                DigestSubscription.cadence == cadence,
-                DigestSubscription.wiki_domain == domain,
-                DigestSubscription.language_code == language,
-            )
-        ).scalar_one_or_none()
-        if subscription is None:
-            subscription = DigestSubscription(
-                user_id=uid,
-                channel=channel,
-                cadence=cadence,
-                language_code=language,
-                wiki_domain=domain,
-            )
-            session.add(subscription)
+        subscription = digest_repository.get_or_create_subscription(session, uid, settings)
         subscription.wiki_username = identity.username
         subscription.updated_at = now
         subscription.last_error = None
@@ -366,7 +305,7 @@ def _apply_token(action: str) -> _DigestResponse:
     except ValueError as exc:
         return jsonify({"error": str(exc)}), HTTP_BAD_REQUEST
     with db.session_scope() as session:
-        row = session.get(DigestSubscription, subscription_id)
+        row = digest_repository.get_subscription(session, subscription_id)
         if row is None or row.user_id != user_id:
             return jsonify({"error": "subscription not found"}), HTTP_NOT_FOUND
         if action == "confirm":
@@ -394,7 +333,7 @@ def subscriptions_unsubscribe() -> _DigestResponse:
 def subscriptions_delete(subscription_id: int) -> _DigestResponse:
     uid = current_user_id()
     with db.session_scope() as session:
-        row = session.get(DigestSubscription, subscription_id)
+        row = digest_repository.get_subscription(session, subscription_id)
         if row is None or row.user_id != uid:
             return jsonify({"error": "subscription not found"}), HTTP_NOT_FOUND
         row.active = False

@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Archive queries and subscription persistence for digests."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, NamedTuple
+
+from sqlalchemy import func, select
+
+from backend.digests import DEFAULT_LANGUAGE, WEBSITE_VISIBLE_STATUSES
+from backend.models import DigestEdition, DigestEditionTool, DigestSubscription, User
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+
+class SubscriptionSettings(NamedTuple):
+    """Validated subscription identity within a single account."""
+
+    channel: str
+    cadence: str
+    language: str
+    domain: str
+
+
+def visible_editions(
+    session: Session, cadence: str | None, *, statuses: tuple[str, ...], limit: int, offset: int
+) -> list[DigestEdition]:
+    statement = select(DigestEdition).where(
+        DigestEdition.status.in_(statuses),
+        DigestEdition.language_code == DEFAULT_LANGUAGE,
+    )
+    if cadence:
+        statement = statement.where(DigestEdition.cadence == cadence)
+    return list(
+        session.execute(
+            statement.order_by(DigestEdition.period_end.desc(), DigestEdition.id.desc()).offset(offset).limit(limit)
+        ).scalars()
+    )
+
+
+def edition_tool_counts(session: Session, edition_ids: list[int]) -> dict[int, int]:
+    rows = session.execute(
+        select(DigestEditionTool.edition_id, func.count())
+        .where(DigestEditionTool.edition_id.in_(edition_ids))
+        .group_by(DigestEditionTool.edition_id)
+    ).all()
+    return {edition_id: int(count) for edition_id, count in rows}
+
+
+def archive_size(session: Session, cadence: str | None) -> int:
+    total_statement = (
+        select(func.count())
+        .select_from(DigestEdition)
+        .where(
+            DigestEdition.status.in_(WEBSITE_VISIBLE_STATUSES),
+            DigestEdition.language_code == DEFAULT_LANGUAGE,
+        )
+    )
+    if cadence:
+        total_statement = total_statement.where(DigestEdition.cadence == cadence)
+    return session.execute(total_statement).scalar_one()
+
+
+def visible_edition(session: Session, cadence: str, edition_key: str) -> DigestEdition | None:
+    return session.execute(
+        select(DigestEdition).where(
+            DigestEdition.cadence == cadence,
+            DigestEdition.edition_key == edition_key,
+            DigestEdition.language_code == DEFAULT_LANGUAGE,
+            DigestEdition.status.in_(WEBSITE_VISIBLE_STATUSES),
+        )
+    ).scalar_one_or_none()
+
+
+def edition_tools(session: Session, edition_id: int) -> list[DigestEditionTool]:
+    return list(
+        session.execute(
+            select(DigestEditionTool)
+            .where(DigestEditionTool.edition_id == edition_id)
+            .order_by(DigestEditionTool.position, DigestEditionTool.id)
+        ).scalars()
+    )
+
+
+def user_subscriptions(session: Session, uid: int | None) -> list[DigestSubscription]:
+    return list(
+        session.execute(
+            select(DigestSubscription)
+            .where(DigestSubscription.user_id == uid)
+            .order_by(DigestSubscription.created_at, DigestSubscription.id)
+        ).scalars()
+    )
+
+
+def subscriber(session: Session, uid: int | None) -> User | None:
+    return session.get(User, uid)
+
+
+def get_or_create_subscription(session: Session, uid: int | None, settings: SubscriptionSettings) -> DigestSubscription:
+    subscription = session.execute(
+        select(DigestSubscription).where(
+            DigestSubscription.user_id == uid,
+            DigestSubscription.channel == settings.channel,
+            DigestSubscription.cadence == settings.cadence,
+            DigestSubscription.wiki_domain == settings.domain,
+            DigestSubscription.language_code == settings.language,
+        )
+    ).scalar_one_or_none()
+    if subscription is None:
+        subscription = DigestSubscription(
+            user_id=uid,
+            channel=settings.channel,
+            cadence=settings.cadence,
+            language_code=settings.language,
+            wiki_domain=settings.domain,
+        )
+        session.add(subscription)
+    return subscription
+
+
+def get_subscription(session: Session, subscription_id: int) -> DigestSubscription | None:
+    return session.get(DigestSubscription, subscription_id)

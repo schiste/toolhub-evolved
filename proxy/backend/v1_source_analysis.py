@@ -7,7 +7,6 @@ adapter preserves provider patch points for existing integrations.
 """
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import select
 
 from backend import (
     authz,
@@ -15,17 +14,13 @@ from backend import (
     maintainer_index,
     people_index,
     source_analyzer,
+    tool_evidence_repository,
 )
 from backend import v1_common as common
-from backend.models import (
-    SourceAnalysisReport,
-    ToolPersonRelationship,
-    utcnow,
-)
+from backend.models import utcnow
 from backend.security import current_user_id, login_required, write_guard
 from backend.sync import (
     REVIEW_OPEN,
-    SOURCE_LOCAL,
     SYNC_EVOLVED_REAL,
     clean_error,
     clean_int,
@@ -82,12 +77,7 @@ def _source_repository_context(tool_name: str | None, repository_context: object
         return repository_context
     with db.session_scope() as s:
         maintainer_index.sync_author_claim_edges(s, tool_names=[tool_name])
-        person_ids = {
-            row[0]
-            for row in s.execute(
-                select(ToolPersonRelationship.person_id).where(ToolPersonRelationship.tool_name == tool_name).distinct()
-            ).all()
-        }
+        person_ids = tool_evidence_repository.related_people(s, tool_name)
         people_index.refresh_activity_summaries(s, person_ids=person_ids)
         summary = maintainer_index.public_tool_summary(s, tool_name)
     maintainer_context = _maintainer_context_from_summary(summary)
@@ -110,17 +100,8 @@ def v1_source_analysis_list() -> Response:
         SOURCE_ANALYSIS_MAX_LIMIT,
     )
     tool_name = common.clean_name(request.args.get("tool", ""))
-    stmt = select(SourceAnalysisReport).where(SourceAnalysisReport.user_id == uid)
-    if tool_name is not None:
-        stmt = stmt.where(SourceAnalysisReport.tool_name == tool_name)
     with db.session_scope() as s:
-        reports = list(
-            s.execute(
-                stmt.order_by(SourceAnalysisReport.created_at.desc(), SourceAnalysisReport.id.desc()).limit(limit)
-            )
-            .scalars()
-            .all()
-        )
+        reports = tool_evidence_repository.reports(s, uid, tool_name, limit)
     return jsonify({"count": len(reports), "results": [common.source_analysis_payload(row) for row in reports]})
 
 
@@ -151,17 +132,7 @@ def v1_source_analysis_create() -> Response:
     except source_analyzer.SourceAnalysisError as exc:
         return common.bad(str(exc))
     with db.session_scope() as s:
-        row = SourceAnalysisReport(
-            user_id=uid,
-            created_by_user_id=uid,
-            tool_name=tool_name,
-            source_label=source_label,
-            report=report,
-            review_status=REVIEW_OPEN,
-            source=SOURCE_LOCAL,
-            sync_status=SYNC_EVOLVED_REAL,
-        )
-        s.add(row)
+        row = tool_evidence_repository.create_report(s, uid, tool_name, source_label, report)
         s.flush()
         payload = common.source_analysis_payload(row)
         common.emit_structured_activity(
@@ -187,7 +158,7 @@ def v1_source_analysis_detail(report_id: int) -> Response:
     assert uid is not None  # noqa: S101 — login_required guarantees this
     common.require_policy_or_abort(authz.ACTION_PRIVATE_READ, authz.Resource(owner_user_id=uid))
     with db.session_scope() as s:
-        row = s.get(SourceAnalysisReport, report_id)
+        row = tool_evidence_repository.get_report(s, report_id)
         if row is None or row.user_id != uid:
             return common.deny(common.HTTP_NOT_FOUND, SOURCE_ANALYSIS_NOT_FOUND)
         payload = common.source_analysis_payload(row)
@@ -210,7 +181,7 @@ def v1_source_analysis_review(report_id: int) -> Response:
         return common.bad("reviewStatus must be open, approved, or rejected")
     review_notes = clean_error(common.payload_value(body, "reviewNotes", "review_notes"))
     with db.session_scope() as s:
-        row = s.get(SourceAnalysisReport, report_id)
+        row = tool_evidence_repository.get_report(s, report_id)
         if row is None or row.user_id != uid:
             return common.deny(common.HTTP_NOT_FOUND, SOURCE_ANALYSIS_NOT_FOUND)
         row.review_status = review_status
