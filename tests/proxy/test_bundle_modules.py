@@ -209,3 +209,10 @@ def test_a_small_shared_group_rides_along_in_common(tmp_path):
     plan = bundle_modules.plan(src, ("main.js",))
 
     assert plan.owner[(src / "tiny.js").resolve()].name == "common"
+
+
+def test_jsdoc_import_is_type_only(tmp_path):
+    source = '/** @import { Fields } from "./contracts.js" */\nexport const ready = true;\n'
+    _write(tmp_path, "main.js", source)
+    assert bundle_modules.static_deps(tmp_path / "main.js") == []
+    assert "@import { Fields }" in _render_all(tmp_path)["app"]

@@ -116,6 +116,16 @@ def test_build_versions_html_assets_and_stages_data(monkeypatch, tmp_path):
     )
 
 
+def test_lazy_type_reference_does_not_create_runtime_exports(monkeypatch, tmp_path):
+    src = _fixture_app(tmp_path)
+    dist = _use_fixture(monkeypatch, tmp_path, src)
+    route = src / "views" / "graph.js"
+    route.write_text('/** @import { Fields } from "../lib/core/dom.js" */\n' + route.read_text(encoding="utf-8"), encoding="utf-8")
+    build_dist.build()
+    for chunk in (dist / "bundle").glob("*.js"):
+        assert not re.search(r"^(?:import|export) \{[^}]*\bFields\b", chunk.read_text(encoding="utf-8"), re.M)
+
+
 def test_build_points_the_page_at_one_bundle(monkeypatch, tmp_path):
     """The whole first-paint graph arrives as a single response.
 

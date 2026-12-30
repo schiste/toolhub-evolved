@@ -65,7 +65,8 @@ from pathlib import Path
 
 #: `import { a, b } from "./x.js"`. `[^}]*` spans newlines, which covers the
 #: handful of modules that wrap a long import list across several lines.
-_IMPORT = re.compile(r'import\s*\{(?P<names>[^}]*)\}\s*from\s*(?P<q>["\'])(?P<url>\.{1,2}/[^"\']+\.js)(?P=q)\s*;?')
+#: JSDoc @import names exist only in the type checker.
+_IMPORT = re.compile(r'(?<!@)import\s*\{(?P<names>[^}]*)\}\s*from\s*(?P<q>["\'])(?P<url>\.{1,2}/[^"\']+\.js)(?P=q)\s*;?')
 #: `export { a } from "./x.js"` — an import and an export at once. Must be
 #: matched before _IMPORT and _EXPORT_LIST, both of which would half-match it.
 _REEXPORT = re.compile(r'export\s*\{(?P<names>[^}]*)\}\s*from\s*(?P<q>["\'])(?P<url>\.{1,2}/[^"\']+\.js)(?P=q)\s*;?')
