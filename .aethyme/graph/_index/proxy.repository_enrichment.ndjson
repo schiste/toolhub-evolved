@@ -1,4 +1,3 @@
-{"module":"proxy.repository_enrichment","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p4bib7ztaac24ppvjt7i7i6zfq","file":"proxy/repository_enrichment.py"}
 {"module":"proxy.repository_enrichment","symbol":"BACKOFF_EXPONENT_CAP","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:skvqqixigabnr7ymwsdgvvvepy","file":"proxy/repository_enrichment.py"}
 {"module":"proxy.repository_enrichment","symbol":"Budget","kind":"class","node_id":"class:schiste/toolhub-evolved:keqcgpudgxxccezens64q5zwre","file":"proxy/repository_enrichment.py"}
 {"module":"proxy.repository_enrichment","symbol":"Budget","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kb34g4wwawlgdzio5gvziji24y","file":"proxy/repository_enrichment.py"}
@@ -31,6 +30,7 @@
 {"module":"proxy.repository_enrichment","symbol":"STATUS_PENDING","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:zl4yuwmzkyi6l2udb2nlof7xzu","file":"proxy/repository_enrichment.py"}
 {"module":"proxy.repository_enrichment","symbol":"STATUS_UNSUPPORTED","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:wmk5mcs64sdb5gcqtuspck3nlm","file":"proxy/repository_enrichment.py"}
 {"module":"proxy.repository_enrichment","symbol":"TOKEN_PROVIDERS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:xkpya7gdovko7n2cmvtpswj4pa","file":"proxy/repository_enrichment.py"}
+{"module":"proxy.repository_enrichment","symbol":"TYPE_CHECKING","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lcu7gd4fcogguqpm3faq5rqnty","file":"proxy/repository_enrichment.py"}
 {"module":"proxy.repository_enrichment","symbol":"_apply","kind":"function","node_id":"function:schiste/toolhub-evolved:ciqda5fa472gs6nkfmolvh4fbq","file":"proxy/repository_enrichment.py"}
 {"module":"proxy.repository_enrichment","symbol":"_apply","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jprwyzan5nydgxunk5kxktgvkq","file":"proxy/repository_enrichment.py"}
 {"module":"proxy.repository_enrichment","symbol":"_backoff","kind":"function","node_id":"function:schiste/toolhub-evolved:2pxbstvhaizuqzlb6vrxde2aa4","file":"proxy/repository_enrichment.py"}
