@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { $, $$, esc, safeHttpUrl, textAttrs } from "../core/dom.js";
+import { $, $$, esc, safeHttpUrl, textAttrs, wrapTabFocus } from "../core/dom.js";
 import { t, updatedTimeTag } from "../core/i18n.js";
 import { INDEX, getTool } from "../core/api.js";
 import { renderMarkdown } from "../core/markdown.js";
@@ -110,15 +110,5 @@ export function qvTrap(e) {
 		'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])',
 		qv
 	).filter((el) => !el.hidden && el.offsetParent !== null);
-	// Stryker disable next-line ConditionalExpression: defensive guard — when f is empty the following boundary logic (f[0]/f[f.length-1] are undefined, neither branch matches) is itself a no-op, so removing the early return has no observable effect — equivalent.
-	if (f.length === 0) return;
-	const first = f[0],
-		last = f[f.length - 1];
-	if (e.shiftKey && document.activeElement === first) {
-		e.preventDefault();
-		last.focus();
-	} else if (!e.shiftKey && document.activeElement === last) {
-		e.preventDefault();
-		first.focus();
-	}
+	wrapTabFocus(e, f);
 }

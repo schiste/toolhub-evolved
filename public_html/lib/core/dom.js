@@ -17,9 +17,9 @@ export const $input = (s, r) => /** @type {HTMLInputElement | null} */ ((r || do
  * @returns {void}
  */
 export function wrapTabFocus(event, focusable) {
-	if (focusable.length === 0) return;
 	const first = focusable[0];
-	const last = focusable[focusable.length - 1];
+	const last = focusable.at(-1);
+	if (!first || !last) return;
 	if (event.shiftKey && document.activeElement === first) {
 		event.preventDefault();
 		last.focus();
@@ -61,13 +61,13 @@ export function normalizeVcsUrl(u) {
 	}
 	// Stryker disable next-line Regex: the trailing '$' is redundant after a greedy final group (.+), so '(.+)$' → '(.+)' is equivalent; the co-located ^-removal variant is otherwise exercised by the scp tests.
 	const scp = /^git@([^\s:]+):(.+)$/.exec(s);
-	if (scp) {
+	if (scp?.[2]) {
 		s = `https://${scp[1]}/${scp[2].replace(/^\/+/, "")}`;
 		changed = true;
 	} else {
 		// Stryker disable next-line Regex: the trailing '$' is redundant after a greedy final group (.+), so '(.+)$' → '(.+)' is equivalent; the co-located ^-removal variant is otherwise exercised by the ssh tests.
 		const ssh = /^ssh:\/\/git@([^\s/]+)\/(.+)$/i.exec(s);
-		if (ssh) {
+		if (ssh?.[2]) {
 			s = `https://${ssh[1]}/${ssh[2].replace(/^\/+/, "")}`;
 			changed = true;
 		}

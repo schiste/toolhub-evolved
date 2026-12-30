@@ -443,10 +443,11 @@ function onPaletteKeydown(event) {
 		setActiveIndex(currentItems.length - 1);
 		return;
 	}
-	if (event.key === "Enter" && activeIndex >= 0 && currentItems[activeIndex]) {
+	const active = currentItems[activeIndex];
+	if (event.key === "Enter" && activeIndex >= 0 && active) {
 		event.preventDefault();
 		event.stopPropagation();
-		activate(currentItems[activeIndex]);
+		activate(active);
 	}
 }
 

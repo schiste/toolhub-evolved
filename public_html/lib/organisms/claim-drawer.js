@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { esc, safeUrl } from "../core/dom.js";
+import { esc, safeUrl, wrapTabFocus } from "../core/dom.js";
 import { backendErrorExplanation, backendGetJson } from "../core/api.js";
 import { claimStatusLabel, relationshipLabel } from "../core/claims.js";
 import { t } from "../core/i18n.js";
@@ -286,15 +286,6 @@ if (typeof document !== "undefined") {
 				'a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 			)
 		]);
-		if (focusable.length === 0) return;
-		const first = focusable[0];
-		const last = focusable.at(-1);
-		if (event.shiftKey && document.activeElement === first) {
-			event.preventDefault();
-			last?.focus();
-		} else if (!event.shiftKey && document.activeElement === last) {
-			event.preventDefault();
-			first.focus();
-		}
+		wrapTabFocus(event, focusable);
 	});
 }
