@@ -53,6 +53,7 @@
 {"module":"public_html.views.graph","symbol":"nodes.flatMap","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3iewsspiydteauiohnssp5d3yq","file":"public_html/views/graph.js"}
 {"module":"public_html.views.graph","symbol":"openQuickView","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:c66ectufnrxm7paekubfqrfgvq","file":"public_html/views/graph.js"}
 {"module":"public_html.views.graph","symbol":"params.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7geoo36o4mrrullqz36injfsfu","file":"public_html/views/graph.js"}
+{"module":"public_html.views.graph","symbol":"routeSignal","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5n75u6n6ox2t6jnbnjs6mknw6y","file":"public_html/views/graph.js"}
 {"module":"public_html.views.graph","symbol":"skeletonBlock","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7rmoic27u5gaqfgf6ld7n66o2y","file":"public_html/views/graph.js"}
 {"module":"public_html.views.graph","symbol":"skeletonBlock","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:q5fooq3obh4w57qyhyzl3wi724","file":"public_html/views/graph.js"}
 {"module":"public_html.views.graph","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:45tptenhploow4ddpptnzehz44","file":"public_html/views/graph.js"}
