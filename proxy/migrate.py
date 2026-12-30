@@ -16,9 +16,10 @@ re-running this is cheap and safe, and a partial run simply resumes.
 """
 
 import sys
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import partial
 from uuid import uuid4
 
 from sqlalchemy import func, inspect, or_, select, text
@@ -120,10 +121,23 @@ class MigrationResult:
 
     name: str
     rows: int
+    deferred: bool = False
 
     def log_line(self) -> str:
         """Return the operator-facing summary for one migration."""
+        if self.deferred:
+            return f"  {self.name}: {self.rows} rows committed, remainder deferred due to lock contention"
         return f"  {self.name}: {self.rows} rows" if self.rows else f"  {self.name}: up to date"
+
+
+def _canonical_backfill(name: str, run: Callable[[], int]) -> MigrationResult:
+    try:
+        return MigrationResult(name, run())
+    except canonical_tools.BackfillInterruptedError as error:
+        cause = error.__cause__
+        if not isinstance(cause, OperationalError) or not _is_lock_contention(cause):
+            raise
+        return MigrationResult(name, error.committed, deferred=True)
 
 
 def run_once() -> list[MigrationResult]:
@@ -145,9 +159,9 @@ def migrations() -> Iterator[MigrationResult]:
     yield MigrationResult("out-of-scope digest editions retired", _retire_out_of_scope_digest_editions())
     yield MigrationResult("api_cache index columns", api_cache.backfill_index_columns())
     yield MigrationResult("catalog read indexes", _ensure_catalog_read_indexes())
-    yield MigrationResult("canonical search_text", canonical_tools.backfill_search_text())
+    yield _canonical_backfill("canonical search_text", partial(canonical_tools.backfill_search_text, strict=True))
     yield MigrationResult("canonical card and sort projection", canonical_tools.backfill_read_projection())
-    yield MigrationResult("canonical status flags", canonical_tools.backfill_status_flags())
+    yield _canonical_backfill("canonical status flags", partial(canonical_tools.backfill_status_flags, strict=True))
     yield MigrationResult(
         "catalog projections",
         catalog_projection.refresh_candidates(limit=catalog_projection.MIGRATION_REFRESH_TOOLS)["refreshed"],

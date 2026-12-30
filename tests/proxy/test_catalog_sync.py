@@ -4,6 +4,8 @@ import sys
 from pathlib import Path
 
 import pytest
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
@@ -895,3 +897,49 @@ def test_stale_snapshot_events_cannot_advance_or_publish_a_new_generation():
         assert state.snapshot_next_page == 1
         assert state.snapshot_generation == current
         assert state.status == "running"
+
+
+@pytest.mark.parametrize("phase", ["backfill", "recent", "hydration"])
+def test_failed_catalog_commit_never_consumes_the_cursor(monkeypatch, phase):
+    old = {"id": 1, "timestamp": "old"}
+    marker = catalog_sync._marker(old)
+    with db.session_scope() as session:
+        session.add(
+            ToolCatalogSyncState(
+                key=catalog_sync.STATE_KEY,
+                cycles_completed=int(phase != "backfill"),
+                recent_latest_marker=marker,
+                detail_hydration_pending_tools=["pending"],
+            )
+        )
+    new = {"id": 2, "timestamp": "new", "content_type": "tool", "content_id": "pending"}
+    monkeypatch.setattr(catalog_sync, "recent_page", lambda page=1: ([new, old] if phase == "recent" else [], False))
+    monkeypatch.setattr(catalog_sync, "listing_page", lambda *args: ([{"name": "pending"}], True, 2))
+    monkeypatch.setattr(catalog_sync, "_graph_detail_candidates", lambda cursor, pending: pending)
+    monkeypatch.setattr(toolhub, "public_api_get", lambda *args, **kwargs: {"name": "pending"})
+    refreshes = []
+    monkeypatch.setattr(catalog_sync.graph_enrichment, "refresh_tool_names", refreshes.extend)
+    commit = Session.commit
+    failure = SQLAlchemyError("private query")
+
+    def refuse_write(session):
+        if any(isinstance(row, CanonicalToolCache) for row in session.new):
+            raise failure
+        commit(session)
+
+    monkeypatch.setattr(Session, "commit", refuse_write)
+    with pytest.raises(catalog_sync.CatalogSyncError, match="persistence") as caught:
+        catalog_sync.run(pages_per_run=1, sleep_fn=lambda _: None)
+    assert caught.value.__cause__ is failure
+    assert refreshes == []
+    with db.session_scope() as session:
+        state = session.get(ToolCatalogSyncState, catalog_sync.STATE_KEY)
+        assert state.status == catalog_sync.STATUS_ERROR
+        assert state.last_error and "private query" not in state.last_error
+        assert state.next_page == 1
+        assert state.pages_fetched == 0
+        assert state.last_success_at is None
+        assert state.recent_latest_marker == marker
+        assert state.detail_hydration_pending_tools == ["pending"]
+        assert state.detail_hydration_cursor is None
+        assert session.get(CanonicalToolCache, "pending") is None

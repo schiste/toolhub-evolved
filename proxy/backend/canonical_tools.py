@@ -22,6 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend import catalog_facets, db, json_boundary, reconciliation_queue
 from backend.api_cache import DETAIL_FRESH_SECONDS, SEARCH_FRESH_SECONDS, STALE_IF_ERROR_SECONDS
+from backend.failure_reporting import report_failure
 from backend.models import (
     ApiCacheMeta,
     CanonicalToolCache,
@@ -482,7 +483,26 @@ def upsert_records(
     generation: int | None = None,
     enqueue_reconciliation: bool = True,
 ) -> int:
-    """Persist canonical official tool records into the structured cache."""
+    """Best-effort cache for callers that can still serve the upstream payload."""
+    try:
+        count, changed_names = _commit_records(records, source_url=source_url, detail=detail, generation=generation)
+    except SQLAlchemyError:
+        report_failure("canonical_upsert")
+        return 0
+    _queue_reconciliation(changed_names, enabled=enqueue_reconciliation)
+    return count
+
+
+def persist_records(records: list[dict[str, object]], *, source_url: str, detail: bool) -> int:
+    """Commit a worker batch before the caller can acknowledge its cursor."""
+    count, changed_names = _commit_records(records, source_url=source_url, detail=detail, generation=None)
+    _queue_reconciliation(changed_names, enabled=True)
+    return count
+
+
+def _commit_records(
+    records: list[dict[str, object]], *, source_url: str, detail: bool, generation: int | None
+) -> tuple[int, list[str]]:
     now = utcnow()
     fresh = DETAIL_FRESH_SECONDS if detail else SEARCH_FRESH_SECONDS
     expires_at = now + timedelta(seconds=fresh)
@@ -496,36 +516,32 @@ def upsert_records(
         seen.add(name)
         clean_records.append((name, record))
     if not clean_records:
-        return 0
+        return 0, []
     changed_names: list[str] = []
-    try:
-        with db.session_scope() as s:
-            for name, record in clean_records:
-                row = s.get(CanonicalToolCache, name)
-                existing_is_detail = bool(row and is_tool_detail_url(row.source_url))
-                if row is None:
-                    row = CanonicalToolCache(tool_name=name)
-                    s.add(row)
-                merged_record, moved = _next_record(row, record, detail=detail)
-                if moved:
-                    changed_names.append(name)
-                # search_text follows automatically: the model derives it from
-                # every `record` assignment (see CanonicalToolCache).
-                row.record = merged_record
-                if detail or not existing_is_detail:
-                    row.source_url = source_url[:MAX_SOURCE_URL]
-                    row.expires_at = expires_at
-                    row.stale_until = stale_until
-                row.source = SOURCE_OFFICIAL
-                row.sync_status = SYNC_OFFICIAL
-                row.fetched_at = now
-                row.last_error = None
-                if generation is not None:
-                    row.generation = generation
-    except SQLAlchemyError:
-        return 0
-    _queue_reconciliation(changed_names, enabled=enqueue_reconciliation)
-    return len(clean_records)
+    with db.session_scope() as s:
+        for name, record in clean_records:
+            row = s.get(CanonicalToolCache, name)
+            existing_is_detail = bool(row and is_tool_detail_url(row.source_url))
+            if row is None:
+                row = CanonicalToolCache(tool_name=name)
+                s.add(row)
+            merged_record, moved = _next_record(row, record, detail=detail)
+            if moved:
+                changed_names.append(name)
+            # search_text follows automatically: the model derives it from
+            # every `record` assignment (see CanonicalToolCache).
+            row.record = merged_record
+            if detail or not existing_is_detail:
+                row.source_url = source_url[:MAX_SOURCE_URL]
+                row.expires_at = expires_at
+                row.stale_until = stale_until
+            row.source = SOURCE_OFFICIAL
+            row.sync_status = SYNC_OFFICIAL
+            row.fetched_at = now
+            row.last_error = None
+            if generation is not None:
+                row.generation = generation
+    return len(clean_records), changed_names
 
 
 def _prune_superseded(s: Session, generation: int) -> list[str]:
@@ -635,7 +651,16 @@ def publish_snapshot_stage(s: Session, generation: int, expected_count: int) -> 
     return retired
 
 
-def backfill_search_text(*, batch_size: int = 500) -> int:
+class BackfillInterruptedError(RuntimeError):
+    """The committed prefix of a failed migration, excluding the rolled-back batch."""
+
+    def __init__(self, committed: int) -> None:
+        """Retain the number of rows committed before the failure."""
+        super().__init__(f"Canonical backfill interrupted after {committed} committed rows")
+        self.committed = committed
+
+
+def backfill_search_text(*, batch_size: int = 500, strict: bool = False) -> int:
     """Populate the search columns for rows cached before they existed.
 
     Without it every pre-existing row is invisible to search() until some later
@@ -668,8 +693,11 @@ def backfill_search_text(*, batch_size: int = 500) -> int:
                     return filled
                 for row in rows:
                     row.record = row.record or {}  # reassignment re-derives search_text
-                    filled += 1
-        except SQLAlchemyError:
+            filled += len(rows)
+        except SQLAlchemyError as error:
+            report_failure("canonical_backfill_search_text")
+            if strict:
+                raise BackfillInterruptedError(filled) from error
             return filled
 
 
@@ -706,7 +734,7 @@ def backfill_read_projection(*, batch_size: int = 500) -> int:
             last_tool_name = rows[-1].tool_name
 
 
-def backfill_status_flags(*, batch_size: int = 500) -> int:
+def backfill_status_flags(*, batch_size: int = 500, strict: bool = False) -> int:
     """Derive `deprecated` and `experimental` for rows written before the columns.
 
     No meta marker, unlike `backfill_read_projection`: the column is its own
@@ -720,7 +748,7 @@ def backfill_status_flags(*, batch_size: int = 500) -> int:
     source is how a backfill stays honest; computing the flags here would be a
     second definition to keep in step with the first.
 
-    Short batches, and a refused one stops the pass rather than the deploy. This
+    Lock contention defers the remaining batches until the next deploy. This
     runs from `migrate.py`, where an uncaught error aborts after the host has
     already pulled, and it walks the whole catalogue against a sync job that
     writes the same table every few minutes. Stopping is safe precisely because
@@ -743,8 +771,11 @@ def backfill_status_flags(*, batch_size: int = 500) -> int:
                     return filled
                 for row in rows:
                     row.record = row.record or {}
-                    filled += 1
-        except SQLAlchemyError:
+            filled += len(rows)
+        except SQLAlchemyError as error:
+            report_failure("canonical_backfill_status_flags")
+            if strict:
+                raise BackfillInterruptedError(filled) from error
             return filled
 
 

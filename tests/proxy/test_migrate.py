@@ -7,6 +7,7 @@ idempotent, and it refuses to silently migrate the wrong database.
 
 import sys
 from datetime import timedelta
+from functools import partial
 from unittest import mock
 from pathlib import Path
 
@@ -14,6 +15,7 @@ import pytest
 from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, inspect, select
 from sqlalchemy.dialects import mysql
 from sqlalchemy.dialects.mysql import MEDIUMTEXT, mariadb
+from sqlalchemy.orm import Session
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
@@ -24,6 +26,7 @@ from backend.models import (  # noqa: E402
     ApiCache,
     ApiCacheMeta,
     Base,
+    CanonicalToolCache,
     DigestEdition,
     DigestSubscription,
     Person,
@@ -1266,3 +1269,42 @@ def test_the_projection_step_asks_for_a_slice_not_the_whole_catalogue(monkeypatc
 
     assert asked == [migrate.catalog_projection.MIGRATION_REFRESH_TOOLS]
     assert asked[0] < migrate.catalog_projection.MAX_REFRESH_TOOLS
+
+
+@pytest.mark.parametrize(
+    ("backfill", "column", "label"),
+    [
+        ("backfill_status_flags", "UPDATE canonical_tool_cache SET deprecated = NULL", "canonical status flags"),
+        ("backfill_search_text", "UPDATE canonical_tool_cache SET search_text = ''", "canonical search_text"),
+    ],
+)
+@pytest.mark.parametrize("errno", [1205, 2006])
+def test_canonical_migration_counts_only_committed_batches(configured_db, monkeypatch, backfill, column, label, errno):
+    canonical_tools.backfill_read_projection()
+    canonical_tools.upsert_records([{"name": "one"}, {"name": "two"}], source_url="listing")
+    with db.session_scope() as session:
+        session.execute(db.text(column))
+    repair = getattr(canonical_tools, backfill)
+    monkeypatch.setattr(canonical_tools, backfill, partial(repair, batch_size=1))
+    commit = Session.commit
+    failure = held_by_another_writer(errno)
+    writes = 0
+
+    def refuse_second(session):
+        nonlocal writes
+        if any(isinstance(row, CanonicalToolCache) for row in session.dirty):
+            writes += 1
+            if writes == 2:
+                raise failure
+        commit(session)
+
+    monkeypatch.setattr(Session, "commit", refuse_second)
+    if errno == 1205:
+        result = next(item for item in migrate.migrations() if item.name == label)
+        assert result.rows == 1
+        assert "deferred" in result.log_line()
+    else:
+        with pytest.raises(RuntimeError, match="backfill") as caught:
+            migrate.run_once()
+        assert caught.value.__cause__ is failure
+    assert repair() == 1

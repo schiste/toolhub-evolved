@@ -13,8 +13,10 @@ from typing import TYPE_CHECKING
 from urllib.parse import quote, urlencode
 
 import requests
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend import canonical_tools, catalog_facets, db, digests, graph_enrichment, job_runner, toolhub
+from backend.failure_reporting import report_failure
 from backend.job_config import env_float as _env_float
 from backend.job_config import env_int as _env_int
 from backend.lifecycle import InvalidStateTransitionError
@@ -423,7 +425,7 @@ def _prepare_recent_cursor_recovery(error: RecentCursorLostError) -> None:
 
 def _store_page(page: int, page_size: int, rows: list[dict[str, object]], *, has_next: bool, reconcile: bool) -> int:
     """Upsert one page and advance either the initial or reconciliation cursor."""
-    inserted = canonical_tools.upsert_records(rows, source_url=listing_url(page, page_size), detail=False)
+    inserted = canonical_tools.persist_records(rows, source_url=listing_url(page, page_size), detail=False)
     next_page = page + 1 if has_next else 1
     with db.session_scope() as s:
         state = _state(s)
@@ -553,7 +555,7 @@ def _recent_updates(interval: float, sleep_fn: Callable[[float], None]) -> dict[
             payload = toolhub.public_api_get(f"/api/tools/{quote(name, safe='')}/")
             if not isinstance(payload, dict):
                 raise _invalid_detail_error(name)
-            successful += canonical_tools.upsert_records([payload], source_url=detail_url(name), detail=True)
+            successful += canonical_tools.persist_records([payload], source_url=detail_url(name), detail=True)
             refreshed_names.append(name)
         except (CatalogSyncError, OSError, requests.RequestException, toolhub.ToolhubAPIError) as error:
             if _is_gone(error):
@@ -623,7 +625,7 @@ def _hydrate_graph_details(interval: float, sleep_fn: Callable[[float], None]) -
             payload = toolhub.public_api_get(f"/api/tools/{quote(name, safe='')}/")
             if not isinstance(payload, dict):
                 raise _invalid_detail_error(name)
-            successful += canonical_tools.upsert_records([payload], source_url=detail_url(name), detail=True)
+            successful += canonical_tools.persist_records([payload], source_url=detail_url(name), detail=True)
             refreshed_names.append(name)
         except (CatalogSyncError, OSError, requests.RequestException, toolhub.ToolhubAPIError):
             errors += 1
@@ -880,6 +882,11 @@ def run(
             return {**snapshot, "phase": "cursor_recovery", "recent_events_preserved": len(exc.rows)}
         hydration = _hydrate_graph_details(interval, sleep_fn)
         reconcile = _reconcile_if_due(effective_page_size)
+    except SQLAlchemyError as exc:
+        report_failure("catalog_sync_persistence")
+        error = _catalog_error("Catalog persistence failed")
+        _mark_error(error)
+        raise error from exc
     except (CatalogSyncError, OSError, requests.RequestException, toolhub.ToolhubAPIError) as exc:
         _mark_error(exc)
         raise
