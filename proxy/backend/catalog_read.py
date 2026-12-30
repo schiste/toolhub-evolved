@@ -41,7 +41,7 @@ def _int(value: str | float | None, default: int, *, minimum: int = 1, maximum: 
         return default
     try:
         return max(minimum, min(maximum, int(value)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 

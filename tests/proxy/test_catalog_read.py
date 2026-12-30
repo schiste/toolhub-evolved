@@ -776,3 +776,11 @@ def test_the_scheduled_jobs_read_every_stored_row_without_paging_or_enrichment()
     )
 
     assert [row["title"] for row in catalog_read.replica_rows("/api/lists/")] == ["One", "Two"]
+
+
+def test_invalid_pagination_uses_the_same_defaults_as_omitted_fields():
+    expected = catalog_read.search_payload({})
+    actual = catalog_read.search_payload({"page": "abc", "page_size": "invalid"})
+    assert actual["results"] == expected["results"]
+    assert actual["next"] is actual["previous"] is None
+    assert catalog_read._int(float("inf"), catalog_read.DEFAULT_PAGE_SIZE) == catalog_read.DEFAULT_PAGE_SIZE
