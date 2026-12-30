@@ -1,6 +1,5 @@
 {"module":"public_html.views.workers","symbol":"ATTENTION_STATUSES","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:c4sjlnuizrbmuzntfr5by72kpm","file":"public_html/views/workers.js"}
 {"module":"public_html.views.workers","symbol":"Array.from","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fas6a5kalqe5b6c57oa3pstmvi","file":"public_html/views/workers.js"}
-{"module":"public_html.views.workers","symbol":"Array.isArray","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nthsg54hvxhxxwnzsznqcjcsay","file":"public_html/views/workers.js"}
 {"module":"public_html.views.workers","symbol":"COVERAGE_GROUP","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ziqvisqu4k6qepefvpd3k6djl4","file":"public_html/views/workers.js"}
 {"module":"public_html.views.workers","symbol":"MINUTES_PER_DAY","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:tebok22ahy2ih3qpjw224aksfa","file":"public_html/views/workers.js"}
 {"module":"public_html.views.workers","symbol":"MINUTES_PER_HOUR","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:std5b64zc433vrnhodvaw7oghq","file":"public_html/views/workers.js"}
