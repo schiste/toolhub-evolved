@@ -33,6 +33,7 @@
 {"module":"tests.unit.quickview.test","symbol":"keywordTags","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jicjsfolzt4f3y4cwgweosds3i","file":"tests/unit/quickview.test.mjs"}
 {"module":"tests.unit.quickview.test","symbol":"laidOut","kind":"function","node_id":"function:schiste/toolhub-evolved:rjsokp4wzcaaaxf3emxq4q3664","file":"tests/unit/quickview.test.mjs"}
 {"module":"tests.unit.quickview.test","symbol":"laidOut","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:swph5qgtkk6is3fxs5wfkkgyvu","file":"tests/unit/quickview.test.mjs"}
+{"module":"tests.unit.quickview.test","symbol":"late quick views cannot replace a cached preview or navigate after closing","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:hkalof4isrx2zsdwxd23ojs5nm","file":"tests/unit/quickview.test.mjs"}
 {"module":"tests.unit.quickview.test","symbol":"offsetParent","kind":"function","node_id":"function:schiste/toolhub-evolved:emucfwktgk7sfomdpjuvexftbm","file":"tests/unit/quickview.test.mjs"}
 {"module":"tests.unit.quickview.test","symbol":"offsetParent","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ffhznstgn6ychv5soney2fqlbq","file":"tests/unit/quickview.test.mjs"}
 {"module":"tests.unit.quickview.test","symbol":"offsetParent","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wofvb65v4lv7viyid73vikysc4","file":"tests/unit/quickview.test.mjs"}
