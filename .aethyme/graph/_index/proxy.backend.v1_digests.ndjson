@@ -83,6 +83,11 @@
 {"module":"proxy.backend.v1_digests","symbol":"digest_archive","kind":"function","node_id":"function:schiste/toolhub-evolved:q7e73i37igmf6x2bkn2ihjtzfq","file":"proxy/backend/v1_digests.py"}
 {"module":"proxy.backend.v1_digests","symbol":"digest_detail","kind":"function","node_id":"function:schiste/toolhub-evolved:zmmhzteoj2bos74fvaub3cvuba","file":"proxy/backend/v1_digests.py"}
 {"module":"proxy.backend.v1_digests","symbol":"digest_feed","kind":"function","node_id":"function:schiste/toolhub-evolved:pecrnetlytw6deemc4r44upl3q","file":"proxy/backend/v1_digests.py"}
+{"module":"proxy.backend.v1_digests","symbol":"digest_opt_in","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:njjf7vkm6qb3id5f5ozlyhmxiq","file":"proxy/backend/v1_digests.py"}
+{"module":"proxy.backend.v1_digests","symbol":"digest_opt_in.confirm_pending","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:o3yku2qaeqvntdck2l5qygd3fe","file":"proxy/backend/v1_digests.py"}
+{"module":"proxy.backend.v1_digests","symbol":"digest_opt_in.subscribe","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vj4eylpwgbpkhyshtdt6ky7hby","file":"proxy/backend/v1_digests.py"}
+{"module":"proxy.backend.v1_digests","symbol":"digest_opt_in.unsubscribe","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:al6qonnzwq525coaicl7kw2qxm","file":"proxy/backend/v1_digests.py"}
+{"module":"proxy.backend.v1_digests","symbol":"digest_opt_in.unsubscribe","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tysext6sxhwzys6jescbqmbsm4","file":"proxy/backend/v1_digests.py"}
 {"module":"proxy.backend.v1_digests","symbol":"digest_repository","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ibujtpqxzvca7rxhyi47omddzi","file":"proxy/backend/v1_digests.py"}
 {"module":"proxy.backend.v1_digests","symbol":"digest_repository.SubscriptionSettings","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ug7ywdr4hzebstaa3rd536ndca","file":"proxy/backend/v1_digests.py"}
 {"module":"proxy.backend.v1_digests","symbol":"digest_repository.archive_size","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vbz6jor3dmzpshkjpqa7a2m4cu","file":"proxy/backend/v1_digests.py"}
