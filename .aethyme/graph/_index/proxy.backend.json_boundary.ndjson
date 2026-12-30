@@ -1,0 +1,15 @@
+{"module":"proxy.backend.json_boundary","symbol":"ValueError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:q4xbbshcnvh76fboikgyg5opmu","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"_finite","kind":"function","node_id":"function:schiste/toolhub-evolved:vvvqadzvj3skg3jeyre3ob3yna","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"decode","kind":"function","node_id":"function:schiste/toolhub-evolved:56kv4ueayzbjlphqg6cmhqucyq","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"decode","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:j4k7i3cszffvzb7ohjxq3r4uzm","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"float","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jbosi5efbqrgqe34zrvx7y32v4","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2pr6h2bek7f6bxiuq74s4i4iz4","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3lnfxk4vbknpd6xm2yutfpnmoq","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"json","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jkwcez26bu2zyatew4odytgwsq","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"json.JSONDecodeError","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xou3z3t3ekqwryromzvxpkkdly","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"json.loads","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ocmt3nqyl5d5u2kwudaf754qwy","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"json.loads","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vok45ispqhx4276tjs43jwbx6i","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"math","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cehwxkskucyp67agyzkay7voa4","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"math.isfinite","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lfgh7brtuytbdqj5uj4riwfv3m","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"optional_object","kind":"function","node_id":"function:schiste/toolhub-evolved:jsglrce62o7yazbsodfwpe7xzy","file":"proxy/backend/json_boundary.py"}
+{"module":"proxy.backend.json_boundary","symbol":"redaction_object","kind":"function","node_id":"function:schiste/toolhub-evolved:bpsdtb7mqar3ogsy4li5ijpcoe","file":"proxy/backend/json_boundary.py"}
