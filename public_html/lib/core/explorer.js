@@ -291,3 +291,12 @@ export async function runExplorerRequest(endpoint, values, requester = apiGetRes
 		};
 	}
 }
+
+/**
+ * @param {ApiExplorerEndpoint} endpoint
+ * @param {Record<string, string>} values
+ * @param {AbortSignal} signal
+ */
+export function previewExplorerRequest(endpoint, values, signal) {
+	return runExplorerRequest(endpoint, values, (url) => apiGetResponse(url, { signal }));
+}

@@ -153,3 +153,49 @@ test("mounted explorer submits forms, announces output, and updates examples", a
 	assert.deepEqual(fetcher.mock.calls[0][1].headers, { Accept: "application/json" });
 	assert.ok(fetcher.mock.calls[0][1].signal instanceof AbortSignal);
 });
+
+test("the explorer revokes older responses across submissions, invalid input and remounts", async () => {
+	document.body.innerHTML = renderApiExplorer();
+	const first = Promise.withResolvers();
+	const invalid = Promise.withResolvers();
+	const detached = Promise.withResolvers();
+	const fetcher = vi
+		.fn()
+		.mockReturnValueOnce(first.promise)
+		.mockResolvedValueOnce(response('{"result":"current"}'))
+		.mockReturnValueOnce(invalid.promise)
+		.mockReturnValueOnce(detached.promise);
+	vi.stubGlobal("fetch", fetcher);
+	mountApiExplorer();
+	const form = document.querySelector('[data-api-endpoint="tool-detail"]');
+	const input = form.querySelector("input");
+	const submit = () => form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+	const output = () => document.querySelector("[data-api-output]").textContent;
+	const tick = () =>
+		new Promise((resolve) => {
+			setTimeout(resolve, 0);
+		});
+	submit();
+	submit();
+	await tick();
+	first.resolve(response('{"result":"old"}'));
+	await tick();
+	assert.match(output(), /current/);
+	assert.equal(fetcher.mock.calls[0][1].signal.aborted, true);
+	submit();
+	input.value = "";
+	input.dispatchEvent(new Event("input", { bubbles: true }));
+	invalid.resolve(response('{"result":"late"}'));
+	await tick();
+	assert.match(output(), /required/);
+	assert.equal(fetcher.mock.calls[2][1].signal.aborted, true);
+	input.value = "valid";
+	submit();
+	document.body.innerHTML = renderApiExplorer();
+	mountApiExplorer();
+	const original = output();
+	detached.resolve(response('{"result":"detached"}'));
+	await tick();
+	assert.equal(output(), original);
+	assert.equal(fetcher.mock.calls[3][1].signal.aborted, true);
+});

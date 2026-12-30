@@ -2,7 +2,12 @@
 
 import { runTask } from "../core/failures.js";
 import { $, $$, esc } from "../core/dom.js";
-import { API_EXPLORER_ENDPOINTS, buildExplorerRequest, endpointById, runExplorerRequest } from "../core/explorer.js";
+import {
+	API_EXPLORER_ENDPOINTS,
+	buildExplorerRequest,
+	endpointById,
+	previewExplorerRequest
+} from "../core/explorer.js";
 import { t } from "../core/i18n.js";
 import { button } from "../atoms/button.js";
 
@@ -170,18 +175,28 @@ function renderResult(result) {
 	if (output) output.innerHTML = `<code>${esc(result.error || result.bodyText || "{}")}</code>`;
 }
 
+// All explorer forms share one result panel. Invalidate before validation so
+// even a cleared required field takes precedence over an earlier response.
+/** @type {AbortController | null} */
+let pendingPreview = null;
+
+function cancelPreview() {
+	pendingPreview?.abort();
+	pendingPreview = null;
+}
+
 /** @param {HTMLFormElement} form */
-async function runForm(form) {
+function preparePreview(form) {
+	cancelPreview();
 	const endpoint = formEndpoint(form);
-	if (!endpoint) return;
-	const status = $("[data-api-status]");
-	if (status) {
-		status.classList.remove("api-result__status--error");
-		status.textContent = t("apiExplorer.loading", "Loading $1...", endpoint.title);
-	}
+	if (!endpoint) return null;
 	try {
 		updateFormExamples(form);
+		return endpoint;
 	} catch (error) {
+		$("[data-api-examples]", form)?.replaceChildren();
+		$("[data-api-path]", form)?.replaceChildren();
+		form.querySelector(".api-endpoint__actions a")?.removeAttribute("href");
 		renderResult({
 			ok: false,
 			status: null,
@@ -190,12 +205,33 @@ async function runForm(form) {
 			request: buildExplorerRequest(endpoint),
 			headers: {},
 			bodyText: "",
-			error: String((error && /** @type {{ message?: unknown }} */ (error).message) || error)
+			error: error instanceof Error ? error.message : String(error)
 		});
-		return;
+		return null;
 	}
-	const result = await runExplorerRequest(endpoint, /** @type {Record<string, string>} */ (formValues(form)));
-	renderResult(result);
+}
+
+/** @param {HTMLFormElement} form */
+async function runForm(form) {
+	const endpoint = preparePreview(form);
+	if (!endpoint) return;
+	const status = $("[data-api-status]");
+	if (status) {
+		status.classList.remove("api-result__status--error");
+		status.textContent = t("apiExplorer.loading", "Loading $1...", endpoint.title);
+	}
+	const controller = new AbortController();
+	pendingPreview = controller;
+	try {
+		const result = await previewExplorerRequest(
+			endpoint,
+			/** @type {Record<string, string>} */ (formValues(form)),
+			controller.signal
+		);
+		if (pendingPreview === controller && form.isConnected) renderResult(result);
+	} finally {
+		if (pendingPreview === controller) pendingPreview = null;
+	}
 }
 
 /** @param {HTMLButtonElement} buttonEl */
@@ -222,11 +258,21 @@ async function copyExample(buttonEl) {
 }
 
 export function mountApiExplorer() {
+	cancelPreview();
 	const root = $("[data-api-explorer]");
 	if (!root) return;
 	$$("[data-api-endpoint]", root).forEach((form) => {
 		if (!(form instanceof HTMLFormElement)) return;
-		form.addEventListener("input", () => updateFormExamples(form));
+		form.addEventListener("input", () => {
+			if (!preparePreview(form)) return;
+			const status = $("[data-api-status]", root);
+			if (status) {
+				status.classList.remove("api-result__status--error");
+				status.textContent = t("apiExplorer.chooseEndpoint", "Choose an endpoint and run a request.");
+			}
+			$("[data-api-meta]", root)?.replaceChildren();
+			$("[data-api-output]", root)?.replaceChildren();
+		});
 		form.addEventListener("submit", (event) => {
 			event.preventDefault();
 			runTask("run-api-example", runForm(form));
