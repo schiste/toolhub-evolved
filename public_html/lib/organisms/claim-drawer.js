@@ -214,8 +214,8 @@ async function reload(tool, generation, challenge = null) {
 
 /** @param {SubmitEvent} event */
 async function handleSubmit(event) {
-	const form = /** @type {HTMLFormElement | null} */ (event.target?.closest?.("[data-claim-method]"));
-	if (!form) return;
+	const form = event.target instanceof Element ? event.target.closest("[data-claim-method]") : null;
+	if (!(form instanceof HTMLFormElement)) return;
 	event.preventDefault();
 	const submit = /** @type {HTMLButtonElement | null} */ (form.querySelector('button[type="submit"]'));
 	if (submit?.disabled) return;
@@ -270,7 +270,7 @@ async function handleClick(event) {
 /** @param {string} toolName */
 export async function openClaimDrawer(toolName) {
 	ensureDrawer();
-	currentTool = String(toolName || "").trim();
+	currentTool = toolName.trim();
 	const generation = ++drawerGeneration;
 	const tool = currentTool;
 	lastFocus = /** @type {HTMLElement | null} */ (document.activeElement);
@@ -304,7 +304,7 @@ export function closeClaimDrawer() {
 	document.body.classList.remove("claim-drawer-open");
 	drawerGeneration += 1;
 	currentTool = "";
-	lastFocus?.focus?.();
+	lastFocus?.focus();
 	lastFocus = null;
 }
 

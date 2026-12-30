@@ -5,9 +5,9 @@ import { iconFallbackAvatar } from "../atoms/avatar.js";
 function fallbackTitleForImage(img) {
 	return (
 		img.getAttribute("data-icon-fallback") ||
-		img.closest("[data-tool]")?.querySelector(".tcard__title")?.textContent?.trim() ||
-		img.closest(".qv__head")?.querySelector(".qv__title")?.textContent?.trim() ||
-		img.closest(".toolpage__head")?.querySelector(".toolpage__title")?.textContent?.trim() ||
+		img.closest("[data-tool]")?.querySelector(".tcard__title")?.textContent.trim() ||
+		img.closest(".qv__head")?.querySelector(".qv__title")?.textContent.trim() ||
+		img.closest(".toolpage__head")?.querySelector(".toolpage__title")?.textContent.trim() ||
 		"?"
 	);
 }
@@ -33,7 +33,7 @@ const ICON_FALLBACK_ROOTS = new WeakSet();
 
 /** @param {Document | HTMLElement} [root] */
 export function initIconFallbacks(root = document) {
-	if (!root || ICON_FALLBACK_ROOTS.has(root)) return;
+	if (ICON_FALLBACK_ROOTS.has(root)) return;
 	root.addEventListener(
 		"error",
 		(event) => {
@@ -42,7 +42,7 @@ export function initIconFallbacks(root = document) {
 				return;
 			}
 			if (tryRemoteFallback(target)) return;
-			const doc = target.ownerDocument || document;
+			const doc = target.ownerDocument;
 			const container = doc.createElement("template");
 			container.innerHTML = fallbackForImage(target);
 			target.replaceWith(/** @type {Node} */ (container.content.firstChild));

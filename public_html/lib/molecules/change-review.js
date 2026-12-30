@@ -238,7 +238,7 @@ export function mountChangeReview(form, options = {}) {
 		const actions = $(".le__actions", form);
 		if (!actions) throw new Error("mountChangeReview requires a .le__actions anchor");
 		actions.insertAdjacentHTML("beforebegin", changeReviewRegion(options));
-		region = /** @type {HTMLElement} */ ($("[data-change-review]", form));
+		region = $("[data-change-review]", form);
 	}
 	if (!region) throw new Error("mountChangeReview could not create the review region");
 	const mountedRegion = region;

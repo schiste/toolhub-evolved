@@ -188,7 +188,7 @@ function close() {
 	root.setAttribute("aria-hidden", "true");
 	document.body.classList.remove("issue-drawer-open");
 	draft = null;
-	lastFocus?.focus?.();
+	lastFocus?.focus();
 	lastFocus = null;
 }
 
@@ -210,7 +210,7 @@ async function publish() {
 	setError("");
 	try {
 		const result = await serverWrite("POST", "/v1/issue-reports/", { ...draft, approved: true });
-		if (!result?.number || !result?.url) {
+		if (!result?.number || !result.url) {
 			throw new Error(t("issueReport.invalidResponse", "GitHub returned no issue number."));
 		}
 		const target = body();

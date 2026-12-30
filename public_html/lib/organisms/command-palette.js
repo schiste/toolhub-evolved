@@ -43,8 +43,7 @@ export function shortcutLabel(platform = "") {
 		String(
 			("userAgentData" in navigator &&
 				/** @type {{ userAgentData?: { platform?: string } }} */ (navigator).userAgentData?.platform) ||
-				navigator.platform ||
-				""
+				navigator.platform
 		);
 	return isApplePlatform(raw) ? "⌘ K" : "Ctrl K";
 }
