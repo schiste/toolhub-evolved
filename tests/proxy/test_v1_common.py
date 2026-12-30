@@ -1483,3 +1483,32 @@ def test_a_user_script_grant_reaches_the_browser_not_just_the_page():
     assert reach("grant:GM_cookie") == source_analysis_common.BROWSER_PERMISSION_REACH_BROWSER
     assert reach("grant:GM.xmlHttpRequest") == source_analysis_common.BROWSER_PERMISSION_REACH_BROWSER
     assert reach("grant:GM_addStyle") == source_analysis_common.BROWSER_PERMISSION_REACH_PAGE
+
+
+def test_malformed_overlay_visibility_and_official_id_never_raise():
+    from backend import sync, v1_overlay
+
+    assert v1_overlay._visibility(["public"]) == v1c.VISIBILITY_PRIVATE
+    crawler = {"origin": "crawler"}
+    assert v1_overlay._tool_record_meta(crawler)["visibility"] == v1c.VISIBILITY_PUBLIC
+    for invalid in (["private"], {}, None, "invalid"):
+        record = v1_overlay._tool_record_meta(
+            {**crawler, "visibility": invalid}, record_changed=False, existing_review_status="approved"
+        )
+        assert record["visibility"] == v1c.VISIBILITY_PRIVATE
+        assert record["review_status"] == v1_overlay.REVIEW_PENDING
+        reviewed = v1_overlay._tool_record_meta(
+            {**crawler, "visibility": invalid, "reviewStatus": REVIEW_APPROVED}, can_review=True
+        )
+        assert reviewed["review_status"] == v1_overlay.REVIEW_PENDING
+    assert sync.clean_int(float("inf")) is None
+    assert sync.clean_int("not-a-number") is None
+
+
+def test_health_rejects_non_numeric_included_score():
+    with pytest.raises(TypeError, match="numeric health component"):
+        v1c.health_summary_from_dimensions(
+            "tool",
+            [{"includedInScore": True, "score": [], "weight": 1}],
+            source_health=None,
+        )

@@ -10,7 +10,6 @@ does this."
 
 from datetime import timedelta
 from time import time
-from typing import Any
 
 from flask import Blueprint, Response, jsonify, request
 from sqlalchemy import func, select
@@ -39,7 +38,7 @@ def coverage(s: Session) -> dict[str, int]:
 
 
 # In-memory per-worker cache for facet value counts: (field_name, limit) -> (timestamp, values, total)
-_value_cache: dict[tuple[str, int], tuple[float, list[dict[str, Any]], int]] = {}
+_value_cache: dict[tuple[str, int], tuple[float, list[dict[str, object]], int]] = {}
 # Same-shaped cache for the coverage counts every discovery response carries.
 _coverage_cache: dict[str, tuple[float, dict[str, int]]] = {}
 VALUES_MAX_AGE = timedelta(minutes=15)
@@ -68,7 +67,7 @@ def cached_coverage() -> dict[str, int]:
     return dict(disclosed)
 
 
-def cached_facet_values(facet_type: str, *, limit: int) -> dict[str, Any]:
+def cached_facet_values(facet_type: str, *, limit: int) -> dict[str, object]:
     """Value counts + truncation info, cached per worker for 15 minutes.
 
     Clamps limit to [1, MAX_VALUE_RESULTS] BEFORE the cache lookup so
@@ -94,7 +93,7 @@ def cached_facet_values(facet_type: str, *, limit: int) -> dict[str, Any]:
     return {"values": values, "totalValues": total}
 
 
-def _public_matched(matched: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _public_matched(matched: list[dict[str, object]]) -> list[dict[str, object]]:
     """Translate storage fields to canonical discovery response names."""
     public_rows = []
     for row in matched:
@@ -104,14 +103,14 @@ def _public_matched(matched: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return public_rows
 
 
-def tool_summaries(names: list[str], *, matched_by_tool: dict[str, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+def tool_summaries(names: list[str], *, matched_by_tool: dict[str, list[dict[str, object]]]) -> list[dict[str, object]]:
     """Shared discovery tool shape, derived from cached canonical records.
 
     One shape across search, facets, and (later) the MCP tools, so clients
     never branch on which retrieval route produced a tool.
     """
     records = canonical_tools.tools_by_name(names)
-    summaries = []
+    summaries: list[dict[str, object]] = []
     for name in names:
         payload = records.get(name)
         record = payload.get("record") if payload else None
@@ -166,7 +165,7 @@ def dependency_values(s: Session, raw: list[str]) -> list[str]:
 
 
 def normalized_filters(
-    s: Session, raw_by_param: dict[str, list[Any]]
+    s: Session, raw_by_param: dict[str, list[object]]
 ) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
     """Turn per-parameter raw values into backend filters, one rule for every surface.
 
@@ -203,7 +202,7 @@ def v1_facets_tools() -> Response | tuple[Response, int]:
         capped = max(1, min(MAX_LIMIT, int(limit))) if limit else DEFAULT_LIMIT
     except ValueError:
         capped = DEFAULT_LIMIT
-    raw_by_param: dict[str, list[Any]] = {
+    raw_by_param: dict[str, list[object]] = {
         param: [v for raw in request.args.getlist(param) for v in raw.split(",")] for param in FILTER_PARAMS
     }
     with db.session_scope() as s:

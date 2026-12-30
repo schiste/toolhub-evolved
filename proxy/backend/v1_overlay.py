@@ -6,10 +6,11 @@ own blueprint. Shared policy has an explicit owner, while the compatibility
 adapter preserves provider patch points for existing integrations.
 """
 
-from typing import Any
+from typing import TypeGuard
 
 from flask import Blueprint, Response, jsonify
 from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
 
 from backend import (
     authz,
@@ -48,8 +49,10 @@ from backend.v1_policy import FEED_KEEP_CAP, MAX_ITEMS
 v1_overlay_bp = Blueprint("v1_overlay", __name__)
 
 
-def _visibility(value: Any, default: str = common.VISIBILITY_PRIVATE) -> str:  # noqa: ANN401
-    return value if value in {common.VISIBILITY_PRIVATE, common.VISIBILITY_PUBLIC} else default
+def _visibility(value: object, default: str = common.VISIBILITY_PRIVATE) -> str:
+    return (
+        value if isinstance(value, str) and value in {common.VISIBILITY_PRIVATE, common.VISIBILITY_PUBLIC} else default
+    )
 
 
 @v1_overlay_bp.route("/v1/overlay/")
@@ -62,7 +65,7 @@ def v1_overlay_get() -> Response:
     return jsonify(common.assemble_overlay(uid))
 
 
-def _put_favorites(uid: int, value: Any) -> Response | None:  # noqa: ANN401
+def _put_favorites(uid: int, value: object) -> Response | None:
     if not isinstance(value, list) or not all(isinstance(n, str) and 0 < len(n) <= common.MAX_NAME for n in value):
         return common.bad("favorites must be a list of tool names")
     names = list(dict.fromkeys(value))[:MAX_ITEMS]
@@ -84,7 +87,7 @@ def _put_favorites(uid: int, value: Any) -> Response | None:  # noqa: ANN401
     return None
 
 
-def _put_lists(uid: int, value: Any) -> Response | None:  # noqa: ANN401
+def _put_lists(uid: int, value: object) -> Response | None:
     if not isinstance(value, list):
         return common.bad("lists must be a list")
     for item in value[:MAX_ITEMS]:
@@ -132,11 +135,10 @@ def _put_lists(uid: int, value: Any) -> Response | None:  # noqa: ANN401
     return None
 
 
-def _put_crawler_urls(uid: int, value: Any) -> Response | None:  # noqa: ANN401
-    ok = isinstance(value, list) and all(
+def _put_crawler_urls(uid: int, value: object) -> Response | None:
+    if not isinstance(value, list) or not all(
         isinstance(u, dict) and isinstance(u.get("url"), str) and u["url"].startswith("https://") for u in value
-    )
-    if not ok:
+    ):
         return common.bad("crawlerUrls must be a list of {url (https), added}")
     with db.session_scope() as s:
         s.execute(delete(CrawlerUrl).where(CrawlerUrl.user_id == uid))
@@ -174,7 +176,7 @@ def _put_crawler_urls(uid: int, value: Any) -> Response | None:  # noqa: ANN401
     return None
 
 
-def _valid_map(value: Any) -> bool:  # noqa: ANN401
+def _valid_map(value: object) -> TypeGuard[dict[str, dict]]:
     return isinstance(value, dict) and all(
         isinstance(k, str) and 0 < len(k) <= common.MAX_NAME and isinstance(v, dict) for k, v in value.items()
     )
@@ -186,15 +188,19 @@ def _tool_record_meta(
     can_review: bool = False,
     existing_review_status: str | None = None,
     record_changed: bool = True,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Extract lifecycle metadata from a toolNew payload."""
     is_crawler_record = rec.get("origin") == "crawler"
     visibility = _visibility(
         common.payload_value(rec, "visibility"),
-        common.VISIBILITY_PUBLIC if is_crawler_record else common.VISIBILITY_PRIVATE,
+        common.VISIBILITY_PUBLIC if is_crawler_record and "visibility" not in rec else common.VISIBILITY_PRIVATE,
     )
     preserved_review = clean_review_status(existing_review_status, REVIEW_PENDING)
-    if can_review:
+    # Approved crawler records can appear in the public feed even when
+    # marked private. Never carry approval through a malformed visibility.
+    if "visibility" in rec and rec["visibility"] != visibility:
+        review_status = REVIEW_PENDING
+    elif can_review:
         review_status = clean_review_status(
             common.payload_value(rec, "reviewStatus", "review_status"), preserved_review
         )
@@ -227,7 +233,7 @@ def _overlay_meta(
     *,
     can_review: bool = False,
     existing_review_status: str | None = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Extract lifecycle metadata from a toolEdits/toolAnnos payload."""
     field_statuses = common.payload_value(patch, "fieldStatuses", "field_statuses")
     response = common.payload_value(patch, "toolhubResponse", "last_toolhub_response")
@@ -254,7 +260,7 @@ def _overlay_meta(
     }
 
 
-def _put_tool_new(uid: int, entries: dict[str, dict], s: Any, *, can_review: bool = False) -> Response | None:  # noqa: ANN401
+def _put_tool_new(uid: int, entries: dict[str, dict], s: Session, *, can_review: bool = False) -> Response | None:
     # A tool name registered by someone else is not writable here: the pulled
     # cache holds the globally merged view, so a client legitimately pushes
     # other users' records back verbatim — those must never be re-owned.
@@ -262,7 +268,7 @@ def _put_tool_new(uid: int, entries: dict[str, dict], s: Any, *, can_review: boo
     # overlays instead.
     others = {r.tool_name for r in s.execute(select(ToolRecord).where(ToolRecord.user_id != uid)).scalars()}
     existing_own = {r.tool_name: r for r in s.execute(select(ToolRecord).where(ToolRecord.user_id == uid)).scalars()}
-    cleaned: dict[str, tuple[dict, dict[str, Any]]] = {}
+    cleaned: dict[str, tuple[dict, dict[str, object]]] = {}
     for name, rec in entries.items():
         if name in others:
             continue  # echo of (or attempt on) another user's registration
@@ -290,7 +296,7 @@ def _put_tool_new(uid: int, entries: dict[str, dict], s: Any, *, can_review: boo
     return None
 
 
-def _put_tool_map(uid: int, value: Any, *, key: str, user: User) -> Response | None:  # noqa: ANN401
+def _put_tool_map(uid: int, value: object, *, key: str, user: User) -> Response | None:
     if not _valid_map(value):
         return common.bad(f"{key} must be a map of tool name to object")
     entries = dict(list(value.items())[:MAX_ITEMS])
@@ -337,9 +343,8 @@ def _put_tool_map(uid: int, value: Any, *, key: str, user: User) -> Response | N
     return None
 
 
-def _put_feed(uid: int, value: Any, *, key: str) -> Response | None:  # noqa: ANN401
-    ok = isinstance(value, list) and all(isinstance(r, dict) and isinstance(r.get("id"), str) for r in value)
-    if not ok:
+def _put_feed(uid: int, value: object, *, key: str) -> Response | None:
+    if not isinstance(value, list) or not all(isinstance(r, dict) and isinstance(r.get("id"), str) for r in value):
         return common.bad(f"{key} must be a list of rows with string ids")
     with db.session_scope() as s:
         # Dedupe globally, not per user: pulled feeds are global, so clients

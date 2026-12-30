@@ -7,11 +7,12 @@ adapter preserves provider patch points for existing integrations.
 """
 
 from datetime import timedelta
-from typing import Any, TypeGuard
+from typing import TypeGuard
 from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from backend import (
     authz,
@@ -136,7 +137,7 @@ def v1_tool_viewer_context(name: str) -> Response:
         return response
 
 
-def _claim_options(s: Any, user: User, tool: dict) -> dict[str, Any]:  # noqa: ANN401 - SQLAlchemy session
+def _claim_options(s: Session, user: User, tool: dict) -> dict[str, object]:
     """Describe user-specific proof paths without treating any option as a grant."""
     tool_name = str(tool.get("name") or "")
     author_names = author_names_from_toolhub_tool(tool)

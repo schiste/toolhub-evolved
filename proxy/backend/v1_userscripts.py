@@ -12,11 +12,9 @@ scripts" -- and a reader who cannot tell those apart will draw exactly the wrong
 conclusion from a quiet result.
 """
 
-from typing import Any
-
 from flask import Blueprint, Response, jsonify, request
 from sqlalchemy import ColumnElement, func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import InstrumentedAttribute, Session
 
 from backend import db, security
 from backend import userscript_coverage as coverage_index
@@ -51,7 +49,7 @@ def _offset(raw: str) -> int:
         return 0
 
 
-def _entry(row: UserScriptDirectoryEntry) -> dict[str, Any]:
+def _entry(row: UserScriptDirectoryEntry) -> dict[str, object]:
     """One directory entry, in the shape every endpoint here returns it.
 
     `id` is the census page's identity, not the directory row's. The directory
@@ -121,7 +119,7 @@ def v1_userscripts_directory() -> Response | tuple[Response, int]:
             where.append(UserScriptDirectoryEntry.wiki == wiki)
         if owner:
             where.append(UserScriptDirectoryEntry.owner == owner)
-        order = (
+        order: list[ColumnElement[int] | InstrumentedAttribute[int]] = (
             [UserScriptDirectoryEntry.position]
             if wiki
             else [
@@ -169,7 +167,9 @@ def _script_id(raw: str) -> int:
         return 0
 
 
-def _asked_for(s: Session, script_id: int, wiki: str, title: str) -> tuple[Any, Any]:
+def _asked_for(
+    s: Session, script_id: int, wiki: str, title: str
+) -> tuple[UserScriptDirectoryEntry | None, UserScriptDirectoryMember | None]:
     """Find the entry a caller named, or the member row explaining why there is none.
 
     Two ways in, and the identity is the better one. A title is what a reader
