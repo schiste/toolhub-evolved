@@ -197,3 +197,12 @@ test("malformed accounts cannot create empty profile links", async () => {
 	assert.match(view.html, /A very long official account/);
 	assert.doesNotMatch(view.html, /Invalid|\[object Object\]/);
 });
+
+test("account query and group labels remain escaped in quoted fields", async () => {
+	const term = '"<example>&\'"';
+	window.history.replaceState({}, "", `/people?${new URLSearchParams({ q: term, group: term })}`);
+	h.backendGetJson.mockResolvedValue(readyDirectory);
+	const { html } = await viewAccounts();
+	assert.equal(html.includes(term), false);
+	assert.ok(html.includes('value="&quot;&lt;example&gt;&amp;&#39;&quot;"'));
+});

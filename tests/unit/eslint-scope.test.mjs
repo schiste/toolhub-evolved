@@ -13,7 +13,12 @@ import { beforeAll, test } from "vitest";
 import { ESLint } from "eslint";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const eslint = new ESLint({ cwd: ROOT });
+// These synthetic inputs change repeatedly under the same filenames. Even
+// on CI the parser needs a live program for lintText, not a single disk pass.
+const eslint = new ESLint({
+	cwd: ROOT,
+	overrideConfig: { languageOptions: { parserOptions: { disallowAutomaticSingleRunInference: true } } }
+});
 
 // Import ESLint's configuration and plugins before checking individual paths.
 beforeAll(async () => {
