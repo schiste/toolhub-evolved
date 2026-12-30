@@ -48,11 +48,7 @@ def challenge_payload(row: ToolinfoControlChallenge, *, include_token: bool = Tr
 
 def matching_item(data: object, tool_name: str) -> dict | None:
     """Find exactly the named tool in an object or bounded toolinfo array."""
-    items = [data] if isinstance(data, dict) else data[:200] if isinstance(data, list) else []
-    for item in items:
-        if isinstance(item, dict) and str(item.get("name") or "").strip() == tool_name:
-            return item
-    return None
+    return toolinfo_discovery.matching_toolinfo_item(data, tool_name)
 
 
 def fetch_matching_item(url: str, tool_name: str) -> dict:

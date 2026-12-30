@@ -17,6 +17,7 @@ from backend.sync import (
     REVIEW_PENDING,
     REVIEW_REJECTED,
 )
+from backend.toolinfo_discovery import MAX_ITEMS_PER_TOOLINFO
 
 HTTP_NO_CONTENT = 204
 HTTP_TOO_MANY = 429
@@ -41,7 +42,7 @@ MODERATION_KINDS = {"catalog-curations", "tool-records", "health-targets", "medi
 TOOL_FALLBACK_KINDS = {"new", "edit", "annotations"}
 TOOL_OVERLAY_KIND_BY_FALLBACK = {"edit": "edits", "annotations": "annos"}
 OFFICIAL_STATUS_DISCARDED = "discarded"
-TOOLINFO_CREATE_MAX_ITEMS = 200
+TOOLINFO_CREATE_MAX_ITEMS = MAX_ITEMS_PER_TOOLINFO
 TOOLINFO_CREATE_OPT_FIELDS = ("repository", "license", "toolType")
 TOOLINFO_CREATE_LIST_FIELDS = ("keywords", "forWikis", "uiLanguages")
 TOOLINFO_CREATE_BOOL_FIELDS = ("deprecated", "experimental")

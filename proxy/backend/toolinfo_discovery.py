@@ -137,15 +137,27 @@ def _sitemap_url(raw_url: str) -> str:
     return f"{_origin(raw_url)}/sitemap.xml"
 
 
+def _toolinfo_items(data: object) -> list[dict[str, object]]:
+    if isinstance(data, dict):
+        return [data]
+    if isinstance(data, list):
+        return [item for item in data[:MAX_ITEMS_PER_TOOLINFO] if isinstance(item, dict)]
+    return []
+
+
+def matching_toolinfo_item(data: object, tool_name: str, *, case_sensitive: bool = True) -> dict[str, object] | None:
+    """Match complete names; only non-authoritative discovery may case-fold."""
+    target = tool_name if case_sensitive else tool_name.casefold()
+    for item in _toolinfo_items(data):
+        name = item.get("name")
+        if isinstance(name, str) and (name.strip() if case_sensitive else name.strip().casefold()) == target:
+            return item
+    return None
+
+
 def _toolinfo_names(data: object) -> list[str]:
     """Return compact tool names found in a toolinfo object or array."""
-    if isinstance(data, dict):
-        items = [data]
-    elif isinstance(data, list):
-        items = data[:MAX_ITEMS_PER_TOOLINFO]
-    else:
-        return []
-    return dedupe_strings([item.get("name") for item in items if isinstance(item, dict)])
+    return dedupe_strings([item.get("name") for item in _toolinfo_items(data)])
 
 
 def _sitemap_toolinfo_urls(xml_text: str, *, sitemap_url: str, origin: str) -> list[str]:
@@ -259,12 +271,7 @@ def discover_toolinfo_url(
 def _matching_record(data: object, tool_name: str) -> dict[str, object] | None:
     if not tool_name:
         return None
-    items = [data] if isinstance(data, dict) else data[:MAX_ITEMS_PER_TOOLINFO] if isinstance(data, list) else []
-    target = tool_name.casefold()
-    matching = next(
-        (item for item in items if isinstance(item, dict) and str(item.get("name") or "").strip().casefold() == target),
-        None,
-    )
+    matching = matching_toolinfo_item(data, tool_name, case_sensitive=False)
     if matching is None:
         return None
     fields = ("name", *graph_enrichment.FACET_FIELDS)
