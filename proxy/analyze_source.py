@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from backend import json_boundary
 from backend.source_analyzer import (
     IGNORED_SOURCE_DIRS,
     MAX_FILE_BYTES,
@@ -162,8 +163,8 @@ def _local_git_context(paths: list[Path]) -> dict[str, Any]:
     return {"repository": repository}
 
 
-def _read_context_json(path: Path) -> dict[str, Any]:
-    data = json.loads(path.read_text(encoding="utf-8"))
+def _read_context_json(path: Path) -> dict[str, object]:
+    data = json_boundary.decode(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict):
         message = f"{path}: repository context JSON must be an object"
         raise SourceAnalysisError(message)

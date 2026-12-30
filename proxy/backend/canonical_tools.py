@@ -19,7 +19,7 @@ from urllib.parse import unquote, urlparse
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from backend import catalog_facets, db
+from backend import catalog_facets, db, json_boundary
 from backend.api_cache import DETAIL_FRESH_SECONDS, SEARCH_FRESH_SECONDS, STALE_IF_ERROR_SECONDS
 from backend.models import (
     ApiCacheMeta,
@@ -259,7 +259,7 @@ def ingest_payload(url: str, body: bytes) -> int:
     if not (path.startswith(("/api/tools/", "/api/lists/")) or path in {"/api/search/tools/", "/api/ui/home/"}):
         return 0
     try:
-        payload = json.loads(body.decode("utf-8"))
+        payload = json_boundary.decode(body.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return 0
     records = _iter_tool_records(payload)

@@ -10,7 +10,7 @@ from defusedxml import ElementTree
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend import db, graph_enrichment, outbound, toolhub
+from backend import db, graph_enrichment, json_boundary, outbound, toolhub
 from backend.author_claims import dedupe_strings
 from backend.models import ToolAuthorClaim, ToolinfoDiscovery, ToolinfoDiscoveryMeta, utcnow
 from backend.sync import SOURCE_LOCAL, SYNC_EVOLVED_REAL, clean_error
@@ -48,7 +48,7 @@ def _fetch_body(session: requests.Session, url: str, *, accept: str) -> bytes:
 def fetch_toolinfo_json_once(url: str, session: requests.Session | None = None) -> object:
     """Fetch one candidate toolinfo.json document."""
     with outbound.managed_session(session) as active_session:
-        return json.loads(_fetch_body(active_session, url, accept="application/json").decode("utf-8"))
+        return json_boundary.decode(_fetch_body(active_session, url, accept="application/json").decode("utf-8"))
 
 
 def _optional_text(value: object) -> str | None:

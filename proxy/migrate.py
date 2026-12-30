@@ -37,6 +37,7 @@ from backend import (
     digests,
     identity_graph,
     inference_enrichment,
+    json_boundary,
     maintainer_index,
     people_index,
     source_attestations,
@@ -1207,9 +1208,7 @@ def _backfill_relationship_evidence() -> int:
         for row in canonical_rows:
             record = row["record"]
             if isinstance(record, str):
-                import json  # noqa: PLC0415 - only needed by the one-off migration
-
-                record = json.loads(record)
+                record = json_boundary.decode(record)
             if isinstance(record, dict):
                 touched += len(maintainer_index.replace_toolhub_metadata_edges(s, row["tool_name"], record))
         claim_tools = [row[0] for row in s.execute(select(ToolAuthorClaim.tool_name).distinct()).all()]

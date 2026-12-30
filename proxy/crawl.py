@@ -11,13 +11,12 @@ reported separately from `errors`, which alone decides the run verdict and the
 exit code the job guard counts failures from.
 """
 
-import json
 import sys
 
 import requests
 from sqlalchemy import select
 
-from backend import db, job_runner, outbound
+from backend import db, job_runner, json_boundary, outbound
 from backend.author_claims import SignedToolinfoProvider
 from backend.models import CrawlerRun, CrawlerUrl, ToolRecord, User, utcnow
 from backend.sync import REVIEW_APPROVED, SOURCE_LOCAL, SYNC_ERROR, SYNC_EVOLVED_REAL
@@ -53,7 +52,7 @@ def _fetch_json(session: requests.Session, url: str) -> object:
     refused, redirects refused, body capped — live in backend.outbound.
     """
     body = outbound.fetch_bounded(session, url, policy=outbound.STRICT_PUBLIC, caller=_CALLER)
-    return json.loads(body.decode("utf-8"))
+    return json_boundary.decode(body.decode("utf-8"))
 
 
 def upstream_state(session: requests.Session, name: str) -> str:
