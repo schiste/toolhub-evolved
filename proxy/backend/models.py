@@ -2375,3 +2375,12 @@ class SkillReviewEvent(Base):
     action: Mapped[str] = mapped_column(String(16))
     reviewer: Mapped[str] = mapped_column(String(255))
     reviewed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class MutationLease(Base):
+    """Short-lived ownership of conflicting writes, independent of the API cache."""
+
+    __tablename__ = "mutation_leases"
+    resource: Mapped[str] = mapped_column(String(96), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(32), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)

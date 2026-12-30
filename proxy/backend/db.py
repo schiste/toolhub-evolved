@@ -19,6 +19,7 @@ from sqlalchemy.pool import StaticPool
 
 from backend.failure_reporting import report_failure
 from backend.models import Base
+from backend.mutation_lease import check_ownership
 
 T = TypeVar("T")
 
@@ -809,6 +810,7 @@ def session_scope() -> Iterator[Session]:
     session = _session_factory()
     try:
         yield session
+        check_ownership(session)
         session.commit()
     except Exception:
         session.rollback()
