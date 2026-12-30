@@ -7,12 +7,12 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
-from backend.models import SourceAnalysisReport, ToolAuthorKey, ToolinfoControlChallenge, ToolPersonRelationship
+from backend.models import SourceAnalysisReport, ToolinfoControlChallenge, ToolPersonRelationship
 from backend.sync import REVIEW_OPEN, SOURCE_LOCAL, SYNC_EVOLVED_REAL
 
 if TYPE_CHECKING:
-    from sqlalchemy import ColumnElement
     from sqlalchemy.orm import Session
+    from sqlalchemy.sql import Select
 
 
 def related_people(s: Session, tool_name: str) -> set[int]:
@@ -24,8 +24,12 @@ def related_people(s: Session, tool_name: str) -> set[int]:
     }
 
 
+def _owned_reports(uid: int) -> Select[SourceAnalysisReport]:
+    return select(SourceAnalysisReport).where(SourceAnalysisReport.user_id == uid)
+
+
 def reports(s: Session, uid: int, tool_name: str | None, limit: int) -> list[SourceAnalysisReport]:
-    stmt = select(SourceAnalysisReport).where(SourceAnalysisReport.user_id == uid)
+    stmt = _owned_reports(uid)
     if tool_name is not None:
         stmt = stmt.where(SourceAnalysisReport.tool_name == tool_name)
     return list(
@@ -52,8 +56,8 @@ def create_report(
     return row
 
 
-def get_report(s: Session, report_id: int) -> SourceAnalysisReport | None:
-    return s.get(SourceAnalysisReport, report_id)
+def owned_report(s: Session, uid: int, report_id: int) -> SourceAnalysisReport | None:
+    return s.execute(_owned_reports(uid).where(SourceAnalysisReport.id == report_id)).scalar_one_or_none()
 
 
 def recent_challenges(s: Session, uid: int) -> list[ToolinfoControlChallenge]:
@@ -72,15 +76,5 @@ def owned_challenge(s: Session, uid: int, challenge_id: int) -> ToolinfoControlC
         select(ToolinfoControlChallenge).where(
             ToolinfoControlChallenge.id == challenge_id,
             ToolinfoControlChallenge.user_id == uid,
-        )
-    ).scalar_one_or_none()
-
-
-def active_key(s: Session, owner: ColumnElement[bool], key_id: str) -> ToolAuthorKey | None:
-    return s.execute(
-        select(ToolAuthorKey).where(
-            owner,
-            ToolAuthorKey.key_id == key_id,
-            ToolAuthorKey.revoked_at.is_(None),
         )
     ).scalar_one_or_none()

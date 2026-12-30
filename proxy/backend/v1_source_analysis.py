@@ -158,8 +158,8 @@ def v1_source_analysis_detail(report_id: int) -> Response:
     assert uid is not None  # noqa: S101 — login_required guarantees this
     common.require_policy_or_abort(authz.ACTION_PRIVATE_READ, authz.Resource(owner_user_id=uid))
     with db.session_scope() as s:
-        row = tool_evidence_repository.get_report(s, report_id)
-        if row is None or row.user_id != uid:
+        row = tool_evidence_repository.owned_report(s, uid, report_id)
+        if row is None:
             return common.deny(common.HTTP_NOT_FOUND, SOURCE_ANALYSIS_NOT_FOUND)
         payload = common.source_analysis_payload(row)
     return jsonify({"sourceAnalysis": payload})
@@ -181,8 +181,8 @@ def v1_source_analysis_review(report_id: int) -> Response:
         return common.bad("reviewStatus must be open, approved, or rejected")
     review_notes = clean_error(common.payload_value(body, "reviewNotes", "review_notes"))
     with db.session_scope() as s:
-        row = tool_evidence_repository.get_report(s, report_id)
-        if row is None or row.user_id != uid:
+        row = tool_evidence_repository.owned_report(s, uid, report_id)
+        if row is None:
             return common.deny(common.HTTP_NOT_FOUND, SOURCE_ANALYSIS_NOT_FOUND)
         row.review_status = review_status
         row.review_notes = review_notes

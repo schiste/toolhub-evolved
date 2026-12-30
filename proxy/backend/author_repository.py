@@ -35,12 +35,32 @@ def user_by_id(s: Session, uid: int) -> User | None:
     return s.get(User, uid)
 
 
-def active_key_count(s: Session, user: User) -> int:
+def _effective_key_owner(user: User) -> ColumnElement[bool]:
+    """Prefer a stable key ID over its legacy namesake even after revocation.
+
+    Only signing and key selection need this precedence. Ownership for
+    export and deletion still covers the account's entire key history.
+    """
+    stable_ids = select(ToolAuthorKey.key_id).where(ToolAuthorKey.user_id == user.id).correlate(None)
+    return and_(
+        author_key_owned_by(user),
+        or_(ToolAuthorKey.user_id.is_not(None), ToolAuthorKey.key_id.not_in(stable_ids)),
+    )
+
+
+def _active_key(user: User) -> ColumnElement[bool]:
+    return and_(_effective_key_owner(user), ToolAuthorKey.revoked_at.is_(None))
+
+
+def active_key(s: Session, user: User, key_id: str) -> ToolAuthorKey | None:
+    """Resolve the signing payload with the same owner priority as verification."""
     return s.execute(
-        select(func.count())
-        .select_from(ToolAuthorKey)
-        .where(author_key_owned_by(user), ToolAuthorKey.revoked_at.is_(None))
-    ).scalar_one()
+        select(ToolAuthorKey).where(_active_key(user), ToolAuthorKey.key_id == key_id)
+    ).scalar_one_or_none()
+
+
+def active_key_count(s: Session, user: User) -> int:
+    return s.execute(select(func.count()).select_from(ToolAuthorKey).where(_active_key(user))).scalar_one()
 
 
 def claims_for_tool(s: Session, tool_name: str, user: User) -> list[ToolAuthorClaim]:
@@ -130,9 +150,7 @@ def owned_keys(s: Session, user: User) -> list[ToolAuthorKey]:
 def owned_key(s: Session, user: User, key_id: str) -> ToolAuthorKey | None:
     return s.execute(
         select(ToolAuthorKey)
-        .where(author_key_owned_by(user), ToolAuthorKey.key_id == key_id)
-        .order_by(ToolAuthorKey.user_id.is_(None))
-        .limit(1)
+        .where(_effective_key_owner(user), ToolAuthorKey.key_id == key_id)
         .execution_options(populate_existing=True)
         .with_for_update()
     ).scalar_one_or_none()

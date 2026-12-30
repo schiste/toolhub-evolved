@@ -11,6 +11,7 @@ import base64
 from flask import Blueprint, Response, jsonify
 
 from backend import (
+    author_repository,
     authz,
     db,
     json_boundary,
@@ -130,7 +131,7 @@ def v1_toolinfo_signing_payload() -> Response:
     if toolinfo is None:
         return common.bad("toolinfo must be one JSON object with a valid name")
     with db.session_scope() as s:
-        key = tool_evidence_repository.active_key(s, common.author_key_owned_by(user), key_id)
+        key = author_repository.active_key(s, user, key_id)
         if key is None:
             return common.deny(common.HTTP_NOT_FOUND, "active public key not found")
     canonical_payload = canonical_toolinfo_string(toolinfo)
