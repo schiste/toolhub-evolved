@@ -7,9 +7,9 @@ adapter preserves provider patch points for existing integrations.
 """
 
 from flask import Blueprint, Response, jsonify
-from sqlalchemy import select
 
 from backend import (
+    author_repository,
     authz,
     db,
     maintainer_index,
@@ -17,9 +17,6 @@ from backend import (
 from backend import v1_common as common
 from backend import v1_compat as compat
 from backend.models import (
-    ToolAuthorClaim,
-    ToolinfoControlChallenge,
-    User,
     utcnow,
 )
 from backend.security import current_user_id, write_guard
@@ -50,10 +47,8 @@ def v1_claim_verify(claim_id: int) -> Response:  # noqa: C901, PLR0911
     assert uid is not None  # noqa: S101 - write_guard guarantees this
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_WRITE, authz.Resource(owner_user_id=uid))
     with db.session_scope() as s:
-        stored_user = s.get(User, user.id)
-        row = s.execute(
-            select(ToolAuthorClaim).where(ToolAuthorClaim.id == claim_id, common.author_claim_owned_by(user))
-        ).scalar_one_or_none()
+        stored_user = author_repository.user_by_id(s, user.id)
+        row = author_repository.owned_claim(s, user, claim_id)
         if stored_user is None or row is None:
             return common.deny(common.HTTP_NOT_FOUND, "claim not found")
         if row.revoked_at is not None:
@@ -66,7 +61,7 @@ def v1_claim_verify(claim_id: int) -> Response:  # noqa: C901, PLR0911
         if method == AUTHOR_CLAIM_TOOLINFO_URL_CONTROL:
             evidence = row.evidence_payload if isinstance(row.evidence_payload, dict) else {}
             challenge_id = clean_int(evidence.get("challengeId"))
-            challenge = s.get(ToolinfoControlChallenge, challenge_id) if challenge_id is not None else None
+            challenge = author_repository.challenge_by_id(s, challenge_id) if challenge_id is not None else None
             if challenge is None or challenge.user_id != stored_user.id:
                 return common.deny(common.HTTP_NOT_FOUND, "claim challenge not found")
             updated, error = common.verify_control_challenge_record(s, stored_user, challenge)
@@ -113,16 +108,14 @@ def v1_claim_revoke(claim_id: int) -> Response:
     assert uid is not None  # noqa: S101 - write_guard guarantees this
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=uid))
     with db.session_scope() as s:
-        row = s.execute(
-            select(ToolAuthorClaim).where(ToolAuthorClaim.id == claim_id, common.author_claim_owned_by(user))
-        ).scalar_one_or_none()
+        row = author_repository.owned_claim(s, user, claim_id)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "claim not found")
         row.revoked_at = row.revoked_at or utcnow()
         row.updated_at = utcnow()
         evidence = row.evidence_payload if isinstance(row.evidence_payload, dict) else {}
         challenge_id = clean_int(evidence.get("challengeId"))
-        challenge = s.get(ToolinfoControlChallenge, challenge_id) if challenge_id is not None else None
+        challenge = author_repository.challenge_by_id(s, challenge_id) if challenge_id is not None else None
         if challenge is not None and challenge.user_id == user.id and challenge.status == CHALLENGE_STATUS_PENDING:
             challenge.status = CHALLENGE_STATUS_EXPIRED
         maintainer_index.sync_author_claim_edges(s, tool_names=[row.tool_name], user_ids=[user.id])

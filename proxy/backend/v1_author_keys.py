@@ -8,9 +8,9 @@ reloading backend.v1 keeps working.
 """
 
 from flask import Blueprint, Response, jsonify
-from sqlalchemy import select
 
 from backend import (
+    author_repository,
     authz,
     db,
 )
@@ -19,7 +19,6 @@ from backend.author_claims import (
     validate_ed25519_public_key,
 )
 from backend.models import (
-    ToolAuthorKey,
     utcnow,
 )
 from backend.security import current_user_id, login_required, write_guard
@@ -35,14 +34,7 @@ def v1_author_keys() -> Response:
     assert uid is not None  # noqa: S101 — login_required guarantees this
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_READ, authz.Resource(owner_user_id=uid))
     with db.session_scope() as s:
-        keys = [
-            common.author_key_payload(row)
-            for row in s.execute(
-                select(ToolAuthorKey)
-                .where(common.author_key_owned_by(user))
-                .order_by(ToolAuthorKey.revoked_at.is_not(None), ToolAuthorKey.created_at, ToolAuthorKey.id)
-            ).scalars()
-        ]
+        keys = [common.author_key_payload(row) for row in author_repository.owned_keys(s, user)]
     return jsonify({"username": user.username, "keys": keys})
 
 
@@ -68,20 +60,10 @@ def v1_author_key_create() -> Response:
     except (TypeError, ValueError) as exc:
         return common.bad(str(exc))
     with db.session_scope() as s:
-        existing = s.execute(
-            select(ToolAuthorKey).where(common.author_key_owned_by(user), ToolAuthorKey.key_id == key_id)
-        ).scalar_one_or_none()
+        existing = author_repository.owned_key(s, user, key_id)
         if existing is not None:
             return common.deny(common.HTTP_CONFLICT, "key id already exists")
-        row = ToolAuthorKey(
-            toolhub_username=user.username,
-            user_id=user.id,
-            key_id=key_id,
-            public_key=public_key,
-            algorithm=algorithm,
-        )
-        s.add(row)
-        s.flush()
+        row = author_repository.add_key(s, user, key_id, public_key, algorithm)
         payload = common.author_key_payload(row)
     resp = jsonify({"ok": True, "key": payload})
     resp.status_code = 201
@@ -99,12 +81,7 @@ def v1_author_key_revoke(key_id: str) -> Response:
     if clean_key_id is None:
         return common.bad("invalid key id")
     with db.session_scope() as s:
-        row = s.execute(
-            select(ToolAuthorKey).where(
-                common.author_key_owned_by(user),
-                ToolAuthorKey.key_id == clean_key_id,
-            )
-        ).scalar_one_or_none()
+        row = author_repository.owned_key(s, user, clean_key_id)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "public key not found")
         if row.revoked_at is None:
