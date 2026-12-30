@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../core/json.js";
 import { esc, safeUrl, wrapTabFocus } from "../core/dom.js";
 import { backendErrorExplanation, backendGetJson } from "../core/api.js";
 import { claimStatusLabel, relationshipLabel } from "../core/claims.js";
@@ -87,17 +88,44 @@ function methodAction(method) {
 	return labels[method] || t("claim.start", "Start verification");
 }
 
-/** @param {any} claim */
+/** @param {unknown} method @returns {method is keyof typeof METHODS} */
+function knownMethod(method) {
+	return typeof method === "string" && Object.hasOwn(METHODS, method);
+}
+
+/**
+ * Only numeric database ids may be included in the verification and revoke routes.
+ * @param {unknown} row
+ * @returns {row is {id:number, verificationMethod:keyof typeof METHODS, verificationStatus?:string,requestedRelationship?:string,authorName?:string,evidenceUrl?:string,lastError?:string}}
+ */
+function isClaim(row) {
+	return (
+		isJsonRecord(row) &&
+		typeof row.id === "number" &&
+		Number.isSafeInteger(row.id) &&
+		row.id > 0 &&
+		knownMethod(row.verificationMethod) &&
+		[row.verificationStatus, row.requestedRelationship, row.authorName, row.evidenceUrl, row.lastError].every(
+			(value) => value === undefined || typeof value === "string"
+		)
+	);
+}
+
+/** @param {unknown} value */
+function claimRows(value) {
+	return isJsonArray(value) ? value.filter((item) => isClaim(item)) : [];
+}
+
+/** @param {ReturnType<typeof claimRows>[number]} claim */
 function claimRow(claim) {
-	const meta =
-		METHODS[/** @type {keyof typeof METHODS} */ (claim?.verificationMethod)] || METHODS.author_display_name;
-	const evidenceUrl = safeUrl(claim?.evidenceUrl);
-	const active = claim?.verificationStatus !== "revoked";
-	const canVerify = active && claim?.verificationMethod !== "author_display_name";
+	const meta = METHODS[claim.verificationMethod];
+	const evidenceUrl = safeUrl(claim.evidenceUrl);
+	const active = claim.verificationStatus !== "revoked";
+	const canVerify = active && claim.verificationMethod !== "author_display_name";
 	return `<article class="claim-record">
-		<div class="claim-record__head"><strong>${esc(meta.title())}</strong><span class="claim-status claim-status--${esc(claim?.verificationStatus || "unverified")}">${esc(claimStatusLabel(String(claim?.verificationStatus || "unverified")))}</span></div>
-		<p>${esc(relationshipLabel(claim?.requestedRelationship))} · ${esc(claim?.authorName || "")}</p>
-		${claim?.lastError ? `<p class="claim-record__error">${esc(claim.lastError)}</p>` : ""}
+		<div class="claim-record__head"><strong>${esc(meta.title())}</strong><span class="claim-status claim-status--${esc(claim.verificationStatus || "unverified")}">${esc(claimStatusLabel(String(claim.verificationStatus || "unverified")))}</span></div>
+		<p>${esc(relationshipLabel(claim.requestedRelationship || ""))} · ${esc(claim.authorName || "")}</p>
+		${claim.lastError ? `<p class="claim-record__error">${esc(claim.lastError)}</p>` : ""}
 		<div class="claim-record__actions">
 			${evidenceUrl ? `<a class="claim-record__evidence" href="${esc(evidenceUrl)}" target="_blank" rel="noopener nofollow">${t("claim.viewEvidence", "View evidence")} ${icon("external")}</a>` : ""}
 			${canVerify ? `<button class="btn btn--outline btn--sm" type="button" data-claim-verify="${esc(String(claim.id))}">${t("claim.verifyAgain", "Verify")}</button>` : ""}
@@ -106,56 +134,63 @@ function claimRow(claim) {
 	</article>`;
 }
 
-/** @param {any} option */
+/** @param {Record<string,unknown>} option */
 function optionForm(option) {
-	const meta = METHODS[/** @type {keyof typeof METHODS} */ (option.method)];
-	if (!meta) return "";
-	const unavailable = !option.available;
+	if (!knownMethod(option.method)) return "";
+	const meta = METHODS[option.method];
+	const unavailable = option.available !== true;
+	const automatic = option.automatic === true;
 	let controls = "";
 	if (option.method === "author_display_name") {
+		const names = isJsonArray(option.authorNames)
+			? option.authorNames.filter((name) => typeof name === "string")
+			: [];
 		controls = `<label class="le__label">${t("claim.authorName", "Name on the Toolhub record")}
-			<select class="le__input" name="authorName" required>${(option.authorNames || []).map((/** @type {string} */ name) => `<option value="${esc(name)}">${esc(name)}</option>`).join("")}</select>
+			<select class="le__input" name="authorName" required>${names.map((name) => `<option value="${esc(name)}">${esc(name)}</option>`).join("")}</select>
 		</label>`;
 	} else if (["toolinfo_url_control", "signed_toolinfo"].includes(option.method)) {
 		controls = `<label class="le__label">${t("claim.toolinfoUrl", "Toolinfo URL")}
 			<input class="le__input" type="url" name="toolinfoUrl" inputmode="url" placeholder="https://…/toolinfo.json" required />
 		</label>`;
 	}
-	const action = option.automatic
+	const action = automatic
 		? `<p class="claim-option__automatic">${icon("check")} ${t("claim.automatic", "Recorded automatically after a successful official write")}</p>`
 		: `<button class="btn btn--primary" type="submit"${unavailable ? " disabled" : ""}>${icon("chevronRight")} ${esc(methodAction(option.method))}</button>`;
 	return `<form class="claim-option" data-claim-method="${esc(option.method)}">
 		<div class="claim-option__copy"><h3>${esc(meta.title())}</h3><p>${esc(meta.body())}</p></div>
 		${controls}
-		${unavailable && !option.automatic ? `<p class="claim-option__unavailable">${t("claim.unavailable", "This proof method is not available for this tool or account.")}</p>` : ""}
+		${unavailable && !automatic ? `<p class="claim-option__unavailable">${t("claim.unavailable", "This proof method is not available for this tool or account.")}</p>` : ""}
 		${action}
 	</form>`;
 }
 
-/** @param {any} challenge */
+/** @param {unknown} challenge */
 function challengeNotice(challenge) {
-	if (!challenge) return "";
+	if (!isJsonRecord(challenge)) return "";
+	// The control API uses token, older replies used challengeToken.
+	const token = challenge.token ?? challenge.challengeToken;
+	if (typeof token !== "string" || !token) return "";
 	return `<section class="claim-challenge" role="status">
 		<h3>${t("claim.challengeTitle", "Publish this challenge")}</h3>
 		<p>${t("claim.challengeBody", "Add this field and token to the matching toolinfo record, publish it at the same URL, then choose Verify on the pending claim.")}</p>
-		<dl><dt>${esc(challenge.field || "x_toolhub_evolved_verification")}</dt><dd><code>${esc(challenge.challengeToken || "")}</code></dd></dl>
+		<dl><dt>${esc((typeof challenge.field === "string" && challenge.field) || "x_toolhub_evolved_verification")}</dt><dd><code>${esc(token)}</code></dd></dl>
 	</section>`;
 }
 
-/** @param {any} data @param {any} [challenge] */
+/** @param {Record<string,unknown>} data @param {unknown} [challenge] */
 function render(data, challenge = null) {
 	const target = body();
 	if (!target) return;
-	const claims = Array.isArray(data?.claims) ? data.claims : [];
-	const options = Array.isArray(data?.options) ? data.options : [];
+	const claims = claimRows(data.claims);
+	const options = isJsonArray(data.options) ? data.options.filter(isJsonRecord) : [];
 	target.innerHTML = `${challengeNotice(challenge)}
 		<p class="claim-drawer__intro">${t("claim.intro", "Choose evidence that describes your real relationship to this canonical Toolhub record. Evolved verifies and records the evidence; it does not change Toolhub permissions or metadata.")}</p>
-		${claims.length > 0 ? `<section class="claim-records"><h3>${t("claim.existing", "Your claims for this tool")}</h3>${claims.map((/** @type {any} */ claim) => claimRow(claim)).join("")}</section>` : ""}
-		<section class="claim-options"><h3>${t("claim.proofMethods", "Proof methods")}</h3>${options.map((/** @type {any} */ option) => optionForm(option)).join("")}</section>
+		${claims.length > 0 ? `<section class="claim-records"><h3>${t("claim.existing", "Your claims for this tool")}</h3>${claims.map((claim) => claimRow(claim)).join("")}</section>` : ""}
+		<section class="claim-options"><h3>${t("claim.proofMethods", "Proof methods")}</h3>${options.map((option) => optionForm(option)).join("")}</section>
 		<p class="claim-drawer__error" data-claim-error role="alert" hidden></p>`;
 }
 
-/** @param {any} error */
+/** @param {unknown} error */
 function showError(error) {
 	const node = /** @type {HTMLElement | null} */ (body()?.querySelector("[data-claim-error]"));
 	if (!node) return;
@@ -168,7 +203,7 @@ function isCurrent(tool, generation) {
 	return currentTool === tool && drawerGeneration === generation && !root()?.classList.contains("hidden");
 }
 
-/** @param {string} tool @param {number} generation @param {any} [challenge] */
+/** @param {string} tool @param {number} generation @param {unknown} [challenge] */
 async function reload(tool, generation, challenge = null) {
 	const data = await backendGetJson(`/v1/tools/${encodeURIComponent(tool)}/claim-options/`);
 	if (!data) throw new Error(t("claim.loadFailed", "Could not load relationship options."));
@@ -188,7 +223,8 @@ async function handleSubmit(event) {
 	const tool = currentTool;
 	const generation = drawerGeneration;
 	const values = new FormData(form);
-	const payload = /** @type {Record<string, string | undefined>} */ ({ method: form.dataset.claimMethod });
+	/** @type {Record<string,string|undefined>} */
+	const payload = { method: form.dataset.claimMethod };
 	for (const key of ["authorName", "toolinfoUrl"]) {
 		const value = String(values.get(key) || "").trim();
 		if (value) payload[key] = value;

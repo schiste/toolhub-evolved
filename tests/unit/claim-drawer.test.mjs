@@ -108,3 +108,45 @@ test("claim drawer ignores an older tool response after a newer tool is opened",
 	]);
 	assert.ok(!document.body.textContent.includes("Wrong stale person"));
 });
+
+test("claim drawer limits actions to valid claim ids and recognized proof methods", async () => {
+	const data = options([
+		{ id: "bad/route", verificationMethod: "author_display_name" },
+		null,
+		{
+			id: 12,
+			verificationMethod: "toolforge_maintainer",
+			verificationStatus: "verified",
+			requestedRelationship: "maintainer"
+		}
+	]);
+	data.options.push(
+		null,
+		{ method: "constructor", available: true },
+		{ method: "toolinfo_url_control", available: "false" }
+	);
+	h.backendGetJson.mockResolvedValue(data);
+	await openClaimDrawer("tool");
+	assert.ok(document.querySelector('[data-claim-verify="12"]'));
+	assert.equal(document.querySelectorAll("[data-claim-revoke]").length, 1);
+	assert.ok(document.querySelector('[data-claim-method="author_display_name"]'));
+	assert.equal(document.querySelector('[data-claim-method="constructor"]'), null);
+	assert.equal(document.querySelector('[data-claim-method="toolinfo_url_control"] button:enabled'), null);
+});
+
+test("claim drawer displays the backend token as text and accepts the legacy challenge shape", async () => {
+	h.backendGetJson.mockResolvedValue({ claims: [], options: [{ method: "toolinfo_url_control", available: true }] });
+	await openClaimDrawer("ada-tool");
+	for (const [challenge, expected] of [
+		[{ field: "field-name", token: "test<value>", challengeToken: "ignored" }, "test<value>"],
+		[{ challengeToken: "legacy" }, "legacy"],
+		[{ token: 42 }, undefined]
+	]) {
+		h.serverWrite.mockResolvedValueOnce({ challenge });
+		const form = document.querySelector('[data-claim-method="toolinfo_url_control"]');
+		form.querySelector("input").value = "https://tools.example/toolinfo.json";
+		form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+		await tick();
+		assert.equal(document.querySelector(".claim-challenge code")?.textContent, expected);
+	}
+});
