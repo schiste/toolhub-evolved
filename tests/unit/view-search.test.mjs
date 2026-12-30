@@ -424,10 +424,21 @@ test("skills detail shows the approved snapshot and related tool, then handles w
 	assert.match(unavailable.html, /Skill snapshot unavailable/);
 });
 
+test("skills browse accepts either author label without requiring both", async () => {
+	setUrl("artifact_type=skill");
+	const authors = [{ name: "Name only", person_id: "one" }, { display: "Display only" }];
+	const result = { ...skillArtifact, evolved: { ...skillArtifact.evolved, authors } };
+	h.backendGetJson.mockResolvedValueOnce({ count: 1, results: [result] });
+	const { html } = await search.viewSearch();
+	assert.match(html, /href="\/people\/one" dir="auto">Name only<\/a>/);
+	assert.match(html, />Display only<\/span>/);
+});
+
 test("skills browse rejects malformed cards before reading file counts or authors", async () => {
 	setUrl("artifact_type=skill");
 	for (const result of [
 		null,
+		{ ...skillArtifact, evolved: { ...skillArtifact.evolved, authors: [{ person_id: "one" }] } },
 		{ ...skillArtifact, evolved: { ...skillArtifact.evolved, skill: { resources: null } } },
 		{ ...skillArtifact, evolved: { ...skillArtifact.evolved, authors: [{ display: "Me", github_login: 42 }] } }
 	]) {

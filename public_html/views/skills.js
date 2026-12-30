@@ -7,8 +7,11 @@ import { personHref, skillsCatalogHref, toolHref } from "../lib/core/routing.js"
 
 const ARTIFACTS_PATH = "/v1/catalog/artifacts/";
 
+/** @typedef {NonNullable<CatalogSkillArtifact["evolved"]["authors"]>[number]} SkillAuthor */
+/** @typedef {SkillAuthor | (Omit<SkillAuthor, "display"> & {name: string, display?: string})} CardAuthor */
+
 /** @typedef {Pick<CatalogSkillArtifact, "name" | "description"> & {
- * evolved: Pick<CatalogSkillArtifact["evolved"], "artifact_id" | "artifact_type" | "authors"> & {skill: {resources: unknown[]}}
+ * evolved: Pick<CatalogSkillArtifact["evolved"], "artifact_id" | "artifact_type"> & {authors?: CardAuthor[], skill: {resources: unknown[]}}
  * }} SkillCard */
 
 /** @param {unknown} value @returns {value is SkillCard} */
@@ -26,8 +29,8 @@ function isSkillCard(value) {
 			authors.every(
 				(author) =>
 					isJsonRecord(author) &&
-					typeof author.display === "string" &&
-					["name", "person_id", "github_login"].every(
+					(typeof author.display === "string" || typeof author.name === "string") &&
+					["name", "display", "person_id", "github_login"].every(
 						(key) => author[key] === undefined || typeof author[key] === "string"
 					)
 			))
