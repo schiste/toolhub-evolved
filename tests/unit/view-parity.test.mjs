@@ -117,7 +117,7 @@ test("viewRecent: a tool change renders as a table row with owner and updater co
 	document.body.innerHTML = view.html;
 	view.mount?.();
 	await tick();
-	assert.deepEqual(api.backendGetJson.mock.calls[0], ["/v1/recent/owners/?tool=my-tool"]);
+	assert.equal(api.backendGetJson.mock.calls[0][0], "/v1/recent/owners/?tool=my-tool");
 	assert.equal(api.apiGet.mock.calls.filter((call) => call[0].startsWith("/tools/")).length, 0);
 	assert.match(
 		document.body.innerHTML,
@@ -438,7 +438,10 @@ test("viewRecent: progressive owner enrichment dedupes repeated tools", async ()
 	view.mount?.();
 	await tick();
 
-	assert.deepEqual(api.backendGetJson.mock.calls, [["/v1/recent/owners/?tool=same-tool"]]);
+	assert.deepEqual(
+		api.backendGetJson.mock.calls.map(([path]) => path),
+		["/v1/recent/owners/?tool=same-tool"]
+	);
 	assert.equal(api.apiGet.mock.calls.filter((call) => call[0].startsWith("/tools/")).length, 0);
 	assert.equal(document.querySelectorAll('[data-recent-owner-tool="same-tool"] a.recent-table__person').length, 2);
 	assert.match(document.body.innerHTML, /One Owner/);
@@ -638,7 +641,10 @@ test("viewRecent: text filters can narrow by owner, updater and free text", asyn
 	view.mount?.();
 	await tick();
 	assert.equal(api.apiGet.mock.calls.filter((call) => call[0].startsWith("/tools/")).length, 0);
-	assert.deepEqual(api.backendGetJson.mock.calls, [["/v1/recent/owners/?tool=alpha&tool=beta"]]);
+	assert.deepEqual(
+		api.backendGetJson.mock.calls.map(([path]) => path),
+		["/v1/recent/owners/?tool=alpha&tool=beta"]
+	);
 	assert.match(document.body.innerHTML, />Alpha</);
 	assert.doesNotMatch(document.body.innerHTML, />Beta</);
 	assert.match(view.html, /id="recent-owner" type="search" value="ada"/);
@@ -734,7 +740,7 @@ test("viewMembers renders the unified directory and replaces the legacy URL", as
 	});
 	const view = await viewMembers();
 	assert.equal(view.title, "Community directory — Toolhub");
-	assert.deepEqual(api.backendGetJson.mock.calls[0], ["/v1/community/?page_size=21&ordering=relevance"]);
+	assert.equal(api.backendGetJson.mock.calls[0][0], "/v1/community/?page_size=21&ordering=relevance");
 	assert.match(view.html, /Community directory/);
 	assert.match(view.html, /Search people, usernames, and tools in one place/);
 	view.mount();
@@ -873,4 +879,32 @@ test("viewRecent ignores malformed activities without losing valid neighbors", a
 	const view = await viewRecent();
 	assert.match(view.html, /Visible/);
 	assert.doesNotMatch(view.html, /Invalid identifier|Broken actor|\[object Object\]/);
+});
+
+test.each(["navigation", "detach"])("recent owners stop before batch two on %s", async (exit) => {
+	setSearch("");
+	const results = Array.from({ length: 31 }, (_, i) => ({
+		content_type: "tool",
+		content_id: `pending-${i}`,
+		content_title: `Tool ${i}`,
+		timestamp: ISO
+	}));
+	api.apiGet.mockResolvedValue({ results });
+	const pending = Promise.withResolvers();
+	api.backendGetJson.mockReturnValueOnce(pending.promise);
+	const view = await viewRecent();
+	document.body.innerHTML = view.html;
+	view.mount();
+	const table = document.querySelector(".recent-table");
+	const before = table.innerHTML;
+	if (exit === "navigation") {
+		document.dispatchEvent(new Event("toolhub:route-render-start"));
+		assert.ok(api.backendGetJson.mock.calls[0][1].aborted);
+	} else {
+		table.remove();
+	}
+	pending.resolve({ owners: { "pending-0": "Late" } });
+	await tick();
+	assert.equal(api.backendGetJson.mock.calls.length, 1);
+	assert.equal(table.innerHTML, before);
 });

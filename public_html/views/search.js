@@ -124,10 +124,11 @@ function localStrip(candidates, live) {
 		.map((rec) => localToolBase(rec.name, rec));
 }
 
-export async function viewSearch() {
+/** @param {AbortSignal} [signal] */
+export async function viewSearch(signal) {
 	// Stryker disable next-line StringLiteral: when location.search is empty the fallback feeds URLSearchParams; "" yields no params and any sentinel yields a single unread key, so reads (q, page, *__term, …) are unaffected — equivalent.
 	const usp = new URLSearchParams(location.search);
-	if (usp.get("artifact_type") === "skill") return viewSkillsCatalog(usp);
+	if (usp.get("artifact_type") === "skill") return viewSkillsCatalog(usp, signal);
 	const q = (usp.get("q") || "").trim();
 	// Stryker disable next-line StringLiteral: when the page param is absent the fallback is parsed; "" and any sentinel both yield NaN (→ page 1) — equivalent.
 	const page = Math.max(1, Number.parseInt(usp.get("page") ?? "", 10) || 1);
@@ -195,8 +196,8 @@ export async function viewSearch() {
 	const [loaded, candidates, skillResults, peopleResults] = await Promise.all([
 		catalog(),
 		page === 1 && !hasToolFilters ? localCandidates(q) : [],
-		globalQuery ? searchSkillsPreview(q) : "",
-		globalQuery ? searchPeoplePreview(q) : ""
+		globalQuery ? searchSkillsPreview(q, signal) : "",
+		globalQuery ? searchPeoplePreview(q, signal) : ""
 	]);
 	const data = loaded.data;
 	const initialFacetData = facetsWereCached ? await facetsPending : null;

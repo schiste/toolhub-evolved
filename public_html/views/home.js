@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { reportFailure, runTask } from "../lib/core/failures.js";
 import { isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc, textAttrs } from "../lib/core/dom.js";
@@ -35,7 +36,6 @@ import { toolCard } from "../lib/organisms/tool-card.js";
 let intentDocClick = null;
 /** @type {((e: KeyboardEvent) => void) | null} */
 let intentDocKeydown = null;
-let intentCleanupReady = false;
 
 function cleanupIntentListeners() {
 	if (intentDocClick) document.removeEventListener("click", intentDocClick);
@@ -44,13 +44,21 @@ function cleanupIntentListeners() {
 	intentDocKeydown = null;
 }
 
-function initIntentCleanup() {
-	if (intentCleanupReady || typeof document === "undefined") return;
-	intentCleanupReady = true;
-	// Route rendering replaces the home subtree. Remove document listeners at
-	// navigation start, while their old form is still reachable only through the
-	// listener closure, so leaving home releases that subtree immediately.
-	document.addEventListener("toolhub:route-render-start", cleanupIntentListeners);
+/** @param {HTMLElement} intentForm @param {() => void} closeMenus @param {AbortSignal} signal */
+function bindIntentListeners(intentForm, closeMenus, signal) {
+	signal.addEventListener("abort", cleanupIntentListeners, { once: true });
+	// Replacing a same-route view (for example after a background refresh)
+	// also emits route-render-start, but keep this defensive cleanup so a
+	// mount cannot ever leave an older pair attached.
+	cleanupIntentListeners();
+	intentDocClick = (e) => {
+		if (!intentForm.contains(/** @type {Node} */ (e.target))) closeMenus();
+	};
+	intentDocKeydown = (e) => {
+		if (e.key === "Escape") closeMenus();
+	};
+	document.addEventListener("click", intentDocClick);
+	document.addEventListener("keydown", intentDocKeydown);
 }
 
 /** @typedef {[string, string]} IntentOption */
@@ -566,7 +574,6 @@ async function loadPersonalHome(update) {
 }
 
 export async function viewHome() {
-	initIntentCleanup();
 	const { initialState, authenticated } = homeViewContext();
 	// Signed-out home is composed in one request; filtered and personal views
 	// retain their parallel local queries and deferred enrichment.
@@ -656,6 +663,7 @@ export async function viewHome() {
 				const q = /** @type {HTMLInputElement} */ ($input("#home-q")).value.trim();
 				navigateTo(`/search${q ? `?q=${encodeURIComponent(q)}` : ""}`);
 			});
+			const signal = routeSignal();
 			const intentForm = /** @type {HTMLElement} */ ($("[data-intent-form]"));
 			const homeMain = /** @type {HTMLElement} */ ($("[data-home-main]"));
 			const homeRecent = /** @type {HTMLElement} */ ($("[data-home-recent]"));
@@ -732,32 +740,33 @@ export async function viewHome() {
 				homeMain.innerHTML = `<p class="empty">${t("home.refreshError", "Unable to refresh tools right now.")}</p>`;
 				homeRecent.innerHTML = `<li class="recent__empty">${t("home.recentRefreshError", "Unable to refresh recently updated tools.")}</li>`;
 			};
+			const current = () => !signal.aborted && homeMain.isConnected && homeRecent.isConnected;
 			if (authenticated) {
 				runTask(
 					"personal-home",
 					loadPersonalHome((personal) => {
-						if (!homeMain.isConnected) return;
+						if (!current()) return;
 						initialModel.personal = personal;
 						renderHomeModel(initialModel);
 					})
 				);
 			}
 			const refreshHome = async () => {
+				if (!current()) return;
 				// Stryker disable next-line UpdateOperator: refreshSeq is only ever compared for equality to detect a superseded refresh; ++ and -- both produce a unique value per call, so the stale-guard behaves identically — equivalent.
 				const seq = ++refreshSeq;
 				homeMain.setAttribute("aria-busy", "true");
 				homeRecent.setAttribute("aria-busy", "true");
 				try {
 					const model = await homeSectionsModel(state);
-					if (seq !== refreshSeq) return;
+					if (!current() || seq !== refreshSeq) return;
 					model.personal = initialModel.personal;
 					renderHomeModel(model);
 				} catch {
-					if (seq !== refreshSeq) return;
+					if (!current() || seq !== refreshSeq) return;
 					renderHomeError();
 				} finally {
-					// Stryker disable next-line ConditionalExpression: this only suppresses the busy-flag clear for a superseded refresh; the active refresh still clears it, so the final observable state is identical — equivalent.
-					if (seq === refreshSeq) {
+					if (current() && seq === refreshSeq) {
 						homeMain.removeAttribute("aria-busy");
 						homeRecent.removeAttribute("aria-busy");
 					}
@@ -802,18 +811,7 @@ export async function viewHome() {
 				runTask("refresh-home", refreshHome());
 				closeMenus();
 			});
-			// Replacing a same-route view (for example after a background refresh)
-			// also emits route-render-start, but keep this defensive cleanup so a
-			// mount cannot ever leave an older pair attached.
-			cleanupIntentListeners();
-			intentDocClick = (e) => {
-				if (!intentForm.contains(/** @type {Node} */ (e.target))) closeMenus();
-			};
-			intentDocKeydown = (e) => {
-				if (e.key === "Escape") closeMenus();
-			};
-			document.addEventListener("click", intentDocClick);
-			document.addEventListener("keydown", intentDocKeydown);
+			bindIntentListeners(intentForm, closeMenus, signal);
 			intentForm.addEventListener("submit", (e) => {
 				e.preventDefault();
 				persistIntent();

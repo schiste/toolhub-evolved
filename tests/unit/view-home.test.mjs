@@ -1588,3 +1588,19 @@ test("personal panels distinguish an empty success from a failed read", async ()
 	assert.deepEqual(await ownToolsForHome(), { status: "ready", tools: [] });
 	assert.deepEqual(await ownToolsForHome(), { status: "failed" });
 });
+
+test.each(["success", "failure"])("a refresh %s cannot update the still-visible home after exit", async (result) => {
+	await mountHome();
+	const pending = Promise.withResolvers();
+	h.apiGet.mockImplementation((path) => (path === "/lists/" ? pending.promise : Promise.resolve({ results: [] })));
+	document.querySelector('[data-intent-option="term"][data-value="editor"]').click();
+	const main = document.querySelector("[data-home-main]");
+	const recent = document.querySelector("[data-home-recent]");
+	assert.equal(main.getAttribute("aria-busy"), "true");
+	const before = [main.outerHTML, recent.outerHTML];
+	document.dispatchEvent(new Event("toolhub:route-render-start"));
+	pending.resolve(result === "success" ? { results: [] } : null);
+	await tick();
+	await tick();
+	assert.deepEqual([main.outerHTML, recent.outerHTML], before);
+});
