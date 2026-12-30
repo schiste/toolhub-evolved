@@ -356,3 +356,27 @@ test("CARD_TAG_LIMIT export value", () => {
 	assert.equal(CARD_TAG_LIMIT, 2);
 	assert.equal(CARD_AUTHOR_TEXT_LIMIT, 42);
 });
+
+test("toolCard keeps valid signals beside malformed relationship rows", () => {
+	const html = toolCard({
+		...base,
+		evolvedSummary: {
+			maintainer: {
+				people: [
+					null,
+					{ id: "bad", displayName: "Invalid", relationships: {} },
+					{ id: "ok", displayName: "Valid", relationships: [{ type: "maintainer", status: "verified" }] }
+				]
+			},
+			health: {
+				grade: "good",
+				score: 85,
+				dimensions: [null, { label: "Speed", score: 85, weight: 1, includedInScore: true }]
+			}
+		}
+	});
+	assert.ok(html.includes(">Valid</span>"));
+	assert.ok(!html.includes("Invalid"));
+	assert.ok(html.includes("Speed"));
+	assert.equal((html.match(/<li class="health-score__row/g) || []).length, 1);
+});

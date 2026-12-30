@@ -405,3 +405,11 @@ test("user context rejects non-string preferences and ignores unrelated keys", (
 	localStorage.setItem("toolhub-context", JSON.stringify({ wiki: "en.wikipedia.org", extra: true }));
 	assert.deepEqual(signals.getUserContext(), { wiki: "en.wikipedia.org" });
 });
+
+test("malformed list references do not seed membership counts", async () => {
+	const freshSignals = await import("../../public_html/lib/core/signals.js?invalid-membership");
+	freshSignals.seedListMemberships({ good: [{ id: 2, title: "List" }], bad: [{ id: {}, title: "List" }] });
+	const map = await freshSignals.listMemberships();
+	assert.equal(map.has("bad"), false);
+	assert.equal(map.has("good"), true);
+});

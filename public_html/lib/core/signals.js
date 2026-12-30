@@ -90,7 +90,8 @@ async function buildMemberships() {
 	for (const l of lists) {
 		if (l.published === false) continue; // count only public/curated lists
 		// Stryker disable next-line ArrayDeclaration: the `|| []` fallback only triggers for tool-less lists; a non-empty fallback array's string element has no `.name`, so it is skipped by the `if (!name)` guard — same result as the empty fallback.
-		for (const tool of l.tools || []) {
+		for (const tool of isJsonArray(l.tools) ? l.tools : []) {
+			if (!isJsonRecord(tool)) continue;
 			const name = tool && tool.name;
 			if (!name) continue;
 			if (!map.has(name)) map.set(name, []);
@@ -114,13 +115,24 @@ function rememberMemberships(map) {
  *
  * The landing page used to derive this itself by crawling every page of
  * /api/lists/ — two requests that also gated the most-listed ordering.
- * @param {Record<string, Array<{ id: string, title: string }>>} endorsements
+ * @param {unknown} endorsements
  * @returns {void}
  */
 export function seedListMemberships(endorsements) {
 	const map = new Map();
-	for (const [name, lists] of Object.entries(endorsements || {})) {
-		if (name && Array.isArray(lists)) map.set(name, lists);
+	for (const [name, lists] of Object.entries(isJsonRecord(endorsements) ? endorsements : {})) {
+		if (
+			name &&
+			isJsonArray(lists) &&
+			lists.every(
+				(item) =>
+					isJsonRecord(item) &&
+					(typeof item.id === "string" || typeof item.id === "number") &&
+					typeof item.title === "string"
+			)
+		) {
+			map.set(name, lists);
+		}
 	}
 	if (map.size === 0) return;
 	writeMembershipCache(map);
@@ -238,7 +250,7 @@ export async function attachEndorsements(tools, opts = {}) {
 	if (opts.defer) {
 		const cached = readMembershipCache();
 		const initial = resolvedMemberships || cached?.map || new Map();
-		for (const tool of tools) /** @type {any} */ (tool).endorsement = endorsementOf(tool.name, initial);
+		for (const tool of tools) tool.endorsement = endorsementOf(tool.name, initial);
 		// A cold membership cache must never hold up a route. listMemberships()
 		// deduplicates the crawl; repaint only if a badge visible on this route
 		// actually changed. Unconditional events made each repaint request another
@@ -250,7 +262,7 @@ export async function attachEndorsements(tools, opts = {}) {
 					const before = endorsementOf(tool.name, initial);
 					const after = endorsementOf(tool.name, fresh);
 					if (endorsementFingerprint(before.lists) !== endorsementFingerprint(after.lists)) changed = true;
-					/** @type {any} */ (tool).endorsement = after;
+					tool.endorsement = after;
 				}
 				if (changed && typeof document !== "undefined") {
 					document.dispatchEvent(new CustomEvent("toolhub:endorsements-refresh"));
@@ -260,8 +272,7 @@ export async function attachEndorsements(tools, opts = {}) {
 		return tools;
 	}
 	const lm = await listMemberships();
-	// `endorsement` is a view-attached extra not declared on the Tool interface.
-	for (const t of tools) /** @type {any} */ (t).endorsement = endorsementOf(t.name, lm);
+	for (const t of tools) t.endorsement = endorsementOf(t.name, lm);
 	return tools;
 }
 
@@ -288,7 +299,7 @@ export const SUMMARY_VIEW_FULL = "full";
 export const EVOLVED_SUMMARY_CACHE_MAX = 250;
 const EVOLVED_SUMMARY_MISSING_MAX = 500;
 const EVOLVED_SUMMARY_PENDING_MAX = 500;
-/** @type {Map<string, { summary: any, ts: number, view: string }>} */
+/** @type {Map<string, { summary: Record<string,unknown>, ts: number, view: string }>} */
 const evolvedSummaryCache = new Map();
 /* Names the backend has no materialized summary for yet, with the time we last
    asked. Without this, "not in the response" reads as "still stale" and every
@@ -310,7 +321,7 @@ const evolvedSummaryInflight = new Map();
  * downgrades again. Every writer goes through here so that cannot be
  * reintroduced one caller at a time.
  * @param {string} name
- * @param {any} summary
+ * @param {Record<string,unknown>} summary
  * @param {string} view
  * @param {number} ts
  * @returns {boolean} whether the stored payload actually changed
@@ -367,8 +378,8 @@ function persistEvolvedSummaries() {
 	});
 }
 /**
- * @param {any} a
- * @param {any} b
+ * @param {unknown} a
+ * @param {unknown} b
  * @returns {boolean}
  */
 function sameSummary(a, b) {
@@ -381,14 +392,15 @@ function sameSummary(a, b) {
 /**
  * Prime summaries from a payload the server already composed, so the landing
  * page does not need the second round trip that used to follow the tool list.
- * @param {Record<string, any>} summaries
+ * @param {unknown} summaries
  * @returns {void}
  */
 export function seedEvolvedSummaries(summaries) {
+	if (!isJsonRecord(summaries)) return;
 	const ts = Date.now();
 	let seeded = false;
-	for (const [name, summary] of Object.entries(summaries || {})) {
-		if (!name || !summary) continue;
+	for (const [name, summary] of Object.entries(summaries)) {
+		if (!name || !isJsonRecord(summary)) continue;
 		evolvedSummaryMissing.delete(name);
 		storeEvolvedSummary(name, summary, SUMMARY_VIEW_CARD, ts);
 		seeded = true;
@@ -452,12 +464,12 @@ function refreshEvolvedSummaryBatch(batch, view, opts) {
 	const params = new URLSearchParams({ names: batch.join(","), view });
 	const request = backendGetJson(`/v1/tools/summaries/?${params.toString()}`)
 		.then((data) => {
-			const results = data && typeof data.results === "object" ? data.results : {};
+			const results = isJsonRecord(data?.results) ? data.results : {};
 			const updated = [];
 			let stored = false;
 			for (const name of batch) {
 				const summary = results[name];
-				if (!summary) {
+				if (!isJsonRecord(summary)) {
 					// Not materialized yet. Remember that, so the next render does
 					// not ask again immediately — see evolvedSummaryMissing.
 					rememberMissingSummary(name, Date.now());
@@ -569,7 +581,7 @@ function scheduleEvolvedSummaryRefresh(names, view = SUMMARY_VIEW_CARD) {
  * first paint, and anything slower than that arrives as a normal background
  * refresh. Use it on routes that render tool cards; it degrades to today's
  * deferred behaviour rather than holding up the page.
- * @template {{ name: string }} T
+ * @template {{ name: string, evolvedSummary?: Tool["evolvedSummary"] }} T
  * @param {T[]} tools
  * @param {{ waitForFresh?: boolean, defer?: boolean, graceMs?: number, view?: string }} [opts]
  * @returns {Promise<T[]>}
@@ -588,7 +600,7 @@ export async function attachEvolvedSummaries(tools, opts = {}) {
 		// A card-shaped summary is missing the maintainer record, so showing it
 		// on the detail page would render an incomplete page as if it were done.
 		const usable = cached && (!wantFull || cached.view === SUMMARY_VIEW_FULL);
-		if (usable) /** @type {any} */ (tool).evolvedSummary = cached.summary;
+		if (usable) tool.evolvedSummary = cached.summary;
 		if (usable && now - cached.ts <= EVOLVED_SUMMARY_TTL_MS) continue;
 		if (cached && !usable) {
 			// Re-ask for the fuller shape rather than waiting out the backoff,
@@ -621,7 +633,7 @@ export async function attachEvolvedSummaries(tools, opts = {}) {
 		for (const tool of tools) {
 			const cached = evolvedSummaryCache.get(tool.name);
 			if (cached && (!wantFull || cached.view === SUMMARY_VIEW_FULL)) {
-				/** @type {any} */ (tool).evolvedSummary = cached.summary;
+				tool.evolvedSummary = cached.summary;
 			}
 		}
 	} else if (opts.waitForFresh) {
@@ -629,7 +641,7 @@ export async function attachEvolvedSummaries(tools, opts = {}) {
 		for (const tool of tools) {
 			const cached = evolvedSummaryCache.get(tool.name);
 			if (cached && (!wantFull || cached.view === SUMMARY_VIEW_FULL)) {
-				/** @type {any} */ (tool).evolvedSummary = cached.summary;
+				tool.evolvedSummary = cached.summary;
 			}
 		}
 	} else if (opts.defer === false) {

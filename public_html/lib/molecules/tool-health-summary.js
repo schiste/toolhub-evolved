@@ -1,7 +1,53 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord, isJsonArray } from "../core/json.js";
+import { readRelationshipPeople } from "../core/tool-records.js";
 import { esc } from "../core/dom.js";
 import { t } from "../core/i18n.js";
 import { icon } from "../atoms/icon.js";
+
+/**
+ * @typedef {Record<string,unknown>} Dimension
+ * @typedef {{dimensions?:Dimension[], repository?:Record<string,unknown>, technologies?:Record<string,unknown>[]}} SourceHealth
+ * @typedef {{score?:unknown,grade?:unknown,dimensions?:Dimension[],calculation?:Record<string,unknown>,sourceHealth?:SourceHealth}} Health
+ * @typedef {{health?:Health,maintainerDimension?:Dimension,maintainer?:{bestConfidence?:unknown,healthCounts?:Record<string,unknown>,people:RelationshipPerson[]}}} ToolSummary
+ */
+
+/** @param {unknown} value */
+function rows(value) {
+	return isJsonArray(value) ? value.filter(isJsonRecord) : undefined;
+}
+
+/**
+ * Project only the fields used for display. Keep the cached wire payload
+ * unchanged, including the distinction between absent and empty dimensions.
+ * @param {unknown} raw
+ * @returns {ToolSummary}
+ */
+export function readToolSummary(raw) {
+	if (!isJsonRecord(raw)) return {};
+	const health = isJsonRecord(raw.health) ? raw.health : undefined;
+	const source = isJsonRecord(health?.sourceHealth) ? health.sourceHealth : undefined;
+	const maintainer = isJsonRecord(raw.maintainer) ? raw.maintainer : undefined;
+	return {
+		health: health && {
+			score: health.score,
+			grade: health.grade,
+			dimensions: rows(health.dimensions),
+			calculation: isJsonRecord(health.calculation) ? health.calculation : undefined,
+			sourceHealth: source && {
+				dimensions: rows(source.dimensions),
+				repository: isJsonRecord(source.repository) ? source.repository : undefined,
+				technologies: rows(source.technologies)
+			}
+		},
+		maintainerDimension: isJsonRecord(raw.maintainerDimension) ? raw.maintainerDimension : undefined,
+		maintainer: maintainer && {
+			bestConfidence: maintainer.bestConfidence,
+			healthCounts: isJsonRecord(maintainer.healthCounts) ? maintainer.healthCounts : undefined,
+			people: readRelationshipPeople(maintainer.people)
+		}
+	};
+}
 
 /** @param {unknown} value */
 function num(value) {
@@ -78,7 +124,7 @@ function percentText(value) {
 	return n === null ? "—" : `${Math.round(n * 100)}%`;
 }
 
-/** @param {any} dimension */
+/** @param {Dimension} dimension */
 function dimensionRow(dimension) {
 	const score = scoreText(dimension?.score);
 	const weight = num(dimension?.weight);
@@ -99,51 +145,47 @@ function dimensionRow(dimension) {
 }
 
 /**
- * @param {any} health
- * @returns {any[]}
+ * @param {Health} health
+ * @returns {Dimension[]}
  */
 function includedDimensions(health) {
 	const dimensions = Array.isArray(health?.dimensions) ? health.dimensions : [];
 	return dimensions.filter(
-		(/** @type {any} */ item) => item?.includedInScore && num(item?.score) !== null && num(item?.weight) !== null
+		(item) => item?.includedInScore && num(item?.score) !== null && num(item?.weight) !== null
 	);
 }
 
-/** @param {any} health */
+/** @param {Health} health */
 function includedWeight(health) {
 	const calcWeight = num(health?.calculation?.includedWeight);
 	if (calcWeight !== null) return calcWeight;
-	return includedDimensions(health).reduce(
-		(/** @type {number} */ total, /** @type {any} */ item) => total + (num(item?.weight) || 0),
-		0
-	);
+	return includedDimensions(health).reduce((total, item) => total + (num(item?.weight) || 0), 0);
 }
 
-/** @param {any} health */
+/** @param {Health} health */
 function weightedSum(health) {
 	return includedDimensions(health).reduce(
-		(/** @type {number} */ total, /** @type {any} */ item) =>
-			total + (num(item?.score) || 0) * (num(item?.weight) || 0),
+		(total, item) => total + (num(item?.score) || 0) * (num(item?.weight) || 0),
 		0
 	);
 }
 
-/** @param {any} health */
+/** @param {Health} health */
 function rawScore(health) {
 	const weight = includedWeight(health);
 	return weight > 0 ? weightedSum(health) / weight : null;
 }
 
-/** @param {any} summary */
+/** @param {ToolSummary} summary */
 function dimensionsList(summary) {
 	const dimensions = Array.isArray(summary?.health?.dimensions) ? summary.health.dimensions : [];
 	if (dimensions.length === 0) {
 		return `<p class="health-popover__empty">${t("toolHealth.noDimensions", "No local dimensions are available yet.")}</p>`;
 	}
-	return `<ul class="health-popover__rows" role="list">${dimensions.map((/** @type {any} */ item) => dimensionRow(item)).join("")}</ul>`;
+	return `<ul class="health-popover__rows" role="list">${dimensions.map((item) => dimensionRow(item)).join("")}</ul>`;
 }
 
-/** @param {any} summary */
+/** @param {ToolSummary} summary */
 function calculationText(summary) {
 	const calc = summary?.health?.calculation || {};
 	const included = num(calc.includedDimensionCount) || 0;
@@ -158,7 +200,7 @@ function calculationText(summary) {
 	);
 }
 
-/** @param {any} summary */
+/** @param {ToolSummary} summary */
 function scoreArithmeticText(summary) {
 	const health = summary?.health || {};
 	const sum = weightedSum(health);
@@ -174,7 +216,7 @@ function scoreArithmeticText(summary) {
 	);
 }
 
-/** @param {any} dimension */
+/** @param {Dimension} dimension */
 function dimensionTooltipLine(dimension) {
 	const label = String(dimension?.label || dimension?.key || "");
 	const score = scoreText(dimension?.score);
@@ -190,7 +232,7 @@ function dimensionTooltipLine(dimension) {
 	return `${label}: ${parts.join(" · ")}`;
 }
 
-/** @param {any} summary */
+/** @param {ToolSummary} summary */
 function healthScoreTooltip(summary) {
 	const health = summary?.health || {};
 	const score = scoreText(health.score);
@@ -217,7 +259,7 @@ function healthScoreTooltip(summary) {
 	return lines.join("\n");
 }
 
-/** @param {any} dimension */
+/** @param {Dimension} dimension */
 function healthDimensionRow(dimension) {
 	const score = num(dimension?.score);
 	const weight = num(dimension?.weight);
@@ -252,32 +294,31 @@ function healthDimensionRow(dimension) {
 	</li>`;
 }
 
-/** @param {any} sourceHealth */
+/** @param {SourceHealth | undefined} sourceHealth */
 function sourceHealthBreakdown(sourceHealth) {
 	const dimensions = Array.isArray(sourceHealth?.dimensions) ? sourceHealth.dimensions : [];
 	if (dimensions.length === 0) return "";
 	return `<section class="health-score__section" aria-label="${esc(t("toolHealth.sourceBreakdown", "Source health breakdown"))}">
 		<h3>${t("toolHealth.sourceBreakdown", "Source health breakdown")}</h3>
 		<p>${t("toolHealth.sourceBreakdownIntro", "These deterministic analyzer dimensions explain the source-health input before it is combined with maintainer status.")}</p>
-		<ul class="health-score__rows" role="list">${dimensions.map((/** @type {any} */ item) => healthDimensionRow(item)).join("")}</ul>
+		<ul class="health-score__rows" role="list">${dimensions.map((item) => healthDimensionRow(item)).join("")}</ul>
 	</section>`;
 }
 
-/** @param {any} summary */
 /**
  * Whether a summary carries the breakdown the score popover needs.
  *
  * Cards are served a projection without it, because the popover starts
  * collapsed and it is most of the payload. An absent `dimensions` means it has
  * not been fetched yet; an empty array means the tool genuinely has none.
- * @param {any} summary
+ * @param {ToolSummary} summary
  * @returns {boolean}
  */
 export function hasHealthPopoverDetail(summary) {
 	return Array.isArray(summary?.health?.dimensions);
 }
 
-/** @param {any} summary */
+/** @param {ToolSummary} summary */
 function healthScorePanelPending(summary) {
 	const health = summary?.health || {};
 	const score = scoreText(health.score);
@@ -293,7 +334,7 @@ function healthScorePanelPending(summary) {
 	</div>`;
 }
 
-/** @param {any} summary */
+/** @param {ToolSummary} summary */
 export function healthScorePanel(summary) {
 	if (!hasHealthPopoverDetail(summary)) return healthScorePanelPending(summary);
 	const health = summary?.health || {};
@@ -321,7 +362,7 @@ export function healthScorePanel(summary) {
 		)}</p>
 		${
 			dimensions.length > 0
-				? `<ul class="health-score__rows" role="list">${dimensions.map((/** @type {any} */ item) => healthDimensionRow(item)).join("")}</ul>`
+				? `<ul class="health-score__rows" role="list">${dimensions.map((item) => healthDimensionRow(item)).join("")}</ul>`
 				: `<p class="health-popover__empty">${t("toolHealth.noDimensions", "No local dimensions are available yet.")}</p>`
 		}
 		${sourceHealthBreakdown(health.sourceHealth)}
@@ -330,7 +371,7 @@ export function healthScorePanel(summary) {
 }
 
 /**
- * @param {any} summary
+ * @param {ToolSummary} summary
  * @param {{ compact?: boolean }} [opts]
  */
 export function healthScoreChip(summary, opts = {}) {
@@ -352,7 +393,7 @@ export function healthScoreChip(summary, opts = {}) {
 }
 
 /**
- * @param {any} summary
+ * @param {ToolSummary} summary
  * @param {{ compact?: boolean, short?: boolean }} [opts]
  */
 export function maintainerDisclosure(summary, opts = {}) {
