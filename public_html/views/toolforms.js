@@ -60,13 +60,7 @@ import {
 	setFieldError
 } from "../lib/atoms/form-fields.js";
 import { mountChangeReview, shouldProceedWithFieldChanges } from "../lib/molecules/change-review.js";
-import {
-	fieldProvenance,
-	syncBadge,
-	syncState,
-	syncStatusPanel,
-	validationErrorMessages
-} from "../lib/molecules/sync-status.js";
+import { fieldProvenance, syncState, syncStatusPanel, validationErrorMessages } from "../lib/molecules/sync-status.js";
 import { accountSection } from "../lib/organisms/account-workbench.js";
 import { grid } from "../lib/organisms/grid.js";
 import { toolCard } from "../lib/organisms/tool-card.js";
@@ -985,46 +979,83 @@ export async function viewToolForm(name = null) {
 	};
 }
 
-/** @param {Array<{ inputUrl: string, message: string, attempts?: Array<{ url?: string }> }>} discoveryMisses */
-function addToolDiscoveryRows(discoveryMisses) {
-	return discoveryMisses
-		.map((miss) => {
-			const checked = (miss.attempts || [])
-				.map((attempt) => attempt.url)
-				.filter(Boolean)
-				.join(", ");
-			const suffix = checked ? ` ${t("toolforms.discoveryChecked", "Checked: $1", checked)}` : "";
-			return `<li class="at__url-row at__url-row--not-found"><code class="at__url">${esc(miss.inputUrl)}</code> <span class="sync-badge sync-badge--sync-error">${t("toolforms.toolinfoNotFound", "toolinfo.json not found")}</span><span class="at__url-error">${esc(miss.message)}${esc(suffix)}</span></li>`;
-		})
-		.join("");
+/** @param {string} url */
+function urlLabel(url) {
+	const code = document.createElement("code");
+	code.className = "at__url";
+	code.textContent = url;
+	return code;
+}
+
+/** @param {string} className @param {string} text */
+function urlMessage(className, text) {
+	const span = document.createElement("span");
+	span.className = className;
+	span.textContent = text;
+	return span;
+}
+
+/** @param {{url:string, id?:number, localId?:number, officialId?:number, lastError?:string}} item */
+function registeredUrlRow(item) {
+	const row = document.createElement("li");
+	const officialId = item.officialId ?? item.id;
+	const localId = item.localId;
+	const state = syncState(item);
+	row.append(urlLabel(item.url), " ", urlMessage(`sync-badge sync-badge--${state.className}`, state.label));
+	if (state.retryAvailable) {
+		row.append(" ", urlMessage("sync-badge sync-badge--retry", t("syncStatus.retryAvailable", "Retry available")));
+	}
+	if (item.lastError) row.append(" ", urlMessage("at__url-error", item.lastError));
+	row.append(" ");
+	if (state.retryAvailable && localId && Number.isSafeInteger(localId) && officialWriteAvailable()) {
+		const retry = document.createElement("template");
+		retry.innerHTML = button(t("toolforms.retryUrl", "Retry"), { size: "sm", icon: "upload" });
+		const control = retry.content.querySelector("button");
+		if (control) {
+			control.dataset.urlRetry = String(localId);
+			control.dataset.urlRetryUrl = item.url;
+			row.append(control);
+		}
+	}
+	row.append(" ");
+	const remove = document.createElement("template");
+	remove.innerHTML = iconButton("close", t("toolforms.removeUrl", "Remove URL"), { size: "sm", cls: "at__rm" });
+	const control = remove.content.querySelector("button");
+	if (control) {
+		control.dataset.urlRm = item.url;
+		if (officialId && Number.isSafeInteger(officialId)) control.dataset.urlId = String(officialId);
+		if (localId && Number.isSafeInteger(localId)) control.dataset.urlLocalId = String(localId);
+		row.append(control);
+	}
+	return row;
 }
 
 /** @param {Array<{ inputUrl: string, message: string, attempts?: Array<{ url?: string }> }>} discoveryMisses */
 function addToolUrlRows(discoveryMisses) {
-	const registered = crawlerUrls()
-		.map(
-			(
-				/** @type {{ url: string, id?: number, officialId?: number, syncStatus?: string, syncLabel?: string, lastError?: string }} */ x
-			) => {
-				const officialId = x.officialId ?? x.id;
-				const localId = /** @type {{ localId?: number }} */ (x).localId;
-				const state = syncState(x);
-				const retryButton =
-					state.retryAvailable && localId && officialWriteAvailable()
-						? button(t("toolforms.retryUrl", "Retry"), {
-								size: "sm",
-								icon: "upload",
-								attrs: `data-url-retry="${localId}" data-url-retry-url="${esc(x.url)}"`
-							})
-						: "";
-				return `<li><code class="at__url">${esc(x.url)}</code> ${syncBadge(x)}${state.retryAvailable ? ` <span class="sync-badge sync-badge--retry">${t("syncStatus.retryAvailable", "Retry available")}</span>` : ""}${x.lastError ? ` <span class="at__url-error">${esc(x.lastError)}</span>` : ""} ${retryButton} ${iconButton("close", t("toolforms.removeUrl", "Remove URL"), { size: "sm", cls: "at__rm", attrs: `data-url-rm="${esc(x.url)}"${officialId ? ` data-url-id="${officialId}"` : ""}${localId ? ` data-url-local-id="${localId}"` : ""}` })}</li>`;
-			}
-		)
-		.join("");
-	const misses = addToolDiscoveryRows(discoveryMisses);
-	return registered || misses
-		? `${registered}${misses}`
-		: `<li class="le__empty">${t("toolforms.noUrls", "No URLs registered.")}</li>`;
+	const rows = crawlerUrls().map((item) => registeredUrlRow(item));
+	for (const miss of discoveryMisses) {
+		const row = document.createElement("li");
+		row.className = "at__url-row at__url-row--not-found";
+		const checked = (miss.attempts || [])
+			.map((attempt) => attempt.url)
+			.filter(Boolean)
+			.join(", ");
+		const suffix = checked ? ` ${t("toolforms.discoveryChecked", "Checked: $1", checked)}` : "";
+		row.append(
+			urlLabel(miss.inputUrl),
+			" ",
+			urlMessage("sync-badge sync-badge--sync-error", t("toolforms.toolinfoNotFound", "toolinfo.json not found")),
+			urlMessage("at__url-error", miss.message + suffix)
+		);
+		rows.push(row);
+	}
+	if (rows.length === 0) {
+		const empty = document.createElement("li");
+		empty.className = "le__empty";
+		empty.textContent = t("toolforms.noUrls", "No URLs registered.");
+		rows.push(empty);
+	}
+	return rows;
 }
 
 function addToolSubGrid() {
@@ -1246,7 +1277,9 @@ export function toolRegistrationWorkspace() {
 					${fInput(t("toolforms.fieldToolOrToolinfoUrl", "Tool homepage or toolinfo.json URL"), "at-url", "", { type: "url", ph: "https://example.org/", hint: t("toolforms.fieldToolOrToolinfoUrlHint", "Paste the tool homepage or a direct toolinfo.json URL. Evolved tries /toolinfo.json first, then sitemap.xml.") })}
 					${registerBtn}
 				</form>
-				<ul class="at__urls" data-url-list>${addToolUrlRows(discoveryMisses)}</ul>`
+				<ul class="at__urls" data-url-list>${addToolUrlRows(discoveryMisses)
+					.map((row) => row.outerHTML)
+					.join("")}</ul>`
 	})}
 			${accountSection({
 				id: "add-toolinfo-json-title",
@@ -1285,7 +1318,7 @@ export function toolRegistrationWorkspace() {
 		const list = /** @type {HTMLElement} */ ($("[data-url-list]"));
 		const box = $("[data-crawler-runs]");
 		const renderUrlList = () => {
-			list.innerHTML = addToolUrlRows(discoveryMisses);
+			list.replaceChildren(...addToolUrlRows(discoveryMisses));
 		};
 		recentCrawlerRuns()
 			.then((rows) => {

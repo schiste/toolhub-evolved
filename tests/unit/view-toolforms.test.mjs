@@ -128,7 +128,7 @@ const S = {
 		<input class="le__input" id="at-url" type="url" aria-describedby="at-url-hint at-url-err" maxlength="300" value="" placeholder="https://example.org/" /><span class="le__error" id="at-url-err" hidden></span></label>
 					<button class="btn btn--outline btn--md" type="submit">Register</button>
 				</form>
-				<ul class="at__urls" data-url-list><li><code class="at__url">https://a.example/toolinfo.json</code> <span class="sync-badge sync-badge--local-draft">Saved locally</span>  <button class="btn btn--icon btn--sm at__rm" aria-label="Remove URL" type="button" data-url-rm="https://a.example/toolinfo.json"><svg class="icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M16.707 4.707 11.414 10l5.293 5.293-1.414 1.414L10 11.414l-5.293 5.293-1.414-1.414L8.586 10 3.293 4.707l1.414-1.414L10 8.586l5.293-5.293z"/></svg></button></li><li><code class="at__url">https://b.example/toolinfo.json</code> <span class="sync-badge sync-badge--local-draft">Saved locally</span>  <button class="btn btn--icon btn--sm at__rm" aria-label="Remove URL" type="button" data-url-rm="https://b.example/toolinfo.json"><svg class="icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M16.707 4.707 11.414 10l5.293 5.293-1.414 1.414L10 11.414l-5.293 5.293-1.414-1.414L8.586 10 3.293 4.707l1.414-1.414L10 8.586l5.293-5.293z"/></svg></button></li></ul>
+				<ul class="at__urls" data-url-list><li><code class="at__url">https://a.example/toolinfo.json</code> <span class="sync-badge sync-badge--local-draft">Saved locally</span>  <button class="btn btn--icon btn--sm at__rm" aria-label="Remove URL" type="button" data-url-rm="https://a.example/toolinfo.json"><svg class="icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M16.707 4.707 11.414 10l5.293 5.293-1.414 1.414L10 11.414l-5.293 5.293-1.414-1.414L8.586 10 3.293 4.707l1.414-1.414L10 8.586l5.293-5.293z"></path></svg></button></li><li><code class="at__url">https://b.example/toolinfo.json</code> <span class="sync-badge sync-badge--local-draft">Saved locally</span>  <button class="btn btn--icon btn--sm at__rm" aria-label="Remove URL" type="button" data-url-rm="https://b.example/toolinfo.json"><svg class="icon" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false"><path d="M16.707 4.707 11.414 10l5.293 5.293-1.414 1.414L10 11.414l-5.293 5.293-1.414-1.414L8.586 10 3.293 4.707l1.414-1.414L10 8.586l5.293-5.293z"></path></svg></button></li></ul>
 	</section>
 			<section class="panel account-data__section account-workbench__section" aria-labelledby="add-toolinfo-json-title">
 		<div>
@@ -2477,4 +2477,31 @@ test("tool race: discard excludes retry, releases after rejection, and ignores a
 	await tick();
 	assert.equal(h.navigateTo.mock.calls.length, 0);
 	assert.equal(h.demoStoreSet.mock.calls.length, 0);
+});
+
+test("crawler refresh treats submitted URLs, errors and retry identifiers as data", async () => {
+	const marker = '<img src=x data-unexpected="injected">';
+	h.officialWriteAvailable.mockReturnValue(true);
+	h.serverWrite.mockResolvedValue({ status: "not_found", lastError: marker, attempts: [{ url: marker }] });
+	const workspace = tf.toolRegistrationWorkspace();
+	document.body.innerHTML = workspace.html;
+	workspace.mount();
+	h.crawlerUrls.mockReturnValue([
+		{
+			url: marker,
+			officialId: '7" data-unexpected="unsafe',
+			localId: '1" data-unexpected="unsafe',
+			syncStatus: "local_fallback",
+			lastError: marker
+		}
+	]);
+	setVal("at-url", "https://missing.example/app");
+	document.querySelector("[data-url-form]").dispatchEvent(new Event("submit", { cancelable: true }));
+	await tick();
+	const urls = document.querySelector("[data-url-list]");
+	assert.equal(urls.querySelectorAll("[data-unexpected]").length, 0);
+	assert.equal(urls.querySelector("[data-url-rm]").getAttribute("data-url-rm"), marker);
+	assert.equal(urls.querySelectorAll("[data-url-id], [data-url-local-id], [data-url-retry]").length, 0);
+	assert.equal(urls.querySelector(".at__url-error").textContent, marker);
+	assert.ok(urls.querySelector(".at__url-row--not-found").textContent.includes(marker));
 });
