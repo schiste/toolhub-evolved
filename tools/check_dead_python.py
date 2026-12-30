@@ -339,6 +339,86 @@ def unchecked_ingress(sources):
                         yield f"{path}:{node.lineno}: use the typed request body reader"
 
 
+class NormalizationChecks(ast.NodeVisitor):
+    """Check only known normalizers of literal fields within one function."""
+
+    def __init__(self, path):
+        self.path = path
+        self.findings = []
+        self.roots = set()
+        self.cleaned = {}
+
+    def visit_FunctionDef(self, node):
+        outer = self.roots, self.cleaned
+        self.roots, self.cleaned = set(), {}
+        self.generic_visit(node)
+        self.roots, self.cleaned = outer
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+
+    def visit_Assign(self, node):
+        self.generic_visit(node)
+        if isinstance(node.value, ast.Call) and ast.unparse(node.value.func) == "tomllib.loads":
+            self.roots.update(target.id for target in node.targets if isinstance(target, ast.Name))
+
+    def visit_Name(self, node):
+        if not isinstance(node.ctx, ast.Load):
+            self.roots.discard(node.id)
+            self.cleaned.pop(node.id, None)
+
+    def visit_Subscript(self, node):
+        if not isinstance(node.ctx, ast.Load) and isinstance(node.value, ast.Name):
+            self.cleaned.pop(node.value.id, None)
+        self.generic_visit(node)
+
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        if not isinstance(node.func, ast.Name) or not node.args:
+            return
+        arg = node.args[0]
+        if node.func.id == "isinstance" and isinstance(arg, ast.Name) and arg.id in self.roots:
+            if len(node.args) == 2 and isinstance(node.args[1], ast.Name) and node.args[1].id == "dict":
+                self.findings.append(f"{self.path}:{node.lineno}: tomllib.loads already returns a dict")
+        if node.func.id not in {"_clean", "clean_int", "_health_number"}:
+            return
+        if node.func.id == "_health_number" and isinstance(arg, ast.BoolOp) and isinstance(arg.op, ast.Or):
+            self.findings.append(f"{self.path}:{node.lineno}: require a health component without a silent fallback")
+            return
+        if not (
+            isinstance(arg, ast.Call)
+            and isinstance(arg.func, ast.Attribute)
+            and arg.func.attr == "get"
+            and isinstance(arg.func.value, ast.Name)
+            and arg.args
+            and isinstance(arg.args[0], ast.Constant)
+        ):
+            return
+        row = arg.func.value.id
+        first = self.cleaned.setdefault(row, {}).setdefault(ast.unparse(node), node.lineno)
+        if first != node.lineno:
+            field = arg.args[0].value
+            self.findings.append(f"{self.path}:{node.lineno}: normalize {row}.{field} once (first at line {first})")
+
+
+NORMALIZED_FIELD = re.compile(rb"""\b(?:_clean|clean_int)\s*\(\s*(\w+)\.get\s*\(\s*["'](\w+)["']""")
+
+
+def redundant_normalization(sources):
+    """Prefilter before parsing to keep the runtime gate cheap."""
+    for path, source in sorted(sources.items()):
+        if path.parts[0] != "proxy":
+            continue
+        if b"tomllib" not in source and b"_health_number" not in source:
+            if b"_clean" not in source and b"clean_int" not in source:
+                continue
+            fields = NORMALIZED_FIELD.findall(source)
+            if len(set(fields)) == len(fields):
+                continue
+        visitor = NormalizationChecks(path)
+        visitor.visit(ast.parse(source))
+        yield from visitor.findings
+
+
 def check(*, dependencies_only=False):
     roots = ("proxy",) if dependencies_only else ("proxy", "tools", "tests")
     sources = {
@@ -351,6 +431,7 @@ def check(*, dependencies_only=False):
     if dependencies_only:
         return
     yield from environment_reads(sources)
+    yield from redundant_normalization(sources)
     yield from unchecked_ingress(sources)
     counts = index_names(sources)
     yield from unused_constants(sources, counts)
@@ -404,8 +485,11 @@ if __name__ == "__main__":
     parser.add_argument("--dependencies-only", action="store_true", help="Run the startup and dependency gate alone")
     parser.add_argument("--configuration-only", action="store_true", help="Check service environment access alone")
     parser.add_argument("--ingress-only", action="store_true", help="Check HTTP and cache boundaries alone")
+    parser.add_argument("--normalization-only", action="store_true", help="Check redundant normalizers alone")
     args = parser.parse_args()
-    if args.ingress_only:
+    if args.normalization_only:
+        findings = list(redundant_normalization({path: path.read_bytes() for path in Path("proxy").rglob("*.py")}))
+    elif args.ingress_only:
         findings = list(unchecked_ingress({path: path.read_bytes() for path in Path("proxy").rglob("*.py")}))
     elif args.configuration_only:
         findings = list(environment_reads({path: path.read_bytes() for path in Path("proxy").rglob("*.py")}))

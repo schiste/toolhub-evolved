@@ -260,3 +260,45 @@ def test_explicit_any_is_rejected_even_with_an_alias():
         "proxy/task.py:1: narrow dynamic data instead of using Any",
         "proxy/types.py:2: narrow dynamic data instead of using Any",
     ]
+
+
+def test_redundant_normalization_tracks_parsed_roots_and_repeated_fields():
+    source = b"""def parse(text, row):
+    data = tomllib.loads(text)
+    if isinstance(data, dict):
+        project = data.get('project')
+    if isinstance(project, dict):
+        check(project)
+    a = _clean(row.get('name'), 64)
+    b = _clean(row.get("name"), 64)
+    c = _clean(row.get('name'), 255)
+    data = external()
+    if isinstance(data, dict):
+        check(data)
+    row = external()
+    return _clean(row.get('name'), 64)
+"""
+    assert list(check_dead_python.redundant_normalization({Path("proxy/example.py"): source})) == [
+        "proxy/example.py:3: tomllib.loads already returns a dict",
+        "proxy/example.py:8: normalize row.name once (first at line 7)",
+    ]
+
+
+def test_redundant_normalization_is_local_to_runtime_functions_and_stable_rows():
+    source = b"""def first(row):
+    x = clean_int(row.get('count'))
+    row['count'] = 1
+    return clean_int(row.get('count'))
+
+def second(row):
+    return clean_int(row.get('count'))
+
+def score(items):
+    total = sum(_health_number(i.get('weight') or 0) for i in items)
+    return total, [_health_number(i.get('weight') or 0) for i in items]
+"""
+    sources = {Path("tests/demo.py"): source, Path("proxy/demo.py"): source}
+    assert list(check_dead_python.redundant_normalization(sources)) == [
+        "proxy/demo.py:10: require a health component without a silent fallback",
+        "proxy/demo.py:11: require a health component without a silent fallback",
+    ]
