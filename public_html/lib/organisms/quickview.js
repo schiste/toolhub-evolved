@@ -25,12 +25,17 @@ export function setPageInert(on) {
 		else el.removeAttribute("aria-hidden");
 	});
 }
+/** @param {string[] | undefined} names @param {string} maintainer */
+function quickViewAuthors(names, maintainer) {
+	return (names ?? []).map((author) => esc(author)).join(", ") || esc(maintainer);
+}
+
 /**
  * @param {Tool} tool
  * @returns {string}
  */
 export function quickViewBody(tool) {
-	const authors = (tool.authors || []).map((author) => esc(author)).join(", ") || esc(tool.maintainer);
+	const authors = quickViewAuthors(tool.authors, tool.maintainer);
 	const tags = keywordTags(tool, { limit: QV_TAG_LIMIT });
 	// `endorsement` is attached at runtime by signals.js but isn't on the ambient Tool.
 	const endorsement = /** @type {{ endorsement?: { count?: number } }} */ (tool).endorsement;
@@ -99,7 +104,7 @@ export function closeQuickView() {
 	setPageInert(false);
 	document.body.style.overflow = "";
 	// Stryker disable next-line ConditionalExpression,LogicalOperator: openQuickView always sets qvLastFocus to document.activeElement (never null) and HTMLElements always expose .focus, so this guard's false branch is unreachable once the modal has been opened — equivalent. (The focus() restoration is asserted by the close test.)
-	if (qvLastFocus && qvLastFocus.focus) qvLastFocus.focus();
+	qvLastFocus?.focus();
 }
 /** @param {KeyboardEvent} e */
 export function qvTrap(e) {

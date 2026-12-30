@@ -126,9 +126,9 @@ function percentText(value) {
 
 /** @param {Dimension} dimension */
 function dimensionRow(dimension) {
-	const score = scoreText(dimension?.score);
-	const weight = num(dimension?.weight);
-	const confidence = num(dimension?.confidence);
+	const score = scoreText(dimension.score);
+	const weight = num(dimension.weight);
+	const confidence = num(dimension.confidence);
 	const meta = [
 		t("toolHealth.scoreValue", "score $1", score),
 		weight === null ? "" : t("toolHealth.weightValue", "weight $1", String(weight)),
@@ -137,10 +137,10 @@ function dimensionRow(dimension) {
 		.filter(Boolean)
 		.join(" · ");
 	return `<li class="health-popover__row">
-		<strong>${esc(dimension?.label || dimension?.key || "")}</strong>
+		<strong>${esc(dimension.label || dimension.key || "")}</strong>
 		<span>${esc(meta)}</span>
-		${dimension?.status ? `<span>${esc(String(dimension.status))}</span>` : ""}
-		${dimension?.summary ? `<em>${esc(String(dimension.summary))}</em>` : ""}
+		${dimension.status ? `<span>${esc(String(dimension.status))}</span>` : ""}
+		${dimension.summary ? `<em>${esc(String(dimension.summary))}</em>` : ""}
 	</li>`;
 }
 
@@ -149,23 +149,21 @@ function dimensionRow(dimension) {
  * @returns {Dimension[]}
  */
 function includedDimensions(health) {
-	const dimensions = Array.isArray(health?.dimensions) ? health.dimensions : [];
-	return dimensions.filter(
-		(item) => item?.includedInScore && num(item?.score) !== null && num(item?.weight) !== null
-	);
+	const dimensions = health.dimensions ?? [];
+	return dimensions.filter((item) => item.includedInScore && num(item.score) !== null && num(item.weight) !== null);
 }
 
 /** @param {Health} health */
 function includedWeight(health) {
-	const calcWeight = num(health?.calculation?.includedWeight);
+	const calcWeight = num(health.calculation?.includedWeight);
 	if (calcWeight !== null) return calcWeight;
-	return includedDimensions(health).reduce((total, item) => total + (num(item?.weight) || 0), 0);
+	return includedDimensions(health).reduce((total, item) => total + (num(item.weight) || 0), 0);
 }
 
 /** @param {Health} health */
 function weightedSum(health) {
 	return includedDimensions(health).reduce(
-		(total, item) => total + (num(item?.score) || 0) * (num(item?.weight) || 0),
+		(total, item) => total + (num(item.score) || 0) * (num(item.weight) || 0),
 		0
 	);
 }
@@ -178,7 +176,7 @@ function rawScore(health) {
 
 /** @param {ToolSummary} summary */
 function dimensionsList(summary) {
-	const dimensions = Array.isArray(summary?.health?.dimensions) ? summary.health.dimensions : [];
+	const dimensions = summary.health?.dimensions ?? [];
 	if (dimensions.length === 0) {
 		return `<p class="health-popover__empty">${t("toolHealth.noDimensions", "No local dimensions are available yet.")}</p>`;
 	}
@@ -187,7 +185,7 @@ function dimensionsList(summary) {
 
 /** @param {ToolSummary} summary */
 function calculationText(summary) {
-	const calc = summary?.health?.calculation || {};
+	const calc = summary.health?.calculation || {};
 	const included = num(calc.includedDimensionCount) || 0;
 	const total = num(calc.dimensionCount) || 0;
 	const weight = num(calc.includedWeight);
@@ -202,7 +200,7 @@ function calculationText(summary) {
 
 /** @param {ToolSummary} summary */
 function scoreArithmeticText(summary) {
-	const health = summary?.health || {};
+	const health = summary.health || {};
 	const sum = weightedSum(health);
 	const weight = includedWeight(health);
 	const raw = rawScore(health);
@@ -218,26 +216,26 @@ function scoreArithmeticText(summary) {
 
 /** @param {Dimension} dimension */
 function dimensionTooltipLine(dimension) {
-	const label = String(dimension?.label || dimension?.key || "");
-	const score = scoreText(dimension?.score);
-	const weight = num(dimension?.weight);
-	const confidence = num(dimension?.confidence);
+	const label = String(dimension.label || dimension.key || "");
+	const score = scoreText(dimension.score);
+	const weight = num(dimension.weight);
+	const confidence = num(dimension.confidence);
 	const parts = [
 		t("toolHealth.scoreValue", "score $1", score),
 		weight === null ? "" : t("toolHealth.weightValue", "weight $1", String(weight)),
 		confidence === null ? "" : t("toolHealth.confidenceValue", "confidence $1", `${Math.round(confidence * 100)}%`),
-		dimension?.includedInScore === false ? t("toolHealth.excluded", "excluded") : "",
-		dimension?.status ? String(dimension.status) : ""
+		dimension.includedInScore === false ? t("toolHealth.excluded", "excluded") : "",
+		dimension.status ? String(dimension.status) : ""
 	].filter(Boolean);
 	return `${label}: ${parts.join(" · ")}`;
 }
 
 /** @param {ToolSummary} summary */
 function healthScoreTooltip(summary) {
-	const health = summary?.health || {};
+	const health = summary.health || {};
 	const score = scoreText(health.score);
 	const grade = gradeLabel(health.grade);
-	const dimensions = Array.isArray(health.dimensions) ? health.dimensions : [];
+	const dimensions = health.dimensions ?? [];
 	const lines = [
 		t("toolHealth.scoreTitle", "Local Evolved health score"),
 		t("toolHealth.scoreTooltipSummary", "Health $1 · $2", score, grade)
@@ -261,19 +259,19 @@ function healthScoreTooltip(summary) {
 
 /** @param {Dimension} dimension */
 function healthDimensionRow(dimension) {
-	const score = num(dimension?.score);
-	const weight = num(dimension?.weight);
-	const included = Boolean(dimension?.includedInScore && score !== null && weight !== null);
+	const score = num(dimension.score);
+	const weight = num(dimension.weight);
+	const included = Boolean(dimension.includedInScore && score !== null && weight !== null);
 	const contribution = score !== null && weight !== null && included ? score * weight : null;
 	return `<li class="health-score__row${included ? "" : " health-score__row--excluded"}">
 		<div class="health-score__row-head">
-			<strong>${esc(dimension?.label || dimension?.key || "")}</strong>
-			<span>${esc(dimension?.status ? String(dimension.status) : included ? t("toolHealth.included", "included") : t("toolHealth.excluded", "excluded"))}</span>
+			<strong>${esc(dimension.label || dimension.key || "")}</strong>
+			<span>${esc(dimension.status ? String(dimension.status) : included ? t("toolHealth.included", "included") : t("toolHealth.excluded", "excluded"))}</span>
 		</div>
 		<dl class="health-score__metrics">
-			<div><dt>${t("toolHealth.metricScore", "Score")}</dt><dd>${esc(scoreText(dimension?.score))}</dd></div>
+			<div><dt>${t("toolHealth.metricScore", "Score")}</dt><dd>${esc(scoreText(dimension.score))}</dd></div>
 			<div><dt>${t("toolHealth.metricWeight", "Weight")}</dt><dd>${esc(weight === null ? "—" : fixedText(weight))}</dd></div>
-			<div><dt>${t("toolHealth.metricConfidence", "Confidence")}</dt><dd>${esc(percentText(dimension?.confidence))}</dd></div>
+			<div><dt>${t("toolHealth.metricConfidence", "Confidence")}</dt><dd>${esc(percentText(dimension.confidence))}</dd></div>
 			<div><dt>${t("toolHealth.metricWeightedPoints", "Weighted points")}</dt><dd>${esc(contribution === null ? "—" : fixedText(contribution))}</dd></div>
 		</dl>
 		<p>${esc(
@@ -290,13 +288,13 @@ function healthDimensionRow(dimension) {
 						"This dimension is shown for context but is not included in the score."
 					)
 		)}</p>
-		${dimension?.summary ? `<em>${esc(String(dimension.summary))}</em>` : ""}
+		${dimension.summary ? `<em>${esc(String(dimension.summary))}</em>` : ""}
 	</li>`;
 }
 
 /** @param {SourceHealth | undefined} sourceHealth */
 function sourceHealthBreakdown(sourceHealth) {
-	const dimensions = Array.isArray(sourceHealth?.dimensions) ? sourceHealth.dimensions : [];
+	const dimensions = sourceHealth?.dimensions ?? [];
 	if (dimensions.length === 0) return "";
 	return `<section class="health-score__section" aria-label="${esc(t("toolHealth.sourceBreakdown", "Source health breakdown"))}">
 		<h3>${t("toolHealth.sourceBreakdown", "Source health breakdown")}</h3>
@@ -312,15 +310,15 @@ function sourceHealthBreakdown(sourceHealth) {
  * collapsed and it is most of the payload. An absent `dimensions` means it has
  * not been fetched yet; an empty array means the tool genuinely has none.
  * @param {ToolSummary} summary
- * @returns {boolean}
+ * @returns {summary is ToolSummary & {health:Health & {dimensions:Dimension[]}}}
  */
 export function hasHealthPopoverDetail(summary) {
-	return Array.isArray(summary?.health?.dimensions);
+	return Array.isArray(summary.health?.dimensions);
 }
 
 /** @param {ToolSummary} summary */
 function healthScorePanelPending(summary) {
-	const health = summary?.health || {};
+	const health = summary.health || {};
 	const score = scoreText(health.score);
 	const grade = gradeLabel(health.grade);
 	// Rendered with the same shell as the loaded panel so patching it in place
@@ -337,10 +335,10 @@ function healthScorePanelPending(summary) {
 /** @param {ToolSummary} summary */
 export function healthScorePanel(summary) {
 	if (!hasHealthPopoverDetail(summary)) return healthScorePanelPending(summary);
-	const health = summary?.health || {};
+	const health = summary.health;
 	const score = scoreText(health.score);
 	const grade = gradeLabel(health.grade);
-	const dimensions = Array.isArray(health.dimensions) ? health.dimensions : [];
+	const dimensions = health.dimensions;
 	const weight = includedWeight(health);
 	const sum = weightedSum(health);
 	const raw = rawScore(health);
@@ -375,7 +373,7 @@ export function healthScorePanel(summary) {
  * @param {{ compact?: boolean }} [opts]
  */
 export function healthScoreChip(summary, opts = {}) {
-	if (!summary?.health) return "";
+	if (!summary.health) return "";
 	const score = scoreText(summary.health.score);
 	const grade = opts.compact ? shortGradeLabel(summary.health.grade) : gradeLabel(summary.health.grade);
 	const fullGrade = gradeLabel(summary.health.grade);
@@ -397,8 +395,8 @@ export function healthScoreChip(summary, opts = {}) {
  * @param {{ compact?: boolean, short?: boolean }} [opts]
  */
 export function maintainerDisclosure(summary, opts = {}) {
-	if (!summary?.maintainerDimension && !summary?.maintainer) return "";
-	const dimension = summary?.maintainerDimension || {};
+	if (!summary.maintainerDimension && !summary.maintainer) return "";
+	const dimension = summary.maintainerDimension || {};
 	const status = String(dimension.status || "unknown");
 	const tone =
 		status === "maintained" || status === "active-maintainer"
@@ -406,9 +404,9 @@ export function maintainerDisclosure(summary, opts = {}) {
 			: status.includes("stale")
 				? "risk"
 				: "watch";
-	const counts = summary?.maintainer?.healthCounts || {};
+	const counts = summary.maintainer?.healthCounts || {};
 	const confidence =
-		num(dimension.bestConfidence ?? summary?.maintainer?.bestConfidence) ??
+		num(dimension.bestConfidence ?? summary.maintainer?.bestConfidence) ??
 		Math.round((num(dimension.confidence) || 0) * 100);
 	const label = maintainerLabel(status);
 	const visibleLabel = opts.short ? shortMaintainerLabel(status) : label;

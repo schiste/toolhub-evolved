@@ -50,14 +50,13 @@ const QUICK_VIEW_BUTTON_STYLE =
 	"appearance: none; border: 0; background: none; padding: 0; color: inherit; font-family: inherit; text-align: start; cursor: pointer;";
 
 /** @typedef {{ name: string, publicId?: string, publicSlug?: string, profile: { url?: string | null, wikiUsername?: string | null } }} AuthorEntry */
-/** @typedef {{ id?: string, slug?: string, displayName?: string, identifiers?: Array<{ namespace?: string, value?: string }>, relationships?: unknown[] }} PublicPerson */
-/** @typedef {{ people?: PublicPerson[], unresolvedAttributions?: unknown[] }} PeopleSummary */
+/** @typedef {NonNullable<Awaited<ReturnType<typeof peopleForTool>>>} PeopleSummary */
 
-/** @param {{ tool: Tool, shared?: string[] }} item */
+/** @param {{ tool: Tool, shared: string[] }} item */
 function relatedToolRow(item) {
 	const tool = item.tool;
-	// Stryker disable next-line ArrayDeclaration: nearestNeighbors() always provides a `shared` array; the `|| []` fallback is never taken — equivalent.
-	const chips = (item.shared || []).map((label) => `<span class="tag">${esc(label)}</span>`).join("");
+
+	const chips = item.shared.map((label) => `<span class="tag">${esc(label)}</span>`).join("");
 	const deprecated = tool.deprecated
 		? `<span class="related__status status status--red"><span class="dot dot--red"></span>${t("tool.deprecated", "Deprecated")}</span>`
 		: "";
@@ -76,7 +75,7 @@ function relatedToolRow(item) {
 }
 
 /**
- * @param {Array<{ tool: Tool, shared?: string[] }>} related
+ * @param {Array<{ tool: Tool, shared: string[] }>} related
  */
 function relatedToolsSection(related) {
 	return related.length > 0
@@ -177,7 +176,7 @@ function createdSignal(tool) {
 
 /** @param {ReturnType<typeof readToolSummary>} evolvedSummary */
 function repositoryUpdatedSignal(evolvedSummary) {
-	const repository = evolvedSummary?.health?.sourceHealth?.repository;
+	const repository = evolvedSummary.health?.sourceHealth?.repository;
 	if (!repository || typeof repository !== "object") return "";
 	const lastCommitAt = String(repository.lastCommitAt || "").trim();
 	const commitSha = String(repository.commitSha || "").trim();
@@ -199,7 +198,7 @@ function repositoryUpdatedSignal(evolvedSummary) {
 	);
 }
 
-/** @param {string} name */
+/** @param {string | null | undefined} name */
 function viewToolNotFound(name) {
 	const rawName = String(name ?? "");
 	const searchHref = `/search?q=${encodeURIComponent(rawName)}`;
@@ -221,13 +220,13 @@ function viewToolNotFound(name) {
  * @returns {AuthorEntry[]}
  */
 function authorEntries(t) {
-	const names = (t.authors && t.authors.length > 0 ? t.authors : [t.maintainer]).filter(Boolean);
+	const names = (t.authors.length > 0 ? t.authors : [t.maintainer]).filter(Boolean);
 	/** @type {Array<{ name?: string, url?: string | null, wikiUsername?: string | null }>} */
-	// Stryker disable next-line ArrayDeclaration: normalizeTool always provides an `authorObjs` array; the `|| []` fallback is never taken — equivalent.
-	const records = t.authorObjs || [];
+
+	const records = t.authorObjs;
 	return names.map((name, i) => {
 		const byIndex = records[i];
-		const found = byIndex && byIndex.name === name ? byIndex : records.find((a) => a && a.name === name);
+		const found = byIndex && byIndex.name === name ? byIndex : records.find((a) => a.name === name);
 		// Stryker disable next-line ObjectLiteral: only `record.url`/`record.wikiUsername` are read below (both undefined here), so `{ name }` and `{}` are indistinguishable — equivalent.
 		const record = found || /** @type {{ name: string, url?: string | null, wikiUsername?: string }} */ ({ name });
 		return { name, profile: { url: record.url, wikiUsername: record.wikiUsername } };
@@ -251,7 +250,7 @@ function authorLink(entry) {
 
 /** @param {Tool} t @param {PeopleSummary | null} peopleSummary */
 function authorInlineList(t, peopleSummary) {
-	const people = Array.isArray(peopleSummary?.people) ? peopleSummary.people : [];
+	const people = peopleSummary?.people ?? [];
 	const entries = authorEntries(t).map((entry) => {
 		const person = personForRelationshipLabel(people, entry.name, "author");
 		return person ? { ...entry, publicId: person.id, publicSlug: person.slug } : entry;
@@ -261,11 +260,10 @@ function authorInlineList(t, peopleSummary) {
 
 /** @param {PeopleSummary | null} peopleSummary */
 function maintainerPeople(peopleSummary) {
-	const people = peopleSummary?.people;
-	if (!Array.isArray(people)) return [];
-	return people.flatMap((person) =>
+	if (!peopleSummary) return [];
+	return peopleSummary.people.flatMap((person) =>
 		readRelationships(person.relationships)
-			.filter((relationship) => relationship?.type === "maintainer")
+			.filter((relationship) => relationship.type === "maintainer")
 			.map((relationship) => ({
 				entry: {
 					name: person.displayName || t("tool.unknownMaintainer", "Unknown"),
@@ -294,8 +292,8 @@ function unresolvedMaintainerRow(attribution) {
 	const relationship = {
 		type: "maintainer",
 		status: "unverified",
-		confidence: attribution?.bestConfidence || 0,
-		evidenceCount: attribution?.evidenceCount || attribution?.attributionCount || 0,
+		confidence: attribution.bestConfidence || 0,
+		evidenceCount: attribution.evidenceCount || attribution.attributionCount || 0,
 		toolhubCanonical: false,
 		evidence: []
 	};
@@ -318,12 +316,12 @@ function maintainerListMarkup(peopleSummary) {
 		return `<p class="maint-list__empty">${t("tool.maintainerRelationshipsUnavailable", "Maintainer relationship data is currently unavailable.")}</p>`;
 	}
 	const entries = maintainerPeople(peopleSummary);
-	const verified = entries.filter((item) => item.relationship?.status === "verified");
-	const other = entries.filter((item) => item.relationship?.status !== "verified");
-	const unresolved = (Array.isArray(peopleSummary.unresolvedAttributions) ? peopleSummary.unresolvedAttributions : [])
+	const verified = entries.filter((item) => item.relationship.status === "verified");
+	const other = entries.filter((item) => item.relationship.status !== "verified");
+	const unresolved = peopleSummary.unresolvedAttributions
 		.filter(isJsonRecord)
 		.filter((attribution) =>
-			Array.isArray(attribution?.relationshipTypes) ? attribution.relationshipTypes.includes("maintainer") : false
+			Array.isArray(attribution.relationshipTypes) ? attribution.relationshipTypes.includes("maintainer") : false
 		);
 	const markup =
 		maintainerGroup(
@@ -389,7 +387,7 @@ function sponsorLine(sponsor) {
 function replacementNote(tool) {
 	if (!tool.deprecated || !tool.replacedBy) return "";
 	const value = tool.replacedBy;
-	const name = typeof value === "string" ? value : (value && (value.name || value.title)) || "";
+	const name = typeof value === "string" ? value : value.name || value.title || "";
 	if (!name) return "";
 	const label = esc(name);
 	const linked = /^https?:\/\//i.test(name)
@@ -486,9 +484,9 @@ function isContradicted(rows) {
 function technologyLabels(names, technologies) {
 	/** @type {Map<string,string>} */
 	const versions = new Map();
-	for (const row of Array.isArray(technologies) ? technologies : []) {
-		const value = String(row?.value || "").toLowerCase();
-		const version = String(row?.version || row?.spec || "");
+	for (const row of technologies ?? []) {
+		const value = String(row.value || "").toLowerCase();
+		const version = String(row.version || row.spec || "");
 		if (value && version && !versions.has(value)) versions.set(value, version);
 	}
 	return (names || [])
@@ -714,7 +712,7 @@ function catalogProvenancePanel(projection, repository) {
 /** @param {unknown} value */
 function metadataJson(value) {
 	try {
-		return JSON.stringify(value, null, 2) ?? String(value ?? "");
+		return JSON.stringify(value, null, 2);
 	} catch {
 		return String(value ?? "");
 	}
@@ -725,9 +723,14 @@ function metadataHasValue(value) {
 	return value !== undefined && value !== null && value !== "" && (!Array.isArray(value) || value.length > 0);
 }
 
-/** @param {Tool} tool */
+/** @param {string[]} [audiences] */
+function audienceLabels(audiences = []) {
+	return audiences.map((item) => esc(item)).join(", ");
+}
+
+/** @param {Partial<Pick<Tool,"catalogMetadata">>} tool */
 function catalogMetadataSection(tool) {
-	const metadata = tool.catalogMetadata && typeof tool.catalogMetadata === "object" ? tool.catalogMetadata : {};
+	const metadata = tool.catalogMetadata ?? {};
 	const rows = Object.entries(metadata)
 		.filter(([, value]) => metadataHasValue(value))
 		.sort(([left], [right]) => left.localeCompare(right))
@@ -776,7 +779,7 @@ function skillValue(skill, keys) {
 function skillMetadataSection(tool) {
 	const candidate = tool.skillMetadata;
 	const records = Array.isArray(candidate)
-		? candidate.filter((item) => item && typeof item === "object")
+		? candidate
 		: candidate && typeof candidate === "object"
 			? isJsonArray(candidate.skills)
 				? candidate.skills.filter(isJsonRecord)
@@ -996,8 +999,8 @@ function toolSyncUi(tool, name) {
 		Boolean(tool.annotated) ||
 		Boolean(tool.annotationLastError || tool.annotationValidationErrors?.length || tool.annotationReviewStatus);
 	const needsReconciliation = (/** @type {Pick<Tool,"syncStatus"|"lastError"|"validationErrors">} */ meta) =>
-		[SYNC_STATUS.localFallback, SYNC_STATUS.syncError].includes(String(meta?.syncStatus || "")) ||
-		Boolean(meta?.lastError || meta?.validationErrors?.length);
+		[SYNC_STATUS.localFallback, SYNC_STATUS.syncError].includes(String(meta.syncStatus || "")) ||
+		Boolean(meta.lastError || meta.validationErrors?.length);
 	const hiddenReconciliation =
 		(hasCoreSyncPanel && !coreViewerOwned && needsReconciliation({ ...coreMeta, syncStatus: tool.syncStatus })) ||
 		(hasEditSyncPanel &&
@@ -1166,7 +1169,7 @@ export async function viewTool(name) {
 		modified: tool.modified,
 		deprecated: Boolean(tool.deprecated),
 		experimental: Boolean(tool.experimental),
-		health: evolvedSummary?.health?.score ?? null
+		health: evolvedSummary.health?.score ?? null
 	}));
 	const { provTags, syncPanels, reconciliationNotice } = toolSyncUi(tool, name);
 	// Where each displayed field came from, for the fields a maintainer's
@@ -1254,19 +1257,15 @@ export async function viewTool(name) {
 					${metaItem(t("tool.metaLicense", "License"), esc(tool.license) + mark("license"))}
 					${metaItem(t("tool.metaWorksOn", "Works on"), wikiLabel(tool.forWikis) + mark("for_wikis"))}
 					${metaItem(t("tool.metaInterfaceLanguages", "Interface languages"), langLabel(tool.uiLanguages))}
-					${metaItem(t("tool.metaTechnology", "Technology"), technologyLabels(tool.technologyUsed, evolvedSummary?.health?.sourceHealth?.technologies) + mark("technology_used"))}
+					${metaItem(t("tool.metaTechnology", "Technology"), technologyLabels(tool.technologyUsed, evolvedSummary.health?.sourceHealth?.technologies) + mark("technology_used"))}
 					${metaItem(t("tool.metaTasks", "Tasks"), metadataListLabel(tool.tasks) + mark("tasks"))}
 					${metaItem(t("tool.metaContentTypes", "Content types"), metadataListLabel(tool.contentTypes) + mark("content_types"))}
 					${metaItem(t("tool.metaSubjectDomains", "Subject domains"), metadataListLabel(tool.subjectDomains) + mark("subject_domains"))}
 					${tool.botUsername ? metaItem(t("tool.metaBotUsername", "Bot username"), esc(tool.botUsername) + mark("bot_username")) : ""}
 					${tool.openhubId ? metaItem(t("tool.metaOpenhubId", "OpenHub ID"), esc(tool.openhubId) + mark("openhub_id")) : ""}
-					${metaItem(
-						t("tool.metaAudiences", "Audiences"),
-						(tool.audiences || []).map((/** @type {string} */ item) => esc(item)).join(", ") +
-							mark("audiences")
-					)}
+					${metaItem(t("tool.metaAudiences", "Audiences"), audienceLabels(tool.audiences) + mark("audiences"))}
 				</div>
-				${catalogProvenancePanel(tool.catalogProjection, evolvedSummary?.health?.sourceHealth?.repository)}
+				${catalogProvenancePanel(tool.catalogProjection, evolvedSummary.health?.sourceHealth?.repository)}
 				${skillMetadataSection(tool)}
 				${relatedSkillsSection(tool)}
 				${catalogMetadataSection(tool)}
@@ -1323,10 +1322,7 @@ export async function viewTool(name) {
 					.catch(() => []),
 				import("../lib/core/graph.js")
 					.then(({ egoGraph }) =>
-						egoGraph(name, 10).then((graph) =>
-							// Stryker disable next-line ArrayDeclaration: egoGraph always returns a `nodes` array; the `|| []` fallback is never taken, and the sentinel array's length (1) is still < 3 — equivalent.
-							(graph.nodes || []).length >= 3 ? graph : null
-						)
+						egoGraph(name, 10).then((graph) => (graph.nodes.length >= 3 ? graph : null))
 					)
 					.catch(() => null)
 			]).then(([membershipMap, related, ego]) => {
@@ -1336,7 +1332,7 @@ export async function viewTool(name) {
 				const endorsementSlot = document.querySelector("[data-tool-endorsement-slot]");
 				if (endorsementSlot) endorsementSlot.innerHTML = endorsementChip(endorsement.count);
 				const relatedSlot = document.querySelector("[data-related-tools-slot]");
-				if (relatedSlot) relatedSlot.innerHTML = relatedToolsSection(related || []);
+				if (relatedSlot) relatedSlot.innerHTML = relatedToolsSection(related);
 				const neighborhoodSlot = document.querySelector("[data-neighborhood-slot]");
 				if (neighborhoodSlot) neighborhoodSlot.innerHTML = neighborhoodSection(ego);
 				const target = /** @type {HTMLElement | null} */ (document.querySelector("#ego-canvas"));
@@ -1429,9 +1425,7 @@ export async function viewToolHistory(name) {
  * @param {string} path
  */
 function diffFieldLabel(path) {
-	const parts = String(path || "")
-		.split("/")
-		.filter(Boolean);
+	const parts = path.split("/").filter(Boolean);
 	if (parts.length === 0) return t("tool.diffWholeRecord", "whole record");
 	return parts
 		.map((part) => (/^\d+$/.test(part) ? t("tool.diffItemPosition", "item $1", String(Number(part) + 1)) : part))
@@ -1457,7 +1451,7 @@ const DIFF_OP_LABELS = {
 };
 /** @param {string} op */
 function diffOpLabel(op) {
-	const key = String(op || "").toLowerCase();
+	const key = op.toLowerCase();
 	const label = Object.hasOwn(DIFF_OP_LABELS, key) ? DIFF_OP_LABELS[key] : undefined;
 	return label ? label() : key || t("tool.diffOpOther", "Changed");
 }
@@ -1465,11 +1459,11 @@ function diffOpLabel(op) {
 function diffRowsHTML(operations) {
 	return operations
 		.map((op) => {
-			const kind = String(op && op.op ? op.op : "");
+			const kind = String(op.op || "");
 			return `<tr>
 			<td data-label="${t("tool.diffOperation", "Operation")}"><span class="tool-diff__op tool-diff__op--${esc(kind || "other")}">${esc(diffOpLabel(kind))}</span></td>
 			<td data-label="${t("tool.diffField", "Field")}"><code dir="ltr">${esc(diffFieldLabel(typeof op.path === "string" ? op.path : ""))}</code></td>
-			<td data-label="${t("tool.diffValue", "Value")}">${kind === "remove" ? `<span class="tool-diff__removed">—</span>` : diffValueHTML(op ? op.value : undefined)}</td>
+			<td data-label="${t("tool.diffValue", "Value")}">${kind === "remove" ? `<span class="tool-diff__removed">—</span>` : diffValueHTML(op.value)}</td>
 		</tr>`;
 		})
 		.join("");
