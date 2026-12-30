@@ -1,0 +1,11 @@
+{"module":"tools.check-browser-policies","symbol":"Map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ig6f22jot2peddcl4wzsqtgfha","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"VisitorKeys","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:taeiurlsywherdvgpdq3ry236i","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"calls.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zbydiuf2lmc3difb3xrpol6dfa","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"calls.has","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:34ecnng3y5mctdeqxxh3sxv3xu","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"checkBrowserFiles","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qe4fzglvyaqc54nxvkseoo2at4","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5yr4fokidpnlmst3k6k4vk4hwe","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fncr7uw6jkxhwxgnzk6p5jq4ye","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"pathToFileURL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zbnmqbj3yjaade6qnecyrvepq4","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"policyViolations","kind":"function","node_id":"function:schiste/toolhub-evolved:dm76oq7gmobjib34x5vtxejkbi","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"report","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:b3x3kzsia74lwlc4577wrsphd4","file":"tools/check-browser-policies.mjs"}
+{"module":"tools.check-browser-policies","symbol":"visit","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dipbbofgv6jcp7plpzch7oinhm","file":"tools/check-browser-policies.mjs"}
