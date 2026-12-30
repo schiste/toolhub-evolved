@@ -1,0 +1,4 @@
+{"module":"tests.unit.transport-lifetime.test","symbol":"check","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ayodhwsbrys5f3iaw4tako6a5m","file":"tests/unit/transport-lifetime.test.mjs"}
+{"module":"tests.unit.transport-lifetime.test","symbol":"expect","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ufjv2vle3i6pfn42qkxord622q","file":"tests/unit/transport-lifetime.test.mjs"}
+{"module":"tests.unit.transport-lifetime.test","symbol":"it","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:by3zdzwnflvtqs6xjux4onpqkm","file":"tests/unit/transport-lifetime.test.mjs"}
+{"module":"tests.unit.transport-lifetime.test","symbol":"transportViolations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jn35aw73pgfdru6heohqk5mo2e","file":"tests/unit/transport-lifetime.test.mjs"}
