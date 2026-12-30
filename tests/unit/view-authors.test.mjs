@@ -663,3 +663,25 @@ test("contributors view requests eligibility and explains each evidence basis", 
 	assert.equal(new URLSearchParams(location.search).get("view"), null);
 	assert.equal(new URLSearchParams(location.search).get("contributor"), "observed");
 });
+
+test("malformed profile collections cannot hide the public identity", async () => {
+	h.backendGetJson.mockResolvedValueOnce({
+		id: "ada",
+		displayName: "Ada",
+		identifiers: [null, { namespace: "wiki_username", value: "Ada" }],
+		profile: { links: {} },
+		tools: []
+	});
+	const view = await viewPerson("ada");
+	assert.equal(view.title, "Ada — Toolhub");
+	assert.match(view.html, /Ada/);
+});
+
+test("invalid identity evidence cannot attribute a label to a person", async () => {
+	const { personForRelationshipLabel, peopleFromRelationships } =
+		await import("../../public_html/lib/core/relationship-people.js");
+	const person = { id: "ada", identifiers: {}, relationships: [{ type: "author", observedNames: ["Ada"] }] };
+	assert.equal(personForRelationshipLabel([person], "Ada", "author"), person);
+	assert.deepEqual(peopleFromRelationships([{ personId: {}, personName: "Not a person", type: "author" }]), []);
+	assert.equal(personForRelationshipLabel([{ ...person, id: [], displayName: "Ada" }], "Ada", "author"), null);
+});

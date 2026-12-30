@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord } from "../lib/core/json.js";
 import { dirAttrs, esc } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
 import { searchCommunity } from "../lib/core/people.js";
@@ -19,12 +20,26 @@ export async function searchPeoplePreview(query) {
 	let body = `<p class="muted" role="status">${esc(t("search.peopleUnavailable", "People search is unavailable."))}</p>`;
 	if (directory) {
 		const profiles = directory.primaryResults
-			.map((/** @type {any} */ item) => {
-				if (item?.kind === "person" && item.person?.id && item.person.displayName) {
+			.map((item) => {
+				if (
+					item?.kind === "person" &&
+					isJsonRecord(item.person) &&
+					typeof item.person.id === "string" &&
+					item.person.id &&
+					typeof item.person.displayName === "string" &&
+					item.person.displayName
+				) {
 					const name = item.person.displayName;
-					return `<li><a href="${esc(personHref(item.person))}"${dirAttrs(name)}>${esc(name)}</a></li>`;
+					return `<li><a href="${esc(personHref(item.person.id, typeof item.person.slug === "string" ? item.person.slug : ""))}"${dirAttrs(name)}>${esc(name)}</a></li>`;
 				}
-				if (item?.kind === "account" && item.account?.id && item.account.username) {
+				if (
+					item?.kind === "account" &&
+					isJsonRecord(item.account) &&
+					(typeof item.account.id === "string" || typeof item.account.id === "number") &&
+					item.account.id &&
+					typeof item.account.username === "string" &&
+					item.account.username
+				) {
 					const name = item.account.username;
 					const href = `/people?${new URLSearchParams({ q, account: String(item.account.id) })}`;
 					const kind = t("authors.accountResult", "Official account");
