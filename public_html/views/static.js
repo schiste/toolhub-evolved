@@ -789,18 +789,15 @@ export function viewContribute() {
 // API docs — the live docs cannot be framed, so link out and list same-origin endpoints.
 export async function viewApiDocs() {
 	const [
-		{ apiGet },
+		{ catalogEndpoints },
 		{ mountApiExplorer, renderApiExplorer },
 		{ TOOLINFO_DATA_MODEL_URL, TOOLINFO_EXAMPLE_JSON, TOOLINFO_SCHEMA_URL, TOOLINFO_SCHEMA_VERSION }
 	] = await Promise.all([
-		import("../lib/core/api.js"),
+		import("../lib/core/explorer.js"),
 		import("../lib/organisms/api-explorer.js"),
 		import("../lib/core/toolinfo-docs.js")
 	]);
-	const root = await apiGet("/").catch(() => ({}));
-	const endpoints = Object.keys(root)
-		.filter((path) => path.startsWith("/v1/catalog/"))
-		.sort();
+	const endpoints = await catalogEndpoints();
 	const endpointCards = endpoints
 		.map((ep) => {
 			const href = ep;

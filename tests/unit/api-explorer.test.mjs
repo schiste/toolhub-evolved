@@ -6,10 +6,9 @@ import {
 	buildExplorerRequest,
 	endpointById,
 	formatJsonText,
-	mountApiExplorer,
-	renderApiExplorer,
 	runExplorerRequest
-} from "../../public_html/lib/organisms/api-explorer.js";
+} from "../../public_html/lib/core/explorer.js";
+import { mountApiExplorer, renderApiExplorer } from "../../public_html/lib/organisms/api-explorer.js";
 
 beforeEach(() => {
 	document.body.innerHTML = "";
