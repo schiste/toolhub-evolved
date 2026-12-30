@@ -1,9 +1,11 @@
 {"module":"AUDIT_LEDGER","symbol":"Additional Python callers to verify","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6fzqauqja2ui4p3yvb4cfacvye","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Audit #12 — Redundant defensive checks","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a76gv7lbgjvvnbmmhsf6ktt2nu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #4 disposition","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:unevhlbx7jx3szmlfz727fqaxy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3onadjmrvjztaz5ggdrjaslnbq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3f3ycm52xurynmxqpe6fdu4r4e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend service settings","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aqsrb2jvjg62qkkjgygrtnasaq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser and production build","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:zrsxnqhr5m7v34q3rcftygospu","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Browser condition discovery","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xvewfzsdv2dfgatgn4yljehcoi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser decoding, session sync and graph messages","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:s7u2yu3zlva44o4ksolkbc5zbm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fiy35mzqgvr3pdnpdisxohl6ji","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser forwarding exports · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5odxixgrc6coakwmzvxrdc46oi","file":"AUDIT_LEDGER.md"}
@@ -18,6 +20,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Frontend gate and verification · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2f3iancinncxa5uxg6mtjiiniu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Integration checkpoint","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:n3lia3i5hnwsq7pp7bs7tiowvm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Job settings and log privacy","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ypitrbs2q3q3l4756cxvwdh4iu","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Normalization gates and verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:lxbnu7cbd72hwbugaio5pazkj4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase B and C progress · Python constants","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cqvjplnx27dmscnaeu6esflwuu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D · Python constants and CI prerequisite","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5toy2zrpau2ar5qahdkh36tqxi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Private Python helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q6ytkb4xk2jrzgdmavsjmcqtgm","file":"AUDIT_LEDGER.md"}

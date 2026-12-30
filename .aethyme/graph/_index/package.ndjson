@@ -27,6 +27,7 @@
 {"module":"package","symbol":"devDependencies.stylelint-declaration-strict-value","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:kiudlcvaesh2f3ugqclffdqy6q","file":"package.json"}
 {"module":"package","symbol":"devDependencies.ts-api-utils","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:zow5lfaejh42mfsbpx4rk2vvq4","file":"package.json"}
 {"module":"package","symbol":"devDependencies.typescript","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:pxdgq7mdlyhgmn4hwvyng6cryu","file":"package.json"}
+{"module":"package","symbol":"devDependencies.typescript-eslint","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:6en5w2iomgshareue2hnq6wu5u","file":"package.json"}
 {"module":"package","symbol":"devDependencies.vitest","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:d3lcmqjbdapxn4fc26efg5oaiq","file":"package.json"}
 {"module":"package","symbol":"env:\"secrets\"","kind":"credential_operation","node_id":"credential_operation:schiste/toolhub-evolved:z4gyngukbqkun6ldjboh27q5v4","file":"package.json"}
 {"module":"package","symbol":"lint-staged.*.css.[0]","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:y2wtjwvrhxwyethis3ieq52o2q","file":"package.json"}
