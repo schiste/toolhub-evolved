@@ -97,11 +97,11 @@ export async function searchCommunity(search = {}) {
 	return {
 		results: primaryResults,
 		primaryResults,
-		relatedTools: directorySection(data?.relatedTools),
-		unresolvedEvidence: directorySection(data?.unresolvedEvidence),
-		otherMatches: directorySection(data?.otherMatches),
-		count: Number.isFinite(Number(data?.count)) ? Number(data.count) : primaryResults.length,
-		totalCount: Number.isFinite(Number(data?.totalCount)) ? Number(data.totalCount) : primaryResults.length,
+		relatedTools: directorySection(data.relatedTools),
+		unresolvedEvidence: directorySection(data.unresolvedEvidence),
+		otherMatches: directorySection(data.otherMatches),
+		count: Number.isFinite(Number(data.count)) ? Number(data.count) : primaryResults.length,
+		totalCount: Number.isFinite(Number(data.totalCount)) ? Number(data.totalCount) : primaryResults.length,
 		counts: isJsonRecord(data.counts)
 			? data.counts
 			: {
@@ -112,12 +112,12 @@ export async function searchCommunity(search = {}) {
 					unresolvedAttributions: 0,
 					foldedUnresolvedAttributions: 0
 				},
-		page: Number(data?.page) || 1,
-		pageSize: Number(data?.pageSize) || options.pageSize || 24,
-		pageCount: Number(data?.pageCount) || 1,
-		next: data?.next || null,
-		previous: data?.previous || null,
-		truncated: Boolean(data?.truncated),
+		page: Number(data.page) || 1,
+		pageSize: Number(data.pageSize) || options.pageSize || 24,
+		pageCount: Number(data.pageCount) || 1,
+		next: data.next || null,
+		previous: data.previous || null,
+		truncated: Boolean(data.truncated),
 		accountSync: isJsonRecord(data.accountSync) ? data.accountSync : { status: "unavailable", complete: false }
 	};
 }
@@ -149,7 +149,7 @@ export function resolvePersonHandle(query, options = {}) {
  */
 export async function personByHandle(query) {
 	const resolution = await resolvePersonHandle(query);
-	return resolution?.status === "resolved" && resolution?.person?.id ? personById(resolution.person.id) : null;
+	return resolution?.status === "resolved" && resolution.person?.id ? personById(resolution.person.id) : null;
 }
 
 /** @param {unknown} person */

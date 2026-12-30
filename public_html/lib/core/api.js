@@ -56,11 +56,10 @@ function takePreflight(input) {
 
 /** @param {Response} response */
 function discardResponseBody(response) {
-	const body = response?.body;
+	const body = response.body;
 	if (!body || typeof body.cancel !== "function") return;
 	try {
-		const cancelled = body.cancel();
-		if (cancelled && typeof cancelled.catch === "function") cancelled.catch(() => {});
+		body.cancel().catch(() => {});
 	} catch {}
 }
 
@@ -222,9 +221,9 @@ function emitApiCacheRefresh(url, state, error) {
 	if (typeof document === "undefined" || typeof CustomEvent === "undefined") return;
 	document.dispatchEvent(new CustomEvent("toolhub:api-cache-refresh", { detail: { url, state, error } }));
 }
-/** @param {Response} res @param {string} name */
+/** @param {{headers?: Pick<Headers, "get">}} res @param {string} name */
 function responseHeader(res, name) {
-	return typeof res?.headers?.get === "function" ? res.headers.get(name) || "" : "";
+	return typeof res.headers?.get === "function" ? res.headers.get(name) || "" : "";
 }
 /** @param {string} url */
 function scheduleServerStaleFollowup(url) {
@@ -665,13 +664,13 @@ export async function getTool(name) {
 		throw error;
 	}
 }
-/** @param {string[]} names */
-export async function getToolsByName(names) {
+/** @param {string[]} [names] */
+export async function getToolsByName(names = []) {
 	// Batch name-resolution stays resilient: a single missing/erroring tool is
 	// dropped, not fatal (unlike the single-tool getTool page above).
 	const tools = await Promise.all(
 		// Stryker disable next-line ArrowFunction: `() => undefined` is equivalent — the next line's `.filter(Boolean)` drops null and undefined identically.
-		(names || []).map((name) => getTool(name).catch(() => null))
+		names.map((name) => getTool(name).catch(() => null))
 	);
 	return tools.filter(Boolean);
 }

@@ -21,8 +21,8 @@ export function authorHref(name) {
 }
 /** @param {string|{id?: string, slug?: string}} personOrId @param {string} [publicSlug] */
 export function personHref(personOrId, publicSlug = "") {
-	const person = typeof personOrId === "object" && personOrId !== null ? personOrId : null;
-	const reference = publicSlug || person?.slug || person?.id || String(personOrId || "");
+	const person = typeof personOrId === "object" ? personOrId : null;
+	const reference = publicSlug || person?.slug || person?.id || String(personOrId);
 	return `/people/${encodeURIComponent(reference)}`;
 }
 /* ------------------------------------------------------------- static cfg */
