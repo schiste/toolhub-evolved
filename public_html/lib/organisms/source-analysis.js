@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { recentSourceReports, analyzeSource, reviewSourceReport } from "../core/source-analysis-api.js";
 import { isJsonArray, isJsonRecord, parseJson } from "../core/json.js";
 import { $, dirAttrs, esc, safeUrl } from "../core/dom.js";
-import { backendErrorExplanation, backendGetJson } from "../core/api.js";
+import { backendErrorExplanation } from "../core/api.js";
 import { t, timeTag } from "../core/i18n.js";
 import { toolHref } from "../core/routing.js";
-import { serverWrite } from "../core/serversync.js";
 import { button } from "../atoms/button.js";
 import { fArea, fInput } from "../atoms/form-fields.js";
 import { accountSection } from "./account-workbench.js";
@@ -87,6 +87,11 @@ function reportBody(report) {
 	return isJsonRecord(record.report) ? record.report : record;
 }
 
+/** @param {unknown} value @returns {value is import("../core/source-analysis-api.js").SourceFile} */
+function isSourceFile(value) {
+	return isJsonRecord(value) && typeof value.path === "string" && typeof value.content === "string";
+}
+
 /** @param {unknown} value */
 function sourceFilesJson(value) {
 	const text = String(value || "").trim();
@@ -94,10 +99,7 @@ function sourceFilesJson(value) {
 		return [];
 	}
 	const parsed = parseJson(text);
-	if (
-		!isJsonArray(parsed) ||
-		!parsed.every((file) => isJsonRecord(file) && typeof file.path === "string" && typeof file.content === "string")
-	) {
+	if (!isJsonArray(parsed) || !parsed.every((file) => isSourceFile(file))) {
 		throw new Error(t("sourceAnalysis.invalidJsonShape", "JSON must be an array of files."));
 	}
 	return parsed;
@@ -578,7 +580,7 @@ async function loadReports() {
 	const list = $("[data-source-analysis-list]");
 	if (!list) return;
 	try {
-		const data = await backendGetJson("/v1/source-analysis/?limit=5");
+		const data = await recentSourceReports();
 		list.innerHTML = reportsList(arrayRows(data?.results).filter((row) => isReport(row)));
 	} catch (error) {
 		list.innerHTML = `<p class="empty">${esc(backendErrorExplanation(error))}</p>`;
@@ -615,17 +617,11 @@ async function submitAnalysis(event) {
 		const repositoryContext = repositoryContextJson(
 			/** @type {HTMLTextAreaElement | null} */ ($("#source-analysis-context-json"))?.value
 		);
-		/** @type {Record<string,unknown>} */
-		const payload = {
+		const result = await analyzeSource({
 			toolName: /** @type {HTMLInputElement | null} */ ($("#source-analysis-tool"))?.value.trim() || "",
 			sourceLabel: /** @type {HTMLInputElement | null} */ ($("#source-analysis-label"))?.value.trim() || "",
-			files
-		};
-		if (Object.keys(repositoryContext).length > 0) {
-			payload.repositoryContext = repositoryContext;
-		}
-		const result = await serverWrite("POST", "/v1/source-analysis/", {
-			...payload
+			files,
+			repositoryContext
 		});
 		const report = result?.sourceAnalysis;
 		if (report !== null && report !== undefined && !isReport(report)) {
@@ -675,7 +671,7 @@ async function handleSourceAnalysisAction(event) {
 	if (!id || !reviewStatus) return;
 	setSourceAnalysisStatus(t("sourceAnalysis.reviewing", "Saving review..."));
 	try {
-		await serverWrite("POST", `/v1/source-analysis/${encodeURIComponent(String(id))}/review/`, { reviewStatus });
+		await reviewSourceReport(id, reviewStatus);
 		setSourceAnalysisStatus(t("sourceAnalysis.reviewSaved", "Review saved."), "ok");
 		await loadReports();
 	} catch (error) {

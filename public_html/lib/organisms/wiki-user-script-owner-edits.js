@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { ownedWikiScripts, ownerEditContext, proposeOwnerEdit } from "../core/owner-edits-api.js";
 import { isJsonArray, isJsonRecord, parseJson } from "../core/json.js";
 import { esc, safeHttpUrl } from "../core/dom.js";
-import { backendGetJson } from "../core/api.js";
 import { t } from "../core/i18n.js";
 import { toolHref } from "../core/routing.js";
-import { serverWrite } from "../core/serversync.js";
 import { accountSection } from "./account-workbench.js";
 
 const EDIT_FIELDS = [
@@ -313,11 +312,6 @@ function errorMessage(error) {
 	);
 }
 
-/** @param {string} toolName */
-function ownerEditPath(toolName) {
-	return `/v1/catalog/tools/${encodeURIComponent(toolName)}/owner-edits/`;
-}
-
 export function wikiUserScriptOwnerEditsWorkspace() {
 	return {
 		html: accountSection({
@@ -343,7 +337,7 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 			let activeContext = {};
 
 			async function loadEntries() {
-				const data = await backendGetJson("/v1/me/wiki-user-scripts/");
+				const data = await ownedWikiScripts();
 				if (!data) {
 					listRegion.innerHTML = `<p class="empty" role="alert">${t("wikiUserScripts.loadFailed", "Wiki user-script listings could not be loaded.")}</p>`;
 					return;
@@ -378,7 +372,7 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 				activeContext = {};
 				panel.hidden = false;
 				panel.innerHTML = `<p class="empty">${t("wikiUserScripts.checkingOwner", "Checking exact Wikimedia page ownership...")}</p>`;
-				const context = await backendGetJson(ownerEditPath(toolName));
+				const context = await ownerEditContext(toolName);
 				if (!context) {
 					panel.innerHTML = `<p class="empty" role="alert">${t("wikiUserScripts.ownerCheckFailed", "Ownership could not be verified. No edit form is available.")}</p>`;
 					return;
@@ -441,11 +435,11 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 				}
 				if (submit instanceof HTMLButtonElement) submit.disabled = true;
 				if (status) status.textContent = t("wikiUserScripts.saving", "Saving your proposal for moderation...");
-				serverWrite("POST", ownerEditPath(toolName), { patch, rationale: rationale.value.trim() })
+				proposeOwnerEdit(toolName, patch, rationale.value.trim())
 					.then(async (response) => {
 						let refreshed = null;
 						try {
-							refreshed = await backendGetJson(ownerEditPath(toolName));
+							refreshed = await ownerEditContext(toolName);
 						} catch {
 							// The proposal is already saved; keep the returned revision if refresh fails.
 						}
