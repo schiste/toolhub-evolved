@@ -20,12 +20,11 @@ the set twice.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from hashlib import sha256
 from urllib.parse import urlencode, urlparse
 
-from backend import wiki_sources
+from backend import json_boundary, wiki_sources
 
 ACTION_API_PATH = "/w/api.php"
 
@@ -136,7 +135,7 @@ def _object(value: object) -> dict[str, object]:
 
 def decode_query(raw: bytes, failure: type[Exception]) -> dict[str, object]:
     """Distinguish empty queries from malformed answers and in-band API errors."""
-    payload = json.loads(raw)
+    payload = json_boundary.decode(raw)
     if not isinstance(payload, dict) or not isinstance(payload.get("query", {}), dict):
         message = "invalid wiki API response"
         raise failure(message)

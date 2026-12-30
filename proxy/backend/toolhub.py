@@ -9,7 +9,7 @@ per-user grant stored here to call the official Toolhub API.
 import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
-from json import dumps, loads
+from json import dumps
 from typing import NotRequired, TypedDict, TypeGuard
 from urllib.parse import urlencode
 
@@ -17,7 +17,7 @@ import requests
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend import api_cache, canonical_tools, config, db, outbound, token_crypto
+from backend import api_cache, cache_json, canonical_tools, config, db, outbound, token_crypto
 from backend.models import ToolhubToken, utcnow
 
 DEFAULT_BASE_URL = "https://toolhub.wikimedia.org"
@@ -373,7 +373,7 @@ def _public_api_url(path: str, params: dict[str, object] | None = None) -> str:
 
 def _cached_json_payload(hit: api_cache.CachedResponse) -> object:
     """Decode one JSON response stored in the anonymous Toolhub API cache."""
-    return loads(hit.body.decode("utf-8"))
+    return cache_json.decode(hit.body)
 
 
 def public_api_get(

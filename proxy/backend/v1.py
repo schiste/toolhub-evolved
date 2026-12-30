@@ -26,6 +26,7 @@ from sqlalchemy import select, text
 from backend import (
     activity_privacy,
     authz,
+    cache_json,
     canonical_tools,
     catalog_read,
     config,
@@ -207,7 +208,7 @@ def _feed_payload(path: str, params: dict[str, object] | None = None) -> list[di
     else:
         query = urlencode(params or {})
         cached = catalog_read.cached_payload(f"https://toolhub.wikimedia.org{path}{('?' + query) if query else ''}")
-        payload = json.loads(cached[0].decode("utf-8")) if cached is not None else {}
+        payload = cache_json.decode(cached[0]) if cached is not None else {}
     if not isinstance(payload, dict):
         return []
     rows = payload.get("results")

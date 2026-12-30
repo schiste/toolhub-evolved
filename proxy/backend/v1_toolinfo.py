@@ -7,8 +7,6 @@ adapter preserves provider patch points for existing integrations.
 """
 
 import base64
-import json
-from typing import Any
 
 from flask import Blueprint, Response, jsonify
 from sqlalchemy import select
@@ -16,6 +14,7 @@ from sqlalchemy import select
 from backend import (
     authz,
     db,
+    json_boundary,
 )
 from backend import v1_common as common
 from backend.author_claims import (
@@ -41,13 +40,10 @@ from backend.v1_policy import SIGNATURE_PLACEHOLDER
 v1_toolinfo_bp = Blueprint("v1_toolinfo", __name__)
 
 
-def _toolinfo_body(value: Any) -> dict | None:  # noqa: ANN401 - untrusted JSON
+def _toolinfo_body(value: object) -> dict[str, object] | None:
     """Return one toolinfo object from JSON input."""
     if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except json.JSONDecodeError:
-            return None
+        value = json_boundary.optional_object(value)
     if not isinstance(value, dict):
         return None
     return value if common.clean_name(value.get("name")) is not None else None

@@ -13,7 +13,7 @@ import requests
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from backend import db, graph_enrichment, outbound, source_attestations, toolhub
+from backend import db, graph_enrichment, json_boundary, outbound, source_attestations, toolhub
 from backend.author_claims import dedupe_strings
 from backend.models import (
     ToolinfoSource,
@@ -111,7 +111,7 @@ def fetch_toolinfo_feed_once(url: str, session: requests.Session | None = None) 
     """
     with outbound.managed_session(session) as active_session:
         body = outbound.fetch_bounded(active_session, url, policy=outbound.WIKIMEDIA_FEED, caller=_CALLER)
-        return json.loads(body.decode("utf-8"))
+        return json_boundary.decode(body.decode("utf-8"))
 
 
 def _registered_rows_from_payload(payload: object) -> tuple[list[dict], bool]:
