@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from "../core/i18n.js";
-import { applyGroupAttraction, integrateNode } from "../core/graph-layout.js";
+import { applyGroupAttraction, integrateNode, isLayoutPoint } from "../core/graph-layout.js";
 import { TWO_PI, clamp, edgeKey, graphStructure, nodeSize, seedGroupedNodes, seedNodes } from "./force-graph-model.js";
 import { buildColors, colorForNode } from "./force-graph-colors.js";
 import { createGraphSurface } from "./force-graph-surface.js";
@@ -14,6 +14,21 @@ const ZOOM_STEP = 1.2;
 const STATIC_LAYOUT_NODE_LIMIT = 600;
 
 /**
+ * Reject the entire result before moving a node. Position order is the only
+ * link to node identity and a sparse array must not pass validation.
+ * @param {unknown} value
+ * @param {number} count
+ * @returns {value is Array<{x:number, y:number}>}
+ */
+function layoutPositions(value, count) {
+	if (!Array.isArray(value) || value.length !== count) return false;
+	for (const point of value) {
+		if (!isLayoutPoint(point)) return false;
+	}
+	return true;
+}
+
+/**
  * @typedef {object} FGOpts
  * @property {number} [height]
  * @property {string[]} [palette]
@@ -23,49 +38,7 @@ const STATIC_LAYOUT_NODE_LIMIT = 600;
  * @property {(community: number | string) => string | null | undefined} [communityColor]
  */
 
-/**
- * A working graph node: input fields plus the simulation bookkeeping that
- * graphStructure() attaches (index/x/y/vx/vy are always present afterward).
- * @typedef {object} FGNode
- * @property {string} id
- * @property {number} index
- * @property {number} x
- * @property {number} y
- * @property {number} vx
- * @property {number} vy
- * @property {string} [title]
- * @property {number | string} [community]
- * @property {boolean} [center]
- * @property {number} [weight]
- * @property {number} [score]
- * @property {boolean} [fits]
- * @property {string[]} [projects]
- * @property {string[]} [languages]
- * @property {boolean} [pinned]
- * @property {number | string} [group]
- * @property {(number | string)[]} [groupValues]
- */
-
-/**
- * @typedef {object} FGEdge
- * @property {string} source
- * @property {string} target
- * @property {number} [weight]
- */
-
-/**
- * @typedef {FGEdge & { sourceNode: FGNode; targetNode: FGNode }} FGResolvedEdge
- */
-
-/**
- * @typedef {object} FGData
- * @property {Partial<FGNode>[]} [nodes]
- * @property {FGEdge[]} [edges]
- * @property {{ id: string | number }[]} [communityMeta]
- * @property {{ id: string | number, label?: string, size?: number }[]} [groupMeta]
- * @property {string} [groupBy]
- * @property {"force" | "clustered"} [layout]
- */
+/** @import { FGData, FGNode, FGResolvedEdge } from "./force-graph-model.js" */
 
 /**
  * @typedef {object} FGColors
@@ -279,6 +252,7 @@ export function forceGraph(container, data, opts = {}) {
 			const a = nodes[i];
 			for (let j = i + 1; j < nodes.length; j++) {
 				const b = nodes[j];
+				if (!a || !b) continue;
 				let dx = a.x - b.x;
 				let dy = a.y - b.y;
 				let dist2 = dx * dx + dy * dy;
@@ -462,6 +436,7 @@ export function forceGraph(container, data, opts = {}) {
 		const candidates = visibleNodes();
 		for (let i = candidates.length - 1; i >= 0; i--) {
 			const node = candidates[i];
+			if (!node) continue;
 			const half = nodeSize(node) / 2 + 4 / zoom;
 			// Stryker disable next-line EqualityOperator: `<= half` vs `< half` differs only when |x - node.x| equals half exactly; node coords are floats and pointer coords are integers, so equality is a measure-zero case that never occurs — equivalent. (The `> half` inversion is killed by the hover fingerprint.)
 			if (Math.abs(point.x - node.x) <= half && Math.abs(point.y - node.y) <= half) return node;
@@ -659,35 +634,50 @@ export function forceGraph(container, data, opts = {}) {
 
 	function startWorkerLayout() {
 		layoutWorker?.terminate();
+		layoutWorker = null;
 		const requestId = ++layoutRequest;
+		function fallback() {
+			if (stopped || requestId !== layoutRequest) return;
+			layoutRequest++;
+			layoutWorker?.terminate();
+			layoutWorker = null;
+			staticLayout = true;
+			seedGroupedNodes(nodes, width, height);
+			ticks = MAX_TICKS;
+			draw();
+		}
 		try {
 			layoutWorker = new Worker(layoutWorkerUrl(), { type: "module" });
 			layoutWorker.onmessage = (event) => {
-				if (stopped || requestId !== layoutRequest || !Array.isArray(event.data?.positions)) return;
-				event.data.positions.forEach(
-					(/** @type {{ x: number, y: number }} */ point, /** @type {number} */ index) => {
-						const node = nodes[index];
-						if (!node || !Number.isFinite(point?.x) || !Number.isFinite(point?.y)) return;
-						node.x = point.x;
-						node.y = point.y;
-						node.vx = 0;
-						node.vy = 0;
-					}
-				);
+				if (stopped || requestId !== layoutRequest) return;
+				/** @type {unknown} */
+				const reply = event.data;
+				if (
+					!reply ||
+					typeof reply !== "object" ||
+					!("requestId" in reply) ||
+					!Number.isSafeInteger(reply.requestId)
+				) {
+					return fallback();
+				}
+				if (reply.requestId !== requestId) return;
+				if (!("positions" in reply) || !layoutPositions(reply.positions, nodes.length)) return fallback();
+				reply.positions.forEach((point, index) => {
+					const node = nodes[index];
+					if (!node) return;
+					node.x = point.x;
+					node.y = point.y;
+					node.vx = 0;
+					node.vy = 0;
+				});
+				layoutRequest++;
 				ticks = MAX_TICKS;
 				layoutWorker?.terminate();
 				layoutWorker = null;
 				draw();
 			};
-			layoutWorker.onerror = () => {
-				if (requestId !== layoutRequest) return;
-				layoutWorker?.terminate();
-				layoutWorker = null;
-				staticLayout = true;
-				seedGroupedNodes(nodes, width, height);
-				ticks = MAX_TICKS;
-				draw();
-			};
+			layoutWorker.onerror = fallback;
+			layoutWorker.onmessageerror = fallback;
 			layoutWorker.postMessage({
 				requestId,
 				width,
@@ -709,10 +699,7 @@ export function forceGraph(container, data, opts = {}) {
 			});
 			draw();
 		} catch {
-			staticLayout = true;
-			seedGroupedNodes(nodes, width, height);
-			ticks = MAX_TICKS;
-			draw();
+			fallback();
 		}
 	}
 

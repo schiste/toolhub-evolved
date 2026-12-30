@@ -429,6 +429,89 @@ test("large maps settle in a worker without blocking the animation loop", () => 
 	assert.deepEqual(handle.positions()["n-600"], { x: 610, y: 620 });
 });
 
+function delayedLayout() {
+	const workers = [];
+	class WorkerStub {
+		constructor() {
+			workers.push(this);
+		}
+		postMessage(payload) {
+			this.payload = payload;
+		}
+		terminate = vi.fn();
+	}
+	vi.stubGlobal("Worker", WorkerStub);
+	const nodes = Array.from({ length: 601 }, (_, index) => ({ id: `n-${index}` }));
+	const { handle } = build({ nodes, edges: [] });
+	const positions = nodes.map((_, index) => ({ x: index + 8, y: index + 12 }));
+	return { workers, handle, positions };
+}
+
+test("worker replies must belong to the live layout and settle once", () => {
+	const { workers, handle, positions } = delayedLayout();
+	const [old] = workers;
+	window.dispatchEvent(new Event("resize"));
+	const current = workers.at(-1);
+	const initial = handle.positions();
+	const requestId = current.payload.requestId;
+	old.onmessage({ data: { requestId, positions } });
+	old.onerror();
+	current.onmessage({ data: { requestId: old.payload.requestId, positions } });
+	assert.deepEqual(handle.positions()["n-0"], initial["n-0"]);
+	expect(current.terminate).not.toHaveBeenCalled();
+	current.onmessage({ data: { requestId, positions } });
+	expect(current.terminate).toHaveBeenCalledTimes(1);
+	const settled = handle.positions();
+	assert.deepEqual(settled["n-0"], positions[0]);
+	current.onmessage({ data: { requestId, positions: positions.map(() => ({ x: 1, y: 2 })) } });
+	current.onerror();
+	assert.deepEqual(handle.positions()["n-0"], settled["n-0"]);
+	handle.stop();
+});
+
+test("invalid layout replies fall back without accepting partial coordinates", () => {
+	const { workers, handle, positions } = delayedLayout();
+	const sparse = [...positions];
+	delete sparse[100];
+	for (const invalid of [
+		null,
+		positions.slice(1),
+		[...positions, positions[0]],
+		sparse,
+		[...positions.slice(0, -1), null],
+		[...positions.slice(0, -1), { x: 1, y: Infinity }],
+		[...positions.slice(0, -1), { x: "1", y: 2 }]
+	]) {
+		const current = workers.at(-1);
+		current.onmessage({ data: { requestId: current.payload.requestId, positions: invalid } });
+		expect(current.terminate).toHaveBeenCalledTimes(1);
+		assert.deepEqual(handle.positions()["n-0"], { x: 22, y: 30 });
+		window.dispatchEvent(new Event("resize"));
+	}
+	const last = workers.at(-1);
+	last.onmessage({ data: { positions } });
+	expect(last.terminate).toHaveBeenCalledTimes(1);
+	assert.deepEqual(handle.positions()["n-0"], { x: 22, y: 30 });
+	handle.stop();
+});
+
+test("failed workers settle with the static layout and are released", () => {
+	const { workers, handle } = delayedLayout();
+	workers[0].onmessageerror();
+	assert.deepEqual(handle.positions()["n-0"], { x: 22, y: 30 });
+	expect(workers[0].terminate).toHaveBeenCalledTimes(1);
+	window.dispatchEvent(new Event("resize"));
+	workers[1].onerror();
+	expect(workers[1].terminate).toHaveBeenCalledTimes(1);
+	window.dispatchEvent(new Event("resize"));
+	handle.stop();
+	const stopped = handle.positions();
+	workers[2].onmessage({ data: null });
+	workers[2].onerror();
+	assert.deepEqual(handle.positions(), stopped);
+	expect(workers[2].terminate).toHaveBeenCalledTimes(1);
+});
+
 /* ---- lifecycle ---------------------------------------------------------- */
 test("stop() detaches every pointer listener (mousemove, mouseleave, click)", () => {
 	const onSelect = vi.fn();

@@ -1,5 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+/**
+ * A working graph node: input fields plus the simulation bookkeeping that
+ * graphStructure() attaches (index/x/y/vx/vy are always present afterward).
+ * @typedef {object} FGNode
+ * @property {string} id
+ * @property {number} index
+ * @property {number} x
+ * @property {number} y
+ * @property {number} vx
+ * @property {number} vy
+ * @property {string} [title]
+ * @property {number | string} [community]
+ * @property {boolean} [center]
+ * @property {number} [weight]
+ * @property {number} [score]
+ * @property {boolean} [fits]
+ * @property {string[]} [projects]
+ * @property {string[]} [languages]
+ * @property {boolean} [pinned]
+ * @property {number | string} [group]
+ * @property {(number | string)[]} [groupValues]
+ */
+
+/**
+ * @typedef {object} FGEdge
+ * @property {string} source
+ * @property {string} target
+ * @property {number} [weight]
+ */
+
+/**
+ * @typedef {FGEdge & { sourceNode: FGNode; targetNode: FGNode }} FGResolvedEdge
+ */
+
+/**
+ * @typedef {object} FGData
+ * @property {Array<Partial<FGNode> & {id: string}>} [nodes]
+ * @property {FGEdge[]} [edges]
+ * @property {{ id: string | number }[]} [communityMeta]
+ * @property {{ id: string | number, label?: string, size?: number }[]} [groupMeta]
+ * @property {string} [groupBy]
+ * @property {"force" | "clustered"} [layout]
+ */
+
 export const TWO_PI = Math.PI * 2;
 
 /**
@@ -11,7 +55,7 @@ export function clamp(value, min, max) {
 	return Math.max(min, Math.min(max, value));
 }
 
-/** @param {any} node */
+/** @param {FGNode} node */
 export function nodeSize(node) {
 	if (node.center) return 18;
 	const weight = Math.max(0, Number(node.weight) || 0);
@@ -29,7 +73,7 @@ export function edgeKey(a, b) {
 // Stryker restore all
 
 /**
- * @param {any[]} nodes
+ * @param {FGNode[]} nodes
  * @param {number} width
  * @param {number} height
  */
@@ -50,12 +94,12 @@ export function seedNodes(nodes, width, height) {
 }
 
 /**
- * @param {any[]} nodes
+ * @param {FGNode[]} nodes
  * @param {number} width
  * @param {number} height
  */
 export function seedGroupedNodes(nodes, width, height) {
-	/** @type {Map<string | number, any[]>} */
+	/** @type {Map<string | number, FGNode[]>} */
 	const groups = new Map();
 	for (const node of nodes) {
 		const group = node.group ?? "other";
@@ -87,16 +131,18 @@ export function seedGroupedNodes(nodes, width, height) {
 }
 
 /**
- * @param {{ nodes?: any[]; edges?: any[] }} data
+ * @param {FGData} data
  */
 export function graphStructure(data) {
 	const nodes = (data.nodes || []).map((node, index) => Object.assign({ index, x: 0, y: 0, vx: 0, vy: 0 }, node));
 	const byId = new Map(nodes.map((node) => [node.id, node]));
-	const edges = (data.edges || [])
-		.map((edge) =>
-			Object.assign({}, edge, { sourceNode: byId.get(edge.source), targetNode: byId.get(edge.target) })
-		)
-		.filter((edge) => edge.sourceNode && edge.targetNode);
+	/** @type {FGResolvedEdge[]} */
+	const edges = [];
+	for (const edge of data.edges || []) {
+		const sourceNode = byId.get(edge.source);
+		const targetNode = byId.get(edge.target);
+		if (sourceNode && targetNode) edges.push({ ...edge, sourceNode, targetNode });
+	}
 	/** @type {Map<string, Set<string>>} */
 	// Stryker disable all: neighborMap and edgeSet are consumed only by activeIds() and drawEdge() — both feed canvas draw alpha/highlighting with no observable, assertable DOM/handle effect.
 	const neighborMap = new Map(nodes.map((node) => [node.id, new Set()]));
