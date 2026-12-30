@@ -7,7 +7,7 @@ import hashlib
 import tempfile
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Protocol
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 import requests
@@ -73,7 +73,7 @@ def cache_dir() -> Path:
     return Path(value).expanduser().resolve()
 
 
-def _clean_name(value: Any) -> str:  # noqa: ANN401
+def _clean_name(value: object) -> str:
     return str(value or "").strip()[:255]
 
 
@@ -124,10 +124,18 @@ def _fetch_icon(session: requests.Session, url: str) -> tuple[outbound.BoundedRe
     return response, _content_suffix(response.content_type)
 
 
-def _icon_source(row: Any) -> tuple[str, str]:  # noqa: ANN401 - projection entity or a two-column Row
+class _IconProjection(Protocol):
+    @property
+    def effective_record(self) -> object: ...
+
+    @property
+    def provenance(self) -> object: ...
+
+
+def _icon_source(row: _IconProjection) -> tuple[str, str]:
     """Resolve a projection's declared icon URL and which source supplied it.
 
-    Typed loosely because `refresh_candidates` hands this a `Row` of just
+    The protocol covers both callers because `refresh_candidates` hands this a `Row` of just
     `effective_record` and `provenance` rather than the whole entity; both
     expose the two attributes this reads by the same names.
     """
@@ -158,7 +166,7 @@ def _content_suffix(content_type: str) -> str:
     return suffix
 
 
-def refresh_tool(tool_name: str, *, session: requests.Session | None = None) -> dict[str, Any]:
+def refresh_tool(tool_name: str, *, session: requests.Session | None = None) -> dict[str, object]:
     name = _clean_name(tool_name)
     if not name:
         return {"toolName": "", "status": "skipped"}
@@ -240,7 +248,7 @@ def _settle_missing(settlements: list[tuple[str, str]]) -> int:
     return written
 
 
-def refresh_candidates(limit: int = MAX_CANDIDATES, *, budget: run_budget.Budget | None = None) -> dict[str, int]:
+def refresh_candidates(limit: int = MAX_CANDIDATES, *, budget: run_budget.Budget | None = None) -> dict[str, float]:
     """Refresh what needs a request, and settle what does not, under separate bounds.
 
     `ready` counts icons actually fetched. It used to count `missing` too --

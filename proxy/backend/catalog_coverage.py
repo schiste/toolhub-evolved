@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from collections import Counter
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import select
 
@@ -99,7 +99,7 @@ def _bucket(source: str) -> str:
     return BUCKET_BY_SOURCE.get(source, f"unmapped:{source}")
 
 
-def _primary(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
+def _primary(entries: list[dict[str, object]]) -> dict[str, object] | None:
     """Pick the one entry a field's value is attributed to.
 
     A scalar field has exactly one effective entry, so this is that entry. A
@@ -114,6 +114,18 @@ def _primary(entries: list[dict[str, Any]]) -> dict[str, Any] | None:
     return max(effective, key=lambda entry: (entry.get("confidence") or 0, entry.get("observedAt") or ""))
 
 
+class _FieldCoverage(TypedDict):
+    field: str
+    kind: str
+    filled: int
+    missing: int
+    percent: float
+    primary: dict[str, int]
+    contributing: dict[str, int]
+    shadowed: dict[str, int]
+    unmapped: dict[str, int]
+
+
 class _FieldTally:
     """Counts for one projected field across every tool."""
 
@@ -124,7 +136,7 @@ class _FieldTally:
         self.contributing: Counter[str] = Counter()
         self.shadowed: Counter[str] = Counter()
 
-    def observe(self, entries: list[dict[str, Any]]) -> None:
+    def observe(self, entries: list[dict[str, object]]) -> None:
         """Fold one tool's evidence for this field into the tally."""
         primary = _primary(entries)
         if primary is not None:
@@ -144,7 +156,7 @@ class _FieldTally:
         for bucket in seen_shadowed - seen_effective:
             self.shadowed[bucket] += 1
 
-    def document(self, total: int) -> dict[str, Any]:
+    def document(self, total: int) -> _FieldCoverage:
         """Render this tally as the page reads it."""
         return {
             "field": self.field,
@@ -161,7 +173,7 @@ class _FieldTally:
         }
 
 
-def build_snapshot(session: Session, *, now: datetime | None = None) -> dict[str, Any]:
+def build_snapshot(session: Session, *, now: datetime | None = None) -> dict[str, object]:
     """Build one deterministic field-coverage document from local projections.
 
     Streams the projection table naming only the two columns it reads. The
@@ -217,7 +229,7 @@ def build_snapshot(session: Session, *, now: datetime | None = None) -> dict[str
     }
 
 
-def snapshot(*, force: bool = False) -> dict[str, Any]:
+def snapshot(*, force: bool = False) -> dict[str, object]:
     """Return the shared cached coverage snapshot, preferring stale to a rebuild.
 
     Same contract as the statistics snapshot: the refresh job pays for the
@@ -234,7 +246,7 @@ def snapshot(*, force: bool = False) -> dict[str, Any]:
     )
 
 
-def refresh() -> dict[str, Any]:
+def refresh() -> dict[str, object]:
     """Rebuild and store the snapshot on behalf of the refresh job."""
     now = utcnow()
     stored, payload = snapshot_cache.refresh(

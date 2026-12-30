@@ -755,3 +755,15 @@ def test_mixed_declared_and_analyzer_facets_ordering() -> None:
         assert names == ["tool-a", "tool-c", "tool-b"], (
             f"Expected order [tool-a:10000, tool-c:9200, tool-b:8000] by matched confidence, got {names}"
         )
+
+
+def test_three_facets_intersect_in_both_page_and_count():
+    _seed_facets()
+    filters = {
+        "dependency": ["pypi:pywikibot"],
+        "wikimedia_api": ["wikidata-query-service"],
+        "detected_technology": ["python"],
+    }
+    with db.session_scope() as session:
+        assert tool_facets.count_matching(session, filters) == 1
+        assert [m.tool_name for m in tool_facets.tools_matching_facets(session, filters)] == ["sfedits"]

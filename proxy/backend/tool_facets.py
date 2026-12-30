@@ -32,10 +32,10 @@ families to a common confidence scale or rank them separately.
 """
 
 from dataclasses import dataclass, field
-from typing import Any
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, intersect, or_, select
 from sqlalchemy.orm import Session
+from sqlalchemy.sql import CompoundSelect, Select
 
 from backend.models import (
     CatalogFacetValue,
@@ -72,7 +72,7 @@ class FacetMatch:
     """
 
     tool_name: str
-    matched: list[dict[str, Any]] = field(default_factory=list)
+    matched: list[dict[str, object]] = field(default_factory=list)
 
 
 def _clean_filters(filters: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
@@ -98,16 +98,17 @@ def _clean_filters(filters: dict[str, list[str]] | None) -> dict[str, list[str]]
     return clean or None
 
 
-def _matching_names_select(clean_filters: dict[str, list[str]]) -> Any:  # noqa: ANN401 - SQLAlchemy Select
+def _matching_names_select(clean_filters: dict[str, list[str]]) -> Select[str] | CompoundSelect[str]:
     """INTERSECT chain over tool names: each field must match at least one value."""
-    matching = None
-    for field_name, values in clean_filters.items():
-        names = select(CatalogFacetValue.tool_name).where(
+    statements = [
+        select(CatalogFacetValue.tool_name).where(
             CatalogFacetValue.field == field_name,
             CatalogFacetValue.value.in_(values),
         )
-        matching = names if matching is None else matching.intersect(names)
-    return matching
+        for field_name, values in clean_filters.items()
+    ]
+    first, *rest = statements
+    return intersect(first, *rest) if rest else first
 
 
 def tools_matching_facets(
@@ -159,7 +160,7 @@ def tools_matching_facets(
         return []
 
     # Collect matched facets (only those matching the query filters)
-    matched_by_tool: dict[str, list[dict[str, Any]]] = {name: [] for name in names_in_order}
+    matched_by_tool: dict[str, list[dict[str, object]]] = {name: [] for name in names_in_order}
 
     rows = s.execute(
         select(CatalogFacetValue).where(CatalogFacetValue.tool_name.in_(names_in_order), matched_condition)
@@ -188,7 +189,7 @@ DEFAULT_VALUE_RESULTS = 100
 
 def facet_value_counts(
     s: Session, field_name: str, *, limit: int = DEFAULT_VALUE_RESULTS, value: str | None = None
-) -> list[dict[str, Any]]:
+) -> list[dict[str, object]]:
     """Top values of one field by tool adoption, optionally restricted to an exact value.
 
     Bounded: `dependency` alone spans every package across six ecosystems,

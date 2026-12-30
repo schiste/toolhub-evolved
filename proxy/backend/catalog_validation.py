@@ -5,7 +5,6 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
-from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
@@ -42,7 +41,7 @@ CALLER = outbound.Caller(
 )
 
 
-def _text(value: Any) -> str:  # noqa: ANN401
+def _text(value: object) -> str:
     return str(value or "").strip()
 
 
@@ -75,7 +74,7 @@ def _probe_target(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(kept), parts.fragment))
 
 
-def _parsed(value: Any) -> datetime | None:  # noqa: ANN401
+def _parsed(value: object) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(_text(value).removesuffix("Z"))
     except ValueError:
@@ -120,7 +119,8 @@ def _candidate_rows(limit: int) -> tuple[int, dict[str, list[tuple[str, str, str
                 value = _text(record.get(field))
                 if not value:
                     continue
-                state = validation.get(field) if isinstance(validation.get(field), dict) else {}
+                stored = validation.get(field)
+                state = stored if isinstance(stored, dict) else {}
                 checked = _parsed(state.get("checkedAt"))
                 if state.get("checkedValue") != value or checked is None or checked + FRESH_FOR <= now:
                     due[_probe_target(value)].append((row.tool_name, field, value))
@@ -128,7 +128,7 @@ def _candidate_rows(limit: int) -> tuple[int, dict[str, list[tuple[str, str, str
     return len(targets), {target: due[target] for target in targets[:limit]}
 
 
-def _record(fields: list[tuple[str, str, str]], result: dict[str, Any]) -> int:
+def _record(fields: list[tuple[str, str, str]], result: dict[str, object]) -> int:
     """Write one probe's verdict against every field that named its target.
 
     One transaction for the whole target, not one per field. A wiki tool
@@ -160,7 +160,7 @@ def refresh_candidates(
     *,
     session: requests.Session | None = None,
     budget: run_budget.Budget | None = None,
-) -> dict[str, int]:
+) -> dict[str, float]:
     """Probe each distinct target once and record the verdict on every field naming it.
 
     `candidates` and `processed` count targets, which is requests; `recorded`
