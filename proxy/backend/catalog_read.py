@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 from sqlalchemy import func, select
@@ -21,6 +21,8 @@ from backend.catalog_facets import STATUS_VALUES, selected_statuses, status_pred
 from backend.models import CanonicalToolCache, CatalogFacetValue, ToolCatalogSyncState, utcnow
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from sqlalchemy.orm import Session
     from sqlalchemy.sql import Select
 
@@ -34,20 +36,22 @@ FUZZY_IDENTITY_RANK = 3
 ARTIFACTS_PATH = "/v1/catalog/artifacts/"
 
 
-def _int(value: Any, default: int, *, minimum: int = 1, maximum: int = MAX_PAGE_SIZE) -> int:  # noqa: ANN401
+def _int(value: str | float | None, default: int, *, minimum: int = 1, maximum: int = MAX_PAGE_SIZE) -> int:
+    if value is None:
+        return default
     try:
         return max(minimum, min(maximum, int(value)))
     except (TypeError, ValueError):
         return default
 
 
-def _values(params: Any, key: str) -> list[str]:  # noqa: ANN401 - Flask MultiDict or ordinary mapping
+def _values(params: Mapping[str, str], key: str) -> list[str]:
     raw = params.getlist(key) if hasattr(params, "getlist") else params.get(key, [])
     values = raw if isinstance(raw, list | tuple) else [raw]
     return list(dict.fromkeys(str(value).strip().casefold() for value in values if str(value).strip()))
 
 
-def replica_status(*, record_count: int | None = None) -> dict[str, Any]:
+def replica_status(*, record_count: int | None = None) -> dict[str, object]:
     """Return public freshness and atomic-generation metadata."""
     with db.session_scope() as session:
         state = session.get(ToolCatalogSyncState, STATE_KEY)
@@ -74,7 +78,7 @@ def replica_status(*, record_count: int | None = None) -> dict[str, Any]:
     }
 
 
-def include_archived(params: Any) -> bool:  # noqa: ANN401 - Flask MultiDict or mapping
+def include_archived(params: Mapping[str, str]) -> bool:
     """Whether the reader has asked for archived tools as well as current ones.
 
     Off unless asked. The census files far more archived user scripts than live
@@ -85,11 +89,11 @@ def include_archived(params: Any) -> bool:  # noqa: ANN401 - Flask MultiDict or 
     return str(params.get("include_archived", "")).strip().casefold() in {"1", "true", "yes"}
 
 
-def _filtered_statement(params: Any) -> Select[tuple[CanonicalToolCache]]:  # noqa: ANN401
+def _filtered_statement(params: Mapping[str, str]) -> Select[CanonicalToolCache]:
     statement = (
         catalog_facets.complete_population() if include_archived(params) else catalog_facets.default_population()
     )
-    predicate = search_predicate(params.get("q"))
+    predicate = search_predicate(params.get("q", ""))
     if predicate is not None:
         statement = statement.where(predicate)
     for public_field, stored_field in FACET_FIELDS.items():
@@ -107,11 +111,11 @@ def _filtered_statement(params: Any) -> Select[tuple[CanonicalToolCache]]:  # no
     return statement
 
 
-def _facet_payload(session: Any, filtered: Any) -> dict[str, Any]:  # noqa: ANN401 - SQLAlchemy objects
+def _facet_payload(session: Session, filtered: Select[CanonicalToolCache]) -> Mapping[str, object]:
     return catalog_facets.dynamic_payload(session, filtered)
 
 
-def _departs_from_published_populations(params: Any) -> bool:  # noqa: ANN401 - Flask MultiDict or mapping
+def _departs_from_published_populations(params: Mapping[str, str]) -> bool:
     """Whether this request narrows the catalog past any published aggregate.
 
     `include_archived` is deliberately absent. It chooses between the two
@@ -122,14 +126,14 @@ def _departs_from_published_populations(params: Any) -> bool:  # noqa: ANN401 - 
     no published aggregate describes, and serving a cached payload for one of
     those would label the page with counts for different tools.
     """
-    if str(params.get("q") or "").strip():
+    if str(params.get("q", "") or "").strip():
         return True
     if selected_statuses(params) != STATUS_VALUES:
         return True
     return any(_values(params, f"{field}__term") for field in FACET_FIELDS)
 
 
-def _has_catalog_filters(params: Any) -> bool:  # noqa: ANN401 - Flask MultiDict or mapping
+def _has_catalog_filters(params: Mapping[str, str]) -> bool:
     """Whether this request departs from the default catalog view.
 
     Wider than `_departs_from_published_populations` by exactly
@@ -140,11 +144,13 @@ def _has_catalog_filters(params: Any) -> bool:  # noqa: ANN401 - Flask MultiDict
     return _departs_from_published_populations(params) or include_archived(params)
 
 
-def _include_facets(params: Any) -> bool:  # noqa: ANN401 - Flask MultiDict or mapping
+def _include_facets(params: Mapping[str, str]) -> bool:
     return str(params.get("include_facets", "true")).strip().casefold() not in {"0", "false", "no"}
 
 
-def _facets_for(session: Any, filtered: Any, params: Any) -> dict[str, Any]:  # noqa: ANN401
+def _facets_for(
+    session: Session, filtered: Select[CanonicalToolCache], params: Mapping[str, str]
+) -> Mapping[str, object]:
     if not _departs_from_published_populations(params):
         cached = catalog_facets.cached_global_payload(session, include_archived=include_archived(params))
         if cached is not None:
@@ -152,10 +158,10 @@ def _facets_for(session: Any, filtered: Any, params: Any) -> dict[str, Any]:  # 
     return _facet_payload(session, filtered)
 
 
-def _related_artifacts(session: Session, tool_names: list[str]) -> dict[str, list[dict[str, Any]]]:
+def _related_artifacts(session: Session, tool_names: list[str]) -> dict[str, list[skill_snapshots.PublicArtifact]]:
     if not tool_names:
         return {}
-    by_tool: dict[str, list[dict[str, Any]]] = {name: [] for name in tool_names}
+    by_tool: dict[str, list[skill_snapshots.PublicArtifact]] = {name: [] for name in tool_names}
     for artifact in skill_snapshots.public_artifacts(session, tool_names=by_tool.keys()):
         for name in artifact["tool_names"]:
             if name in by_tool:
@@ -163,7 +169,9 @@ def _related_artifacts(session: Session, tool_names: list[str]) -> dict[str, lis
     return by_tool
 
 
-def _with_related_artifacts(record: dict[str, Any], related: list[dict[str, Any]]) -> dict[str, Any]:
+def _with_related_artifacts(
+    record: dict[str, object], related: list[skill_snapshots.PublicArtifact]
+) -> dict[str, object]:
     result = dict(record)
     # This field is reserved for references from the local review store.
     result.pop("related_artifacts", None)
@@ -172,7 +180,7 @@ def _with_related_artifacts(record: dict[str, Any], related: list[dict[str, Any]
     return result
 
 
-def search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask MultiDict or mapping
+def search_payload(params: Mapping[str, str]) -> dict[str, object]:
     """Return a Toolhub-compatible, filtered and paginated local search page."""
     # Bounded because this is a SQL OFFSET over the ordered canonical table, so
     # the cost tracks the page number rather than the page size.
@@ -190,13 +198,13 @@ def search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask Multi
         # Toolhub's own default and its `-score` spelling: best match first
         # when there is a query, and by name -- the only order that means
         # anything -- when there is not.
-        ordered = filtered.order_by(*search_order(str(params.get("q") or "")))
+        ordered = filtered.order_by(*search_order(str(params.get("q", "") or "")))
     compact = str(params.get("view") or "").strip().casefold() == "card"
     with db.session_scope() as session:
         total_statement = filtered.with_only_columns(func.count(CanonicalToolCache.tool_name)).order_by(None)
         total = int(session.scalar(total_statement) or 0)
         result_column = CanonicalToolCache.card_record if compact else CanonicalToolCache.record
-        rows = list(
+        rows: list[tuple[str, dict[str, object] | None]] = list(
             session.execute(
                 ordered.with_only_columns(CanonicalToolCache.tool_name, result_column)
                 .offset((page - 1) * page_size)
@@ -225,7 +233,7 @@ def search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask Multi
     }
 
 
-def facet_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask MultiDict or mapping
+def facet_search_payload(params: Mapping[str, str]) -> dict[str, object]:
     """Return exact facets independently so card first paint never waits for aggregation."""
     filtered = _filtered_statement(params)
     with db.session_scope() as session:
@@ -233,7 +241,7 @@ def facet_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask
     return {"facets": facets, "canonical": True}
 
 
-def tool_payload(name: str) -> dict[str, Any] | None:
+def tool_payload(name: str) -> dict[str, object] | None:
     with db.session_scope() as session:
         row = session.get(CanonicalToolCache, str(name or "").strip())
         if row is None or not isinstance(row.record, dict):
@@ -241,13 +249,13 @@ def tool_payload(name: str) -> dict[str, Any] | None:
         return _with_related_artifacts(row.record, _related_artifacts(session, [row.tool_name])[row.tool_name])
 
 
-def related_artifacts_for_tool(name: str) -> list[dict[str, Any]]:
+def related_artifacts_for_tool(name: str) -> list[skill_snapshots.PublicArtifact]:
     """Return the reviewed snapshot relationships for an exact tool name."""
     with db.session_scope() as session:
         return _related_artifacts(session, [name])[name]
 
 
-def _artifact_fields(artifact: dict[str, Any]) -> dict[str, str]:
+def _artifact_fields(artifact: skill_snapshots.PublicArtifact) -> dict[str, str]:
     evolved = artifact["evolved"]
     frontmatter = evolved["skill"]["frontmatter"]
     return {
@@ -271,7 +279,7 @@ def _within_one_edit(left: str, right: str) -> bool:
     return True
 
 
-def _artifact_rank(artifact: dict[str, Any], terms: list[str]) -> int | None:
+def _artifact_rank(artifact: skill_snapshots.PublicArtifact, terms: list[str]) -> int | None:
     if not terms:
         return 0
     evolved = artifact["evolved"]
@@ -303,7 +311,9 @@ def _artifact_rank(artifact: dict[str, Any], terms: list[str]) -> int | None:
     return None
 
 
-def _suggest_author_handle(query: str, matches: list[tuple]) -> str | None:
+def _suggest_author_handle(
+    query: str, matches: list[tuple[int, str, str, skill_snapshots.PublicArtifact]]
+) -> str | None:
     """Offer one source-backed spelling when the entire query matched only approximately."""
     if len(query) < MIN_FUZZY_TERM_LENGTH or not matches or matches[0][0] != FUZZY_IDENTITY_RANK:
         return None
@@ -316,7 +326,7 @@ def _suggest_author_handle(query: str, matches: list[tuple]) -> str | None:
     return handles.pop() if len(handles) == 1 else None
 
 
-def artifact_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Flask MultiDict or mapping
+def artifact_search_payload(params: Mapping[str, str]) -> dict[str, object]:
     """Find public typed artifact snapshots independently of canonical Toolhub records."""
     page = _int(params.get("page"), 1, maximum=MAX_PAGE_NUMBER)
     page_size = _int(params.get("page_size"), DEFAULT_PAGE_SIZE)
@@ -351,7 +361,7 @@ def artifact_search_payload(params: Any) -> dict[str, Any]:  # noqa: ANN401 - Fl
     }
 
 
-def artifact_payload(artifact_id: str) -> dict[str, Any] | None:
+def artifact_payload(artifact_id: str) -> skill_snapshots.PublicArtifact | None:
     """Resolve one public artifact by exact identity, without fetching its source."""
     with db.session_scope() as session:
         return next(
@@ -364,7 +374,7 @@ def artifact_payload(artifact_id: str) -> dict[str, Any] | None:
         )
 
 
-def home_payload() -> dict[str, Any]:
+def home_payload() -> dict[str, object]:
     status = replica_status()
     return {
         "total_tools": status["recordCount"],
@@ -390,7 +400,7 @@ def _cached_rows(path: str) -> list[dict[str, object]]:
     return rows
 
 
-def collection_payload(path: str, params: Any, *, include_replica: bool = True) -> dict[str, Any]:  # noqa: ANN401
+def collection_payload(path: str, params: Mapping[str, str], *, include_replica: bool = True) -> dict[str, object]:
     rows = _cached_rows(path)
     if path == "/api/lists/" and str(params.get("featured") or "").casefold() == "true":
         rows = [row for row in rows if row.get("featured") is True]
@@ -419,7 +429,7 @@ def collection_payload(path: str, params: Any, *, include_replica: bool = True) 
         # After slicing, so the lookup covers one page of rows rather than the
         # whole replica.
         selected = list_revisions.attach_tool_changes(selected)
-    payload = {
+    payload: dict[str, object] = {
         "count": len(rows),
         "next": f"/v1/catalog/{path.removeprefix('/api/')}?page={page + 1}&page_size={page_size}"
         if offset + page_size < len(rows)
@@ -436,7 +446,7 @@ def collection_payload(path: str, params: Any, *, include_replica: bool = True) 
     return payload
 
 
-def replica_rows(path: str) -> list[dict[str, Any]]:
+def replica_rows(path: str) -> list[dict[str, object]]:
     """Return every locally persisted row for one collection.
 
     The scheduled jobs read the replica through this rather than through
@@ -445,7 +455,7 @@ def replica_rows(path: str) -> list[dict[str, Any]]:
     return _cached_rows(path)
 
 
-def list_payload(list_id: str) -> dict[str, Any] | None:
+def list_payload(list_id: str) -> dict[str, object] | None:
     clean = str(list_id or "").strip()
     return next((row for row in _cached_rows("/api/lists/") if str(row.get("id")) == clean), None)
 

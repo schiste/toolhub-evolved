@@ -248,3 +248,11 @@ def test_snapshot_read_imports_do_not_initialize_directory_or_yaml_drivers():
         cwd=Path(__file__).resolve().parents[2],
         check=True,
     )
+
+
+@pytest.mark.parametrize("meta", [[], {skill_snapshots.NAMESPACE + "attribution": []}])
+def test_reviewed_snapshot_rejects_malformed_author_metadata(meta):
+    candidate = bundle()
+    candidate.snapshot.manifest[0]["_meta"] = meta
+    with pytest.raises(skill_snapshots.BundleError, match="attribution"):
+        skill_snapshots._source_authors(candidate.snapshot)

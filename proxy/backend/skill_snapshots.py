@@ -9,7 +9,7 @@ import mimetypes
 import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Never, TypedDict, TypeVarTuple
 from urllib.parse import quote
 
 from sqlalchemy import delete, select
@@ -25,7 +25,7 @@ from backend.models import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping
+    from collections.abc import Collection, Iterable, Mapping
 
     from sqlalchemy.orm import Session
     from sqlalchemy.sql import Select
@@ -48,7 +48,7 @@ class BundleError(ValueError):
     """The supplied source, inventory, or review is ineligible for publication."""
 
 
-def _fail(reason: str) -> None:
+def _fail(reason: str) -> Never:
     raise BundleError(reason)
 
 
@@ -253,7 +253,10 @@ def withdraw(session: Session, artifact_id: str, digest: str, reviewer: str) -> 
     publication.reviewed_at = utcnow()
 
 
-def _published(query: Select) -> Select:
+_Columns = TypeVarTuple("_Columns")
+
+
+def _published(query: Select[*_Columns]) -> Select[*_Columns]:
     return query.join(SkillPublication, SkillPublication.snapshot_id == SkillSnapshot.id).where(
         SkillPublication.withdrawn.is_(False),
         SkillPublication.policy == skill_safety.POLICY_VERSION,
@@ -287,7 +290,7 @@ def get_skill(session: Session, uri: str) -> dict | None:
     return _entry(row) if row is not None and row.uri == uri else None
 
 
-def _files(query: Select) -> Select:
+def _files(query: Select[*_Columns]) -> Select[*_Columns]:
     return _published(query.join(SkillSnapshot, SkillSnapshot.id == SkillSnapshotFile.snapshot_id))
 
 
@@ -301,8 +304,9 @@ def list_files(session: Session, offset: int, limit: int) -> list[dict]:
         .limit(limit)
     )
     result = []
-    for uri, path, mime, size, frontmatter in session.execute(query):
-        item = {"uri": uri, "name": path, "mimeType": mime, "size": size}
+    rows: Iterable[tuple[str, str, str, int, dict[str, object]]] = session.execute(query)
+    for uri, path, mime, size, frontmatter in rows:
+        item: dict[str, object] = {"uri": uri, "name": path, "mimeType": mime, "size": size}
         if path == "SKILL.md":
             item.update(name=frontmatter["name"], description=frontmatter["description"])
         result.append(item)
@@ -316,8 +320,13 @@ def read_file(session: Session, uri: str) -> SkillSnapshotFile | None:
 
 
 def _source_authors(row: SkillSnapshot) -> list[dict[str, str]]:
-    entrypoint = next((resource for resource in row.manifest if resource["uri"] == row.uri), {})
-    attribution = entrypoint.get("_meta", {}).get(NAMESPACE + "attribution", {})
+    entrypoint: dict[str, object] = next((resource for resource in row.manifest if resource["uri"] == row.uri), {})
+    meta = entrypoint.get("_meta", {})
+    if not isinstance(meta, dict):
+        _fail("skill attribution metadata must be an object")
+    attribution = meta.get(NAMESPACE + "attribution", {})
+    if not isinstance(attribution, dict):
+        _fail("skill attribution must be an object")
     raw = (
         attribution.get("author") or row.frontmatter.get("author") or row.frontmatter.get("metadata", {}).get("author")
     )
@@ -337,7 +346,37 @@ def _source_authors(row: SkillSnapshot) -> list[dict[str, str]]:
     return authors
 
 
-def public_artifacts(session: Session, *, tool_names: Collection[str] | None = None) -> list[dict[str, Any]]:
+class _SkillMetadata(TypedDict):
+    root: str
+    entrypoint: str
+    frontmatter: dict[str, object]
+    resources: list[dict[str, object]]
+
+
+class _PublicationMetadata(TypedDict):
+    artifact_type: str
+    authors: list[dict[str, str]]
+    artifact_id: str
+    source: dict[str, str]
+    revision: str
+    content_sha256: str
+    visibility: str
+    review_status: str
+    analysis: dict[str, object]
+    skill: _SkillMetadata
+    mcp: dict[str, str | bool]
+
+
+class PublicArtifact(TypedDict):
+    """Reviewed skill manifest enriched with catalog relationships."""
+
+    name: str
+    description: str
+    tool_names: list[str]
+    evolved: _PublicationMetadata
+
+
+def public_artifacts(session: Session, *, tool_names: Collection[str] | None = None) -> list[PublicArtifact]:
     """Project published manifests and their canonical tool relationships."""
     query = _published(select(SkillSnapshot))
     if tool_names is not None:
@@ -346,7 +385,7 @@ def public_artifacts(session: Session, *, tool_names: Collection[str] | None = N
     rows = list(session.scalars(query.order_by(SkillSnapshot.artifact_id)))
     if not rows:
         return []
-    relations = {row.artifact_id: [] for row in rows}
+    relations: dict[str, list[str]] = {row.artifact_id: [] for row in rows}
     relation_query = (
         select(SkillRelatedTool).where(SkillRelatedTool.artifact_id.in_(relations)).order_by(SkillRelatedTool.tool_name)
     )
