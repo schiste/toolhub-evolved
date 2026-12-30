@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "../lib/core/failures.js";
 import { searchSkills, skillDetail } from "../lib/core/skill-catalog.js";
 /** @import {SkillCard} from "../lib/core/skill-catalog.js" */
 import { esc, safeHttpUrl } from "../lib/core/dom.js";
@@ -33,7 +34,10 @@ function artifactCard(skill, q) {
 
 /** @param {string} q */
 export async function searchSkillsPreview(q) {
-	const data = await searchSkills(q, "preview").catch(() => null);
+	const data = await searchSkills(q, "preview").catch(() => {
+		reportFailure("search-skills");
+		return null;
+	});
 	const title = t("search.skillResults", "AI skills");
 	const count = data?.count
 		? t("search.viewSkillResults", "View $1 {{PLURAL:$2|skill|skills}}", fmt(data.count), data.count)

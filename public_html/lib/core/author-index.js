@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 import { normalizeTool, paginate } from "./api.js";
 import { normStr } from "./util.js";
 
@@ -36,6 +37,9 @@ export async function toolsByAuthor(name) {
 		"/search/tools/",
 		{ author__term: name, ordering: "-score" },
 		{ pageSize: 100, maxPages: 50, map: normalizeTool }
-	).catch(() => []);
+	).catch(() => {
+		reportFailure("author-index");
+		return [];
+	});
 	return entryFromTools(name, tools);
 }

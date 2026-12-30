@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "../lib/core/failures.js";
 import { isJsonRecord } from "../lib/core/json.js";
 import { dirAttrs, esc } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
@@ -13,7 +14,10 @@ export async function searchPeoplePreview(query) {
 	if (!q) return "";
 
 	const directoryHref = `/people?${new URLSearchParams({ q })}`;
-	const directory = await searchCommunity({ q, pageSize: PEOPLE_PREVIEW_SIZE }).catch(() => null);
+	const directory = await searchCommunity({ q, pageSize: PEOPLE_PREVIEW_SIZE }).catch(() => {
+		reportFailure("search-people");
+		return null;
+	});
 	const title = t("commandPalette.people", "People");
 	const count = directory?.count || 0;
 	const summary = count > 0 ? t("authors.communityCount", "$1 results", fmt(count)) : "";

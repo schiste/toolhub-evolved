@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "../lib/core/failures.js";
 import { $, dirAttrs, esc, safeUrl } from "../lib/core/dom.js";
 import { authorProfileUrl, toolsByAuthor } from "../lib/core/author-index.js";
 import { fmt, t } from "../lib/core/i18n.js";
@@ -99,6 +100,7 @@ function profileLinks(person) {
 			try {
 				label = new URL(url).hostname.replace(/^www\./, "");
 			} catch {
+				reportFailure("author-link");
 				// safeUrl has already accepted the URL; retain the localized fallback label.
 			}
 			return `<a class="author-page__profile" href="${esc(url)}" target="_blank" rel="noopener nofollow">${esc(label)} ${icon("external")}</a>`;
@@ -275,7 +277,10 @@ function renderDisambiguation(name, resolution) {
 /** Legacy name route; the name is resolved through current identifiers first. @param {string} name */
 export async function viewAuthor(name) {
 	const context = new URLSearchParams(globalThis.location.search).get("context");
-	const resolution = await resolvePersonHandle(name, context === "attribution" ? { context } : {}).catch(() => null);
+	const resolution = await resolvePersonHandle(name, context === "attribution" ? { context } : {}).catch(() => {
+		reportFailure("resolve-person");
+		return null;
+	});
 	if (resolution?.status === "resolved" && resolution.person?.id) {
 		const page = profileToolPage();
 		const canonicalHref = `${personHref(resolution.person)}${page > 1 ? `?page=${page}` : ""}`;

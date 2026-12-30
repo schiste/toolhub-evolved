@@ -3,14 +3,19 @@ import { normalizeTool, paginate } from "./api.js";
 import { memoizeAsync, normStr } from "./util.js";
 
 export const loadAllTools = memoizeAsync(() =>
-	// Stryker disable next-line ArrowFunction,ArrayDeclaration: paginate never rejects (it swallows per-page errors), so this defensive .catch(() => []) is unreachable; memoizeAsync also caches the single outcome, so the success and failure paths cannot both be exercised.
-	paginate("/search/tools/", {}, { pageSize: 100, maxPages: 10, map: normalizeTool }).catch(() => [])
+	paginate("/search/tools/", {}, { pageSize: 100, maxPages: 10, map: normalizeTool })
 );
 
 /* How much each facet contributes to "closeness". tasks/keywords describe what a
    tool DOES (weighted highest); forWikis is scope; audience/type are coarser.
    This is the main knob for tuning what "similar" means. */
-export const FACET_WEIGHTS = { task: 1.4, keyword: 1.0, wiki: 0.8, audience: 0.6, type: 0.5 };
+export const FACET_WEIGHTS = {
+	task: 1.4,
+	keyword: 1.0,
+	wiki: 0.8,
+	audience: 0.6,
+	type: 0.5
+};
 
 const TERM_FACETS = {
 	task: "task",
@@ -197,7 +202,11 @@ export function nearestNeighbors(tool, index, k = 6) {
 		if (!otherVec || otherVec.size === 0) continue;
 		const score = cosine(sourceVec, otherVec);
 		if (score <= 0) continue;
-		out.push({ tool: other, score, shared: sharedTermsForVector(sourceVec, other.name, index) });
+		out.push({
+			tool: other,
+			score,
+			shared: sharedTermsForVector(sourceVec, other.name, index)
+		});
 	}
 	out.sort((a, b) => b.score - a.score || (a.tool.title || a.tool.name).localeCompare(b.tool.title || b.tool.name));
 	return out.slice(0, k);
