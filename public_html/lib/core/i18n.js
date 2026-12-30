@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 import { isJsonRecord } from "./json.js";
 import { cleanLangCode, esc } from "./dom.js";
 
@@ -456,6 +457,7 @@ export function setLocale(locale) {
 	try {
 		globalThis.localStorage.setItem(LOCALE_KEY, String(locale));
 	} catch {
+		reportFailure("save-locale");
 		// Locale persistence is progressive enhancement; the shell must still boot.
 	}
 }

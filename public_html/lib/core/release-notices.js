@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 /* Browser-only acknowledgement state for public release notices. */
 export const WHATS_NEW_NEVER_KEY = "toolhub-whats-new-never";
 export const WHATS_NEW_SEEN_KEY = "toolhub-whats-new-seen";
@@ -35,23 +36,31 @@ export function whatsNewCollapsed() {
 export function markWhatsNewSeen(id) {
 	try {
 		if (id) globalThis.localStorage.setItem(WHATS_NEW_SEEN_KEY, id);
-	} catch {}
+	} catch {
+		reportFailure("mark-notice");
+	}
 }
 
 export function markWhatsNewCollapsed() {
 	try {
 		globalThis.localStorage.setItem(WHATS_NEW_COLLAPSED_KEY, "1");
-	} catch {}
+	} catch {
+		reportFailure("collapse-notice");
+	}
 }
 
 export function clearWhatsNewCollapsed() {
 	try {
 		globalThis.localStorage.removeItem(WHATS_NEW_COLLAPSED_KEY);
-	} catch {}
+	} catch {
+		reportFailure("expand-notice");
+	}
 }
 
 export function disableWhatsNewAutoOpen() {
 	try {
 		globalThis.localStorage.setItem(WHATS_NEW_NEVER_KEY, "1");
-	} catch {}
+	} catch {
+		reportFailure("disable-notice");
+	}
 }

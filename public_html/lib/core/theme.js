@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 // Color theme: "system" (default) | "light" | "dark". The choice is persisted in
 // localStorage; "system" follows the OS preference live. The resolved value is
 // reflected as <html data-theme="light|dark"> (see styles/tokens.css). An inline
@@ -15,6 +16,7 @@ export function getThemeChoice() {
 	try {
 		v = localStorage.getItem(THEME_KEY);
 	} catch {
+		reportFailure("load-theme");
 		/* ignore */
 	}
 	return v === "light" || v === "dark" ? v : "system";
@@ -37,6 +39,7 @@ export function setThemeChoice(choice) {
 		if (choice === "light" || choice === "dark") localStorage.setItem(THEME_KEY, choice);
 		else localStorage.removeItem(THEME_KEY); // "system" is the default — store nothing
 	} catch {
+		reportFailure("save-theme");
 		/* ignore */
 	}
 	applyTheme(choice);

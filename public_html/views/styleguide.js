@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "../lib/core/failures.js";
 import { dirAttrs, esc } from "../lib/core/dom.js";
 import { INDEX } from "../lib/core/api.js";
 import { t, tWithElements } from "../lib/core/i18n.js";
@@ -1012,7 +1013,9 @@ function collectCustomPropertyNames(prefix, fallback) {
 			if (!rule || typeof rule !== "object") return;
 			try {
 				if ("cssRules" in rule && isRuleList(rule.cssRules)) visitRules(rule.cssRules);
-			} catch {}
+			} catch {
+				reportFailure("style-rule");
+			}
 			if (!("style" in rule) || !isRuleList(rule.style)) return;
 			[...rule.style].forEach((prop) => {
 				if (typeof prop !== "string" || !prop.startsWith(prefix) || seen.has(prop)) return;
@@ -1024,7 +1027,9 @@ function collectCustomPropertyNames(prefix, fallback) {
 	[...document.styleSheets].forEach((sheet) => {
 		try {
 			visitRules(sheet.cssRules);
-		} catch {}
+		} catch {
+			reportFailure("stylesheet");
+		}
 	});
 	// Stryker disable next-line ArrayDeclaration: callers always pass a fallback array (FALLBACK_TOKENS.*), so the `|| []` fallback is never taken — equivalent.
 	(fallback || []).forEach((name) => {
