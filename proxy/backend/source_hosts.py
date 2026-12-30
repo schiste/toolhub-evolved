@@ -27,14 +27,13 @@ be scored as one.
 
 from __future__ import annotations
 
-import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, unquote, urlparse
 
-from backend import wiki_sources
+from backend import json_boundary, wiki_sources
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -618,7 +617,7 @@ def decode_payload(ref: ProjectRef, body: bytes) -> object:
     text = body.decode("utf-8", errors="replace")
     if ref.api == API_GERRIT:
         text = text.removeprefix(GERRIT_XSSI_PREFIX)
-    return json.loads(text)
+    return json_boundary.decode(text)
 
 
 def _header(headers: Mapping[str, str], name: str) -> str | None:

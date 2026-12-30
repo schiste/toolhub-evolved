@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
-from backend import skill_safety
+from backend import json_boundary, skill_safety
 from backend.skill_catalog import EVOLVED_CATALOG_TYPE, EVOLVED_TOOLINFO_SCHEMA, SKILL_ENTRYPOINT
 
 MAX_PATH_CHARS = 2048
@@ -90,7 +90,7 @@ def _content(value: object) -> str:
 
 def _json_scalar(value: str, kind: str) -> object:
     try:
-        return json.loads(value)
+        return json_boundary.decode(value)
     except json.JSONDecodeError as exc:
         message = f"frontmatter {kind} is not valid JSON"
         raise SkillDiscoveryError(message) from exc

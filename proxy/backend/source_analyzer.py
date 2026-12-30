@@ -10,7 +10,6 @@ tool code, clone repositories, or store raw source.
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 import sys
 import tomllib
@@ -18,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from backend import source_authorship, source_endpoints, wiki_sources
+from backend import json_boundary, source_authorship, source_endpoints, wiki_sources
 from backend.source_analysis_assessments import (
     _assessment_summary,
     _assessments,
@@ -337,9 +336,13 @@ def _is_fixture_path(path: str) -> bool:
 def _is_example_path(path: str) -> bool:
     parts = {part.lower() for part in path.replace("\\", "/").split("/")}
     name = path.rsplit("/", 1)[-1].lower()
-    return bool(parts & {"demo", "demos", "example", "examples", "sample", "samples"}) or re.search(
-        r"(?:^|[._-])(?:demo|example|sample)(?:[._-]|$)",
-        name,
+    return (
+        bool(parts & {"demo", "demos", "example", "examples", "sample", "samples"})
+        or re.search(
+            r"(?:^|[._-])(?:demo|example|sample)(?:[._-]|$)",
+            name,
+        )
+        is not None
     )
 
 
@@ -753,9 +756,8 @@ def _put_runtime(  # noqa: PLR0913 - the manifest, the key, and the anchor are i
 
 
 def _scan_package_json(findings: dict[tuple[str, str], Finding], source_file: SourceFile) -> None:
-    try:
-        data = json.loads(source_file.content)
-    except json.JSONDecodeError:
+    data = json_boundary.optional_object(source_file.content)
+    if data is None:
         return
     groups = {
         "dependencies": ("runtime", "Declared npm runtime dependency.", 0.98),
@@ -769,12 +771,12 @@ def _scan_package_json(findings: dict[tuple[str, str], Finding], source_file: So
             path=source_file.path,
             content=source_file.content,
             ecosystem="npm",
-            mapping=data.get(key) if isinstance(data, dict) else None,
+            mapping=data.get(key),
             category=category,
             reason=reason,
             confidence=confidence,
         )
-    engines = data.get("engines") if isinstance(data, dict) else None
+    engines = data.get("engines")
     if isinstance(engines, dict):
         _put_runtime(
             findings,
@@ -935,16 +937,15 @@ def _scan_pipfile(findings: dict[tuple[str, str], Finding], source_file: SourceF
 
 
 def _scan_composer_json(findings: dict[tuple[str, str], Finding], source_file: SourceFile) -> None:
-    try:
-        data = json.loads(source_file.content)
-    except json.JSONDecodeError:
+    data = json_boundary.optional_object(source_file.content)
+    if data is None:
         return
     _scan_mapping_dependencies(
         findings,
         path=source_file.path,
         content=source_file.content,
         ecosystem="composer",
-        mapping=data.get("require") if isinstance(data, dict) else None,
+        mapping=data.get("require"),
         category="runtime",
         reason="Declared Composer runtime dependency.",
         confidence=0.94,
@@ -954,12 +955,12 @@ def _scan_composer_json(findings: dict[tuple[str, str], Finding], source_file: S
         path=source_file.path,
         content=source_file.content,
         ecosystem="composer",
-        mapping=data.get("require-dev") if isinstance(data, dict) else None,
+        mapping=data.get("require-dev"),
         category="development",
         reason="Declared Composer development dependency.",
         confidence=0.78,
     )
-    require = data.get("require") if isinstance(data, dict) else None
+    require = data.get("require")
     if isinstance(require, dict):
         _put_runtime(
             findings,
@@ -1026,11 +1027,8 @@ def _scan_gemfile(findings: dict[tuple[str, str], Finding], source_file: SourceF
 
 
 def _scan_package_lock(findings: dict[tuple[str, str], Finding], source_file: SourceFile) -> None:
-    try:
-        data = json.loads(source_file.content)
-    except json.JSONDecodeError:
-        return
-    if not isinstance(data, dict):
+    data = json_boundary.optional_object(source_file.content)
+    if data is None:
         return
     packages = data.get("packages")
     if isinstance(packages, dict):
@@ -1064,11 +1062,8 @@ def _scan_package_lock(findings: dict[tuple[str, str], Finding], source_file: So
 
 
 def _scan_pipfile_lock(findings: dict[tuple[str, str], Finding], source_file: SourceFile) -> None:
-    try:
-        data = json.loads(source_file.content)
-    except json.JSONDecodeError:
-        return
-    if not isinstance(data, dict):
+    data = json_boundary.optional_object(source_file.content)
+    if data is None:
         return
     _scan_mapping_dependencies(
         findings,
@@ -1134,11 +1129,8 @@ def _scan_poetry_lock(findings: dict[tuple[str, str], Finding], source_file: Sou
 
 
 def _scan_composer_lock(findings: dict[tuple[str, str], Finding], source_file: SourceFile) -> None:
-    try:
-        data = json.loads(source_file.content)
-    except json.JSONDecodeError:
-        return
-    if not isinstance(data, dict):
+    data = json_boundary.optional_object(source_file.content)
+    if data is None:
         return
     for section, category, confidence in (("packages", "locked", 0.86), ("packages-dev", "development", 0.72)):
         packages = data.get(section)

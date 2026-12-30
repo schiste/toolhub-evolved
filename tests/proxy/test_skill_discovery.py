@@ -59,7 +59,7 @@ def test_scalar_and_path_helpers_cover_safe_and_unsafe_values(monkeypatch):
         skill_discovery._scalar('"unterminated')  # noqa: SLF001
     with pytest.raises(skill_discovery.SkillDiscoveryError, match="list"):
         skill_discovery._scalar("[not-json")  # noqa: SLF001
-    monkeypatch.setattr(skill_discovery.json, "loads", lambda _value: {"not": "a list"})
+    monkeypatch.setattr(skill_discovery, "_json_scalar", lambda _value, _kind: {"not": "a list"})
     with pytest.raises(skill_discovery.SkillDiscoveryError, match="array"):
         skill_discovery._scalar("[object")  # noqa: SLF001
 

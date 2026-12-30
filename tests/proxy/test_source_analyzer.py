@@ -2559,3 +2559,8 @@ def test_the_go_bot_that_started_this_is_read_as_a_go_bot_on_enwiki():
     )
 
     assert report["suggestions"]["toolinfoPatch"] == {"for_wikis": ["enwiki"], "technology_used": ["Go", "Shell"]}
+
+
+def test_example_path_classification_returns_booleans() -> None:
+    assert source_analyzer._is_example_path("src/sample.config.js") is True
+    assert source_analyzer._is_example_path("src/main.js") is False
