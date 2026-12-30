@@ -11,7 +11,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from datetime import timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, or_, select
 
@@ -59,7 +59,7 @@ def _error(message: str) -> AccountLinkError:
     return AccountLinkError(message)
 
 
-def _clean(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - request/LDAP data
+def _clean(value: object, limit: int = 255) -> str:
     return str(value or "").strip()[:limit]
 
 
@@ -67,7 +67,7 @@ def _person_for_user(session: Session, user: User):  # noqa: ANN202 - SQLAlchemy
     return people_index.link_user(session, user)
 
 
-def _toolforge_account_summary(session: Session, external_id: str) -> dict[str, Any]:
+def _toolforge_account_summary(session: Session, external_id: str) -> dict[str, object]:
     account = session.get(ToolforgeAccountProjection, external_id)
     if account is None:
         return {}
@@ -88,7 +88,7 @@ def _toolforge_account_summary(session: Session, external_id: str) -> dict[str, 
     }
 
 
-def link_state(session: Session, user: User) -> dict[str, Any]:
+def link_state(session: Session, user: User) -> dict[str, object]:
     """Describe verified and candidate accounts for the signed-in person."""
     person = _person_for_user(session, user)
     rows = list(
@@ -176,7 +176,7 @@ def _account_by_username(session: Session, username: str) -> ToolforgeAccountPro
     return rows[0]
 
 
-def start_toolforge_challenge(session: Session, user: User, username: str) -> dict[str, Any]:
+def start_toolforge_challenge(session: Session, user: User, username: str) -> dict[str, object]:
     """Issue one challenge bound to this user and immutable Toolforge account."""
     account = _account_by_username(session, username)
     if account.ssh_key_count <= 0 or not Path(SSH_KEYGEN).is_file():
@@ -257,7 +257,7 @@ def load_toolforge_ssh_keys(uid_number: str) -> list[str]:
         )
         if len(connection.entries) != 1:
             return []
-        row: Mapping[str, Any] = connection.entries[0].entry_attributes_as_dict
+        row: Mapping[str, object] = connection.entries[0].entry_attributes_as_dict
         resolved = row.get("uidNumber") or []
         resolved_id = _clean(resolved[0] if isinstance(resolved, (list, tuple)) and resolved else resolved, 64)
         if resolved_id != uid_number:
@@ -319,7 +319,7 @@ def complete_toolforge_challenge(  # noqa: PLR0913 - injected proof providers ke
     signature: str,
     key_loader: KeyLoader = load_toolforge_ssh_keys,
     verifier: SignatureVerifier = verify_ssh_signature,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Verify, consume, and turn one challenge into a durable account binding."""
     row = session.get(AccountLinkChallenge, _clean(challenge_id, 64))
     if row is None or row.user_id != user.id or row.provider != identity_graph.PROVIDER_TOOLFORGE:

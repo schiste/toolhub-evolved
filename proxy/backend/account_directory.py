@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import case, func, or_, select
 
@@ -33,7 +33,7 @@ class AccountDirectoryQuery:
     ordering: str = ORDER_NAME
 
 
-def _clean(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - request/cache values are untrusted
+def _clean(value: object, limit: int = 255) -> str:
     return str(value or "").strip()[:limit]
 
 
@@ -45,7 +45,7 @@ def _iso(value: datetime | None) -> str:
     return value.isoformat(timespec="seconds") + "Z" if value is not None else ""
 
 
-def _sync_payload(state: ToolhubAccountSyncState | None) -> dict[str, Any]:
+def _sync_payload(state: ToolhubAccountSyncState | None) -> dict[str, object]:
     if state is None:
         return {
             "status": "unavailable",
@@ -73,7 +73,13 @@ def _sync_payload(state: ToolhubAccountSyncState | None) -> dict[str, Any]:
     }
 
 
-def _person_links(s: Session, accounts: list[ToolhubAccountProjection]) -> dict[str, dict[str, Any]]:
+class _Link(TypedDict):
+    personId: str | None
+    identityLinkStatus: str
+    identityLinkBasis: list[str]
+
+
+def _person_links(s: Session, accounts: list[ToolhubAccountProjection]) -> dict[str, _Link]:
     toolhub_ids = {row.toolhub_user_id for row in accounts}
     wikimedia_ids = {row.wikimedia_global_user_id for row in accounts if row.wikimedia_global_user_id}
     identifiers = list(
@@ -102,7 +108,7 @@ def _person_links(s: Session, accounts: list[ToolhubAccountProjection]) -> dict[
     by_identifier: dict[tuple[str, str], list[PersonIdentifier]] = {}
     for identifier in identifiers:
         by_identifier.setdefault((identifier.namespace, identifier.value), []).append(identifier)
-    links: dict[str, dict[str, Any]] = {}
+    links: dict[str, _Link] = {}
     for account in accounts:
         matched: dict[int, set[str]] = {}
         keys = [(people_index.NS_TOOLHUB_USER_ID, account.toolhub_user_id)]
@@ -134,7 +140,31 @@ def _person_links(s: Session, accounts: list[ToolhubAccountProjection]) -> dict[
     return links
 
 
-def _account_payload(row: ToolhubAccountProjection, link: dict[str, Any]) -> dict[str, Any]:
+class DirectoryAccount(_Link):
+    """Public Toolhub account projection with optional person linkage."""
+
+    id: str
+    username: str
+    groups: list[str]
+    dateJoined: str
+    wikimediaGlobalUserId: str
+    wikimediaRegisteredAt: str
+    source: str
+    syncStatus: str
+
+
+class _Page(TypedDict):
+    count: int
+    page: int
+    pageSize: int
+    pageCount: int
+    nextPage: int | None
+    previousPage: int | None
+    results: list[DirectoryAccount]
+    sync: dict[str, object]
+
+
+def _account_payload(row: ToolhubAccountProjection, link: _Link) -> DirectoryAccount:
     return {
         "id": row.toolhub_user_id,
         "username": row.username,
@@ -150,7 +180,7 @@ def _account_payload(row: ToolhubAccountProjection, link: dict[str, Any]) -> dic
     }
 
 
-def search_accounts(s: Session, query: AccountDirectoryQuery) -> dict[str, Any]:
+def search_accounts(s: Session, query: AccountDirectoryQuery) -> _Page:
     """Search the complete local official-account projection."""
     clean_query = _clean(query.query)
     clean_group = _clean(query.group).casefold()
@@ -195,11 +225,11 @@ def search_accounts(s: Session, query: AccountDirectoryQuery) -> dict[str, Any]:
     }
 
 
-def account_detail(s: Session, toolhub_user_id: str) -> dict[str, Any] | None:
+def account_detail(s: Session, toolhub_user_id: str) -> dict[str, object] | None:
     """Return one projected official account with only stable person linking."""
     account = s.get(ToolhubAccountProjection, _clean(toolhub_user_id, 64))
     if account is None:
         return None
     link = _person_links(s, [account])[account.toolhub_user_id]
     state = s.get(ToolhubAccountSyncState, STATE_KEY)
-    return _account_payload(account, link) | {"sync": _sync_payload(state)}
+    return {**_account_payload(account, link), "sync": _sync_payload(state)}

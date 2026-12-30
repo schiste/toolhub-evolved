@@ -5,9 +5,8 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
 
 import requests
 
@@ -26,7 +25,7 @@ DEFAULT_RETRY_DELAY_SECONDS = 1.0
 def retry_delay_seconds(header: str | None) -> float:
     """Return how long a Retry-After header asks us to wait, within bounds."""
     try:
-        return min(MAX_RETRY_DELAY_SECONDS, max(0.0, float(header)))
+        return min(MAX_RETRY_DELAY_SECONDS, max(0.0, float(header or "")))
     except (TypeError, ValueError):
         return DEFAULT_RETRY_DELAY_SECONDS
 
@@ -41,21 +40,21 @@ TOOLFORGE_MAX_MEMBERSHIP_TOOLS = 500
 HTTP_OK = 200
 
 WikimediaFetcher = Callable[[str], tuple[int, object]]
-ToolforgeLookup = Callable[[str], list[Mapping[str, Any]]]
+ToolforgeLookup = Callable[[str], list[Mapping[str, object]]]
 ToolforgeSchemaProbe = Callable[[], bool]
 
 
-def _clean(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - external values are untrusted
+def _clean(value: object, limit: int = 255) -> str:
     return str(value or "").strip()[:limit]
 
 
-def _first(value: Any) -> Any:  # noqa: ANN401 - ldap3 returns scalar or list-like attributes
+def _first(value: object) -> object:
     if isinstance(value, (list, tuple)):
         return value[0] if value else ""
     return value
 
 
-def tool_names_from_member_dns(member_dns: list[Any]) -> tuple[str, ...]:
+def tool_names_from_member_dns(member_dns: Sequence[object]) -> tuple[str, ...]:
     """Extract unique Toolforge tool-account names from LDAP memberOf DNs."""
     names: list[str] = []
     for member_dn in member_dns:
@@ -177,16 +176,17 @@ class WikimediaIdentityProvider:
         always push back and be obeyed.
         """
         for attempt in range(RATE_LIMIT_RETRIES + 1):
+            params: dict[str, str | int] = {
+                "action": "query",
+                "meta": "globaluserinfo",
+                "guiuser": username,
+                "maxlag": MAX_LAG_SECONDS,
+                "format": "json",
+                "formatversion": 2,
+            }
             response = requests.get(
                 CENTRALAUTH_API_URL,
-                params={
-                    "action": "query",
-                    "meta": "globaluserinfo",
-                    "guiuser": username,
-                    "maxlag": MAX_LAG_SECONDS,
-                    "format": "json",
-                    "formatversion": 2,
-                },
+                params=params,
                 headers={"User-Agent": toolhub.USER_AGENT, "Accept": "application/json"},
                 timeout=toolhub.REQUEST_TIMEOUT,
             )
@@ -211,15 +211,16 @@ class WikimediaIdentityProvider:
 
     @staticmethod
     def _fetch(global_user_id: str) -> tuple[int, object]:
+        params: dict[str, str | int] = {
+            "action": "query",
+            "meta": "globaluserinfo",
+            "guiid": global_user_id,
+            "format": "json",
+            "formatversion": 2,
+        }
         response = requests.get(
             CENTRALAUTH_API_URL,
-            params={
-                "action": "query",
-                "meta": "globaluserinfo",
-                "guiid": global_user_id,
-                "format": "json",
-                "formatversion": 2,
-            },
+            params=params,
             headers={"User-Agent": toolhub.USER_AGENT, "Accept": "application/json"},
             timeout=toolhub.REQUEST_TIMEOUT,
         )
@@ -288,7 +289,7 @@ class ToolforgeIdentityProvider:
             return False
 
     @staticmethod
-    def _ldap_search(ldap_filter: str, *, size_limit: int) -> list[Mapping[str, Any]]:
+    def _ldap_search(ldap_filter: str, *, size_limit: int) -> list[Mapping[str, object]]:
         from backend import ldap_client  # noqa: PLC0415 - defer the optional directory driver
 
         if ldap_client.Connection is None or ldap_client.Server is None or ldap_client.escape_filter_chars is None:
@@ -313,7 +314,7 @@ class ToolforgeIdentityProvider:
         finally:
             conn.unbind()
 
-    def _lookup_ldap(self, global_user_id: str) -> list[Mapping[str, Any]]:
+    def _lookup_ldap(self, global_user_id: str) -> list[Mapping[str, object]]:
         from backend import ldap_client  # noqa: PLC0415 - defer the optional directory driver
 
         escaped_id = (

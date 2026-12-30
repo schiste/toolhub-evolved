@@ -244,3 +244,8 @@ def test_non_list_author_cannot_break_an_unrelated_tool_match():
 def test_person_match_without_profile_still_uses_account_username():
     hit = {"kind": "person", "officialAccountMatches": [{"username": "Ada"}]}
     assert community_search._result_values(hit) == ["ada"]
+
+
+def test_account_match_uses_username_and_handles_missing_projection():
+    assert community_search._result_values({"kind": "account", "account": {"username": "Ada"}}) == ["ada"]
+    assert community_search._result_values({"kind": "account"}) == []

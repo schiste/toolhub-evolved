@@ -22,7 +22,7 @@ class _Hit(TypedDict, total=False):
 
     kind: str
     person: people_index.DirectoryPerson
-    account: dict[str, object]
+    account: account_directory.DirectoryAccount
     attribution: dict[str, object]
     tool: dict[str, object]
     match: dict[str, str]
@@ -228,7 +228,8 @@ def _result_values(item: _Hit) -> list[str]:
             values.extend(identifier.get("value") for identifier in person.get("identifiers", []))
         values.extend(account.get("username") for account in item.get("officialAccountMatches", []))
     elif kind == "account":
-        values = [(item.get("account") or {}).get("username")]
+        account = item.get("account")
+        values = [account.get("username") if account else None]
     elif kind == "unresolved_attribution":
         values = [(item.get("attribution") or {}).get("label")]
     else:
@@ -413,7 +414,9 @@ def _primary_page(primary: list[_Hit], page: int, page_size: int) -> _PrimaryPag
     }
 
 
-def _person_item(person: people_index.DirectoryPerson, bases: set[str], accounts: list[dict[str, object]]) -> _Hit:
+def _person_item(
+    person: people_index.DirectoryPerson, bases: set[str], accounts: list[account_directory.DirectoryAccount]
+) -> _Hit:
     return {
         "kind": "person",
         "person": person,
@@ -473,7 +476,7 @@ def search_community(s: Session, search: CommunitySearchQuery) -> dict[str, obje
         s,
         account_directory.AccountDirectoryQuery(query=query, page=1, page_size=MAX_CANDIDATES),
     )
-    linked_public_ids = {row["personId"] for row in accounts["results"] if row.get("personId")}
+    linked_public_ids = {person_id for row in accounts["results"] if (person_id := row["personId"])}
     linked_relationship_summaries = people_index.relationship_summaries_by_public_id(s, linked_public_ids)
     related_public_ids = linked_public_ids
     related_people = (
@@ -492,7 +495,7 @@ def search_community(s: Session, search: CommunitySearchQuery) -> dict[str, obje
         if person["id"] in linked_public_ids:
             bases.add("account")
 
-    accounts_by_person: dict[str, list[dict[str, object]]] = {}
+    accounts_by_person: dict[str, list[account_directory.DirectoryAccount]] = {}
     account_only: list[_Hit] = []
     for account in accounts["results"]:
         person_id = account.get("personId")
@@ -504,7 +507,7 @@ def search_community(s: Session, search: CommunitySearchQuery) -> dict[str, obje
                     "kind": "account",
                     "account": account,
                     "matchBasis": ["official_account"],
-                    "relationshipSummary": linked_relationship_summaries.get(person_id),
+                    "relationshipSummary": linked_relationship_summaries.get(person_id) if person_id else None,
                 }
             )
 
