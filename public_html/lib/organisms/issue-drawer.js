@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { publishApprovedIssue } from "../core/issue-report-api.js";
 import { $, $$, $input, esc } from "../core/dom.js";
 import { backendErrorExplanation } from "../core/api.js";
 import { isJsonRecord } from "../core/json.js";
 import { diagnosticContext, pageDiagnostics } from "../core/diagnostics.js";
 import { t } from "../core/i18n.js";
 import { signedIn } from "../core/session.js";
-import { oauthAvailable, serverWrite } from "../core/serversync.js";
+import { oauthAvailable } from "../core/serversync.js";
 import { icon } from "../atoms/icon.js";
 
 /**
@@ -209,7 +210,7 @@ async function publish() {
 	if (button) button.disabled = true;
 	setError("");
 	try {
-		const result = await serverWrite("POST", "/v1/issue-reports/", { ...draft, approved: true });
+		const result = await publishApprovedIssue(draft);
 		if (!result?.number || !result.url) {
 			throw new Error(t("issueReport.invalidResponse", "GitHub returned no issue number."));
 		}

@@ -2,10 +2,16 @@
 import assert from "node:assert/strict";
 import { beforeEach, test, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ backendGetJson: vi.fn(), serverWrite: vi.fn(), signedIn: vi.fn() }));
+const h = vi.hoisted(() => ({
+	backendGetJson: vi.fn(),
+	backendWriteJson: vi.fn(),
+	serverWrite: vi.fn(),
+	signedIn: vi.fn()
+}));
 vi.mock("../../public_html/lib/core/api.js", async (original) => ({
 	...(await original()),
-	backendGetJson: h.backendGetJson
+	backendGetJson: h.backendGetJson,
+	backendWriteJson: h.backendWriteJson
 }));
 vi.mock("../../public_html/lib/core/serversync.js", async (original) => ({
 	...(await original()),
@@ -33,6 +39,7 @@ const edition = {
 beforeEach(() => {
 	document.body.innerHTML = "";
 	h.backendGetJson.mockReset();
+	h.backendWriteJson.mockReset();
 	h.serverWrite.mockReset();
 	h.signedIn.mockReset().mockReturnValue(false);
 });
@@ -112,4 +119,35 @@ test("the archive skips invalid edition identities without hiding valid editions
 	h.backendGetJson.mockResolvedValue({ editions: [null, { ...edition, editionKey: {} }, edition] });
 	const view = await viewDigests("daily");
 	assert.equal(view.html.split('class="digest-list__entry"').length, 2);
+});
+
+test.each(["confirm", "unsubscribe"])("signed-out %s uses the signed token without a session", async (action) => {
+	window.history.replaceState({}, "", "/digests?token=proof%2B1");
+	try {
+		await viewDigests(undefined, undefined, action);
+		assert.deepEqual(h.backendWriteJson.mock.calls, [
+			["POST", `/v1/digests/subscriptions/${action}/`, { token: "proof+1" }, ""]
+		]);
+		assert.equal(h.serverWrite.mock.calls.length, 0);
+	} finally {
+		window.history.replaceState({}, "", "/");
+	}
+});
+
+test("older editions and signed-in subscription removal preserve their endpoints", async () => {
+	h.signedIn.mockReturnValue(true);
+	h.backendGetJson
+		.mockResolvedValueOnce({ editions: [edition], pagination: { hasMore: true } })
+		.mockResolvedValueOnce({ subscriptions: [{ id: "a/b", cadence: "daily", active: true, channel: "email" }] })
+		.mockResolvedValueOnce({ editions: [], pagination: { hasMore: false } });
+	h.serverWrite.mockResolvedValue({});
+	const view = await viewDigests("daily");
+	document.body.innerHTML = view.html;
+	view.mount();
+	document.querySelector("[data-digest-load-more]").click();
+	document.querySelector("[data-delete-subscription]").click();
+	await vi.waitFor(() => assert.equal(document.querySelectorAll("[data-digest-load-more]").length, 0));
+	assert.deepEqual(h.backendGetJson.mock.calls[2], ["/v1/digests/?cadence=daily&page=2"]);
+	assert.deepEqual(h.serverWrite.mock.calls, [["DELETE", "/v1/digests/subscriptions/a%2Fb/"]]);
+	assert.equal(h.backendWriteJson.mock.calls.length, 0);
 });

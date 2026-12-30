@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { backendGetJson, backendWriteJson } from "./api.js";
+import { serverWrite } from "./serversync.js";
+
+/** @typedef {"daily" | "weekly" | "monthly"} Cadence */
+
+/** @param {Cadence} cadence @param {number} [page] */
+export function digestArchive(cadence, page) {
+	const query = page === undefined ? "" : `&page=${page}`;
+	return backendGetJson(`/v1/digests/?cadence=${encodeURIComponent(cadence)}${query}`);
+}
+
+/** @param {Cadence} cadence @param {string} editionKey */
+export function digestEdition(cadence, editionKey) {
+	return backendGetJson(`/v1/digests/${encodeURIComponent(cadence)}/${encodeURIComponent(editionKey)}/`);
+}
+
+export function digestSubscriptions() {
+	return backendGetJson("/v1/digests/subscriptions/");
+}
+
+/** @param {"confirm"|"unsubscribe"} action @param {string} token */
+export function redeemSubscriptionToken(action, token) {
+	// The signed link authorizes this action even when the recipient is signed out.
+	return backendWriteJson("POST", `/v1/digests/subscriptions/${action}/`, { token }, "");
+}
+
+/** @param {{channel:FormDataEntryValue|null,cadence:FormDataEntryValue|null,wikiDomain:FormDataEntryValue|null}} settings */
+export function subscribeToDigest({ channel, cadence, wikiDomain }) {
+	return serverWrite("POST", "/v1/digests/subscriptions/", { channel, cadence, language: "en", wikiDomain });
+}
+
+/** @param {string} id */
+export function removeDigestSubscription(id) {
+	return serverWrite("DELETE", `/v1/digests/subscriptions/${encodeURIComponent(id)}/`);
+}

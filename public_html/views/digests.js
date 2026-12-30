@@ -1,14 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {
+	digestArchive,
+	digestEdition,
+	digestSubscriptions,
+	redeemSubscriptionToken,
+	subscribeToDigest,
+	removeDigestSubscription
+} from "../lib/core/digest-api.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
-import { backendErrorMessage, backendGetJson, backendWriteJson } from "../lib/core/api.js";
+import { backendErrorMessage } from "../lib/core/api.js";
 import { esc, safeUrl } from "../lib/core/dom.js";
 import { t } from "../lib/core/i18n.js";
-import { serverWrite } from "../lib/core/serversync.js";
 import { signedIn } from "../lib/core/session.js";
 
 export const STYLESHEET = "/styles/digests.css";
 
-/** @typedef {"daily" | "weekly" | "monthly"} Cadence */
+/** @typedef {import("../lib/core/digest-api.js").Cadence} Cadence */
 /** @type {Cadence[]} */
 const CADENCES = ["daily", "weekly", "monthly"];
 /** @param {Cadence} cadence */
@@ -112,8 +119,8 @@ function subscriptionSection(subscriptions, cadence) {
 /** @param {Cadence} cadence */
 async function archiveView(cadence) {
 	const [archive, subscriptionData] = await Promise.all([
-		backendGetJson(`/v1/digests/?cadence=${encodeURIComponent(cadence)}`),
-		signedIn() ? backendGetJson("/v1/digests/subscriptions/") : null
+		digestArchive(cadence),
+		signedIn() ? digestSubscriptions() : null
 	]);
 	const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
 	const hasMore = isJsonRecord(archive?.pagination) && archive.pagination.hasMore === true;
@@ -138,9 +145,7 @@ async function archiveView(cadence) {
 
 /** @param {Cadence} cadence @param {string} editionKey */
 async function detailView(cadence, editionKey) {
-	const edition = await backendGetJson(
-		`/v1/digests/${encodeURIComponent(cadence)}/${encodeURIComponent(editionKey)}/`
-	);
+	const edition = await digestEdition(cadence, editionKey);
 	if (!edition || typeof edition.title !== "string" || typeof edition.html !== "string") {
 		throw new Error(t("digests.notFound", "Digest edition not found"));
 	}
@@ -163,7 +168,7 @@ async function detailView(cadence, editionKey) {
 async function actionView(action) {
 	const token = new URLSearchParams(location.search).get("token") || "";
 	try {
-		await backendWriteJson("POST", `/v1/digests/subscriptions/${action}/`, { token }, "");
+		await redeemSubscriptionToken(action, token);
 		return actionResult(
 			true,
 			action === "confirm"
@@ -200,10 +205,9 @@ function mountSubscriptions() {
 		const data = new FormData(form);
 		if (submit instanceof HTMLButtonElement) submit.disabled = true;
 		try {
-			await serverWrite("POST", "/v1/digests/subscriptions/", {
+			await subscribeToDigest({
 				channel: data.get("channel"),
 				cadence: data.get("cadence"),
-				language: "en",
 				wikiDomain: data.get("wikiDomain")
 			});
 			if (status) status.textContent = t("digests.subscribe.active", "Subscription active.");
@@ -221,7 +225,7 @@ function mountSubscriptions() {
 			}
 			button.setAttribute("disabled", "");
 			try {
-				await serverWrite("DELETE", `/v1/digests/subscriptions/${encodeURIComponent(id)}/`);
+				await removeDigestSubscription(id);
 				document.querySelector(`[data-subscription-row="${CSS.escape(id)}"]`)?.remove();
 			} catch {
 				button.removeAttribute("disabled");
@@ -241,7 +245,7 @@ function mountArchive(cadence) {
 		button.disabled = true;
 		button.textContent = t("digests.archive.loading", "Loading…");
 		try {
-			const archive = await backendGetJson(`/v1/digests/?cadence=${encodeURIComponent(cadence)}&page=${page}`);
+			const archive = await digestArchive(cadence, page);
 			const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
 			list.insertAdjacentHTML("beforeend", editions.map((edition) => editionRow(edition)).join(""));
 			page += 1;
