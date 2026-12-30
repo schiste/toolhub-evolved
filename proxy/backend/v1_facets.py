@@ -12,11 +12,10 @@ from datetime import timedelta
 from time import time
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend import canonical_tools, db, facet_names, security, tool_facets
-from backend.models import CanonicalToolCache, CatalogFacetValue
+from backend import canonical_tools, db, discovery_repository, facet_names, security, tool_facets
+from backend.discovery_repository import dependency_values
 
 v1_facets_bp = Blueprint("v1_facets", __name__)
 
@@ -33,7 +32,7 @@ MAX_LIMIT = canonical_tools.MAX_QUERY_NAMES
 
 def coverage(s: Session) -> dict[str, int]:
     """Scanned-vs-total tool counts every facet answer must disclose."""
-    total = int(s.execute(select(func.count(CanonicalToolCache.tool_name))).scalar() or 0)
+    total = discovery_repository.tool_count(s)
     return {"scannedTools": tool_facets.scanned_tool_count(s), "totalTools": total}
 
 
@@ -132,36 +131,6 @@ def tool_summaries(names: list[str], *, matched_by_tool: dict[str, list[dict[str
             }
         )
     return summaries
-
-
-def dependency_values(s: Session, raw: list[str]) -> list[str]:
-    """Expand bare package names to every ecosystem-prefixed stored value.
-
-    Stored dependency values are "{ecosystem}:{name}" (source_analyzer.py);
-    requiring callers to know the ecosystem would make the obvious query
-    ("pywikibot") silently return nothing.
-    """
-    expanded: list[str] = []
-    for value in raw:
-        clean = str(value or "").strip().casefold()
-        if not clean:
-            continue
-        if ":" in clean:
-            expanded.append(clean)
-            continue
-        expanded.extend(
-            s.execute(
-                select(CatalogFacetValue.value)
-                .where(
-                    CatalogFacetValue.field == "dependency",
-                    # Escaped: "%" must not read the whole dependency
-                    # vocabulary and "my_lib" must not match "myxlib".
-                    CatalogFacetValue.value.like(f"%:{canonical_tools.escape_like(clean)}", escape="\\"),
-                )
-                .distinct()
-            ).scalars()
-        )
-    return expanded
 
 
 def normalized_filters(

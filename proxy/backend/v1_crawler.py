@@ -8,17 +8,14 @@ reloading backend.v1 keeps working.
 """
 
 from flask import Blueprint, Response, jsonify
-from sqlalchemy import select
 
 from backend import (
     authz,
     db,
+    discovery_repository,
     toolinfo_discovery,
 )
 from backend import v1_common as common
-from backend.models import (
-    CrawlerRun,
-)
 from backend.security import login_required, write_guard
 from backend.sync import (
     SOURCE_LOCAL,
@@ -63,8 +60,6 @@ def v1_crawler_runs() -> Response:
                 "source": row.source or SOURCE_LOCAL,
                 "syncStatus": row.sync_status or SYNC_EVOLVED_REAL,
             }
-            for row in s.execute(
-                select(CrawlerRun).order_by(CrawlerRun.started_at.desc(), CrawlerRun.id.desc()).limit(20)
-            ).scalars()
+            for row in discovery_repository.recent_crawls(s)
         ]
     return jsonify({"count": len(runs), "results": runs})
