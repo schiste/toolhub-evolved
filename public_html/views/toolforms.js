@@ -152,7 +152,8 @@ function clearWikiErrorWhenValid(id) {
  */
 function backendFieldError(error, fields) {
 	const body = backendErrorBody(error);
-	const validationErrors = body?.validationErrors;
+	const validationErrors =
+		body && typeof body === "object" && "validationErrors" in body ? body.validationErrors : undefined;
 	if (!Array.isArray(validationErrors)) return "";
 	const wanted = new Set(fields);
 	for (const item of validationErrors) {

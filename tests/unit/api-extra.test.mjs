@@ -1192,3 +1192,132 @@ test("paginate keeps earlier pages when one of the concurrent pages fails", asyn
 	// Page 2 is dropped; page 3 still contributes rather than being cut off by it.
 	assert.deepEqual(await api.paginate("/pg-partial/", {}, { pageSize: 2, map: (r) => r.name }), ["p1", "p3"]);
 });
+
+test("malformed collection responses never enter the read caches", async () => {
+	for (const [read, path] of [
+		[api.apiGet, "/tools/"],
+		[api.backendGetJson, "/v1/canonical/tools/"]
+	]) {
+		const responses = [
+			{ results: "oops" },
+			{ results: path === "/tools/" ? [null] : null },
+			{ results: [{ name: "good" }] }
+		];
+		globalThis.fetch = async () => Response.json(responses.shift());
+		await assert.rejects(read(path), /Invalid collection/);
+		await assert.rejects(read(path), /Invalid collection/);
+		assert.deepEqual(await read(path), { results: [{ name: "good" }] });
+	}
+});
+
+test("backend error body and message preserve non-object JSON", () => {
+	const body = ["try later"];
+	const error = new api.BackendError(502, "/v1/example/", body);
+	assert.equal(api.backendErrorMessage(error), JSON.stringify(body));
+	assert.equal(api.backendErrorBody(error), body);
+});
+
+test("overlays cannot replace typed data with malformed values or inject inherited fields", () => {
+	demoStore.set(DEMO_KEYS.toolEdits, {
+		draft: {
+			description: "edited",
+			keywords: "bad",
+			experimental: "false",
+			viewerOwned: "yes",
+			validationErrors: {}
+		}
+	});
+	const result = api.normalizeTool({ name: "draft", keywords: ["ok"] });
+	assert.equal(result.description, "edited");
+	assert.deepEqual(result.keywords, ["ok"]);
+	assert.equal(result.experimental, false);
+	assert.equal(result.editViewerOwned, undefined);
+	assert.equal(result.editValidationErrors, undefined);
+	assert.equal(api.newToolBase("toString"), null);
+	const local = api.localToolBase("local", {
+		title: "Draft",
+		origin: "crawler",
+		authors: ["Ada"],
+		keywords: false,
+		viewerOwned: true
+	});
+	assert.deepEqual(local.keywords, []);
+	assert.equal(local.viewerOwned, true);
+	assert.equal(local.origin, "crawler");
+	assert.deepEqual(local.authors, ["Ada"]);
+	assert.deepEqual(local.authorObjs, []);
+	assert.equal(local.description, "");
+});
+
+test("local and catalog tools preserve structured and optional metadata", () => {
+	const sponsor = [{ name: "Team", url: "https://team.example" }];
+	const replacedBy = { title: "Next" };
+	const authors = [{ name: "Owner", url: null, wikiUsername: "Owner", developerUsername: null }];
+	const viewer = { id: "42", displayName: "Ada", slug: "ada" };
+	const person = {
+		...viewer,
+		identifiers: [{ namespace: "wiki_username", value: "Ada" }],
+		relationships: [{ type: "author", evidence: [{ observedName: "Ada" }] }]
+	};
+	const list = api.normalizeList({
+		id: 42,
+		tools: [
+			{ name: "catalog", sponsor, replaced_by: replacedBy, accountPerson: viewer, relationshipPeople: [person] }
+		]
+	});
+	assert.equal(list.id, 42);
+	assert.deepEqual(list.tools[0].sponsor, sponsor);
+	assert.deepEqual(list.tools[0].replacedBy, replacedBy);
+	assert.deepEqual(list.tools[0].accountPerson, viewer);
+	assert.deepEqual(list.tools[0].relationshipPeople, [person]);
+	const rec = {
+		title: "Local tool",
+		description: "Description",
+		license: null,
+		repository: "https://git.example",
+		deprecated: true,
+		sponsor,
+		replacedBy,
+		authorObjs: authors,
+		userDocsUrls: [{ url: "https://docs.example" }],
+		toolhubCode: "ok",
+		toolhubStatus: 200,
+		toolhubResponse: { id: 123 },
+		officialId: 123,
+		reviewStatus: "open",
+		viewerOwned: false
+	};
+	const local = api.localToolBase("local-structured", rec);
+	for (const [key, value] of Object.entries(rec)) assert.deepEqual(local[key], value, key);
+	assert.equal(local.status.level, "red");
+});
+
+test("normalizeTool narrows mixed toolinfo, preserves valid records and guards the index", () => {
+	const artifact = { name: "Skill", evolved: { artifact_id: "approved" }, description: "Original" };
+	const tool = api.normalizeTool({
+		name: "mixed",
+		title: { en: 42 },
+		deprecated: "false",
+		keywords: ["valid", null, {}],
+		user_docs_url: [{ url: 42 }, { url: "https://docs.example", language: "en" }],
+		author: [{ name: 5 }, { name: "Ada", url: true }],
+		related_artifacts: [{}, null, artifact],
+		accountRelationships: [null, { type: "author" }, { type: "maintainer", isVerified: "false" }],
+		relationshipPeople: [{ id: "bad", relationships: "oops" }]
+	});
+	assert.equal(tool.title, "mixed");
+	assert.equal(tool.deprecated, false);
+	assert.deepEqual(tool.keywords, ["valid"]);
+	assert.equal(tool.userDocs, "https://docs.example");
+	assert.deepEqual(tool.authors, ["Ada"]);
+	assert.equal(tool.authorObjs[0].url, null);
+	assert.deepEqual(tool.relatedArtifacts, [artifact]);
+	assert.deepEqual(tool.accountRelationships, [{ type: "author" }]);
+	assert.deepEqual(tool.relationshipPeople, []);
+	assert.throws(() => api.normalizeTool({ name: 42 }), TypeError);
+	assert.equal(api.INDEX["42"], undefined);
+	assert.deepEqual(
+		api.normalizeList({ id: "L", tools: [null, {}, { name: "t" }] }).tools.map((item) => item.name),
+		["t"]
+	);
+});

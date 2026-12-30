@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord, isJsonArray } from "./json.js";
 import { isNewTool, newToolBase, normalizeTool } from "./tool-normalizer.js";
 import {
 	API_BASE,
@@ -53,7 +54,7 @@ function takePreflight(input) {
 	return warm;
 }
 
-/** @param {any} response */
+/** @param {Response} response */
 function discardResponseBody(response) {
 	const body = response?.body;
 	if (!body || typeof body.cancel !== "function") return;
@@ -135,11 +136,33 @@ export function fetchRead(input, init = {}) {
    cache invalidates on Toolhub's recent-change feed, so freshness is a backstop
    rather than the mechanism, and short windows only bought revalidations.
    tests/proxy/test_app.py fails if the two sides drift apart. */
+/** @typedef {Record<string,unknown> & {results?: unknown[]}} Reply */
+
+/** @param {unknown} data @param {string} url @returns {data is Reply} */
+function validReply(data, url) {
+	if (!isJsonRecord(data)) return false;
+	if (data.results === undefined) return true;
+	if (!isJsonArray(data.results)) return false;
+	// Generic extension endpoints can return scalar result lists.
+	const path = url.slice(API_BASE.length);
+	return !/^\/(?:tools|lists|search|crawler|auditlogs|recent)\//.test(path) || data.results.every(isJsonRecord);
+}
+
+/** @param {unknown} data @param {string} url */
+function readReply(data, url) {
+	if (!validReply(data, url)) throw new TypeError("Invalid collection response");
+	return data;
+}
+
+/** @type {Map<string,{data:Reply,ts:number}>} */
 const apiCache = new Map(); // url -> { data, ts }
+/** @type {Map<string,Promise<Reply>>} */
 const apiInflight = new Map(); // url -> Promise<data>
 /* The landing page is one composed payload now, so a refresh repaint would
    otherwise refetch the whole thing. Matches the server's own freshness. */
+/** @type {Map<string,{data:Record<string,unknown>|null,ts:number}>} */
 const backendGetCache = new Map(); // path -> { data, ts }
+/** @type {Map<string,Promise<Record<string,unknown>|null>>} */
 const backendGetInflight = new Map(); // path -> Promise<data>
 /** @type {Map<string, ReturnType<typeof setTimeout>>} */
 const apiServerStaleFollowups = new Map();
@@ -152,9 +175,10 @@ let apiPersistScheduled = false;
  * same URL is requested lets a long-lived SPA session retain every query ever
  * entered. Map insertion order gives us a small FIFO eviction policy without
  * retaining a second bookkeeping structure.
- * @param {Map<string, any>} cache
+ * @template Value
+ * @param {Map<string, Value>} cache
  * @param {string} key
- * @param {any} value
+ * @param {Value} value
  */
 function setBoundedCacheEntry(cache, key, value) {
 	cache.delete(key);
@@ -198,7 +222,7 @@ function emitApiCacheRefresh(url, state, error) {
 	if (typeof document === "undefined" || typeof CustomEvent === "undefined") return;
 	document.dispatchEvent(new CustomEvent("toolhub:api-cache-refresh", { detail: { url, state, error } }));
 }
-/** @param {any} res @param {string} name */
+/** @param {Response} res @param {string} name */
 function responseHeader(res, name) {
 	return typeof res?.headers?.get === "function" ? res.headers.get(name) || "" : "";
 }
@@ -225,6 +249,7 @@ function loadPersistentApiCache() {
 		for (const [url, entry] of publicApiCacheLoad(API_PERSISTENT_MAX_AGE_MS)) {
 			const policy = apiCachePolicy(url);
 			if (now - entry.ts > policy.freshMs + policy.staleIfErrorMs) continue;
+			if (!validReply(entry.data, url)) continue;
 			setBoundedCacheEntry(apiCache, url, { data: entry.data, ts: entry.ts });
 		}
 	} catch {
@@ -327,7 +352,7 @@ export class ApiError extends Error {
 /**
  * @param {string} url
  * @param {number} [attempts]
- * @returns {Promise<{ data: any, serverCache: string, noStore: boolean }>}
+ * @returns {Promise<{ data: Reply, serverCache: string, noStore: boolean }>}
  */
 async function fetchJson(url, attempts = API_RETRIES) {
 	let lastError;
@@ -342,11 +367,7 @@ async function fetchJson(url, attempts = API_RETRIES) {
 			});
 		} catch (error) {
 			lastError = error; // network-layer failure → retry
-			if (
-				error &&
-				typeof error === "object" &&
-				/** @type {{ name?: unknown }} */ (error).name === "TimeoutError"
-			) {
+			if (error && typeof error === "object" && "name" in error && error.name === "TimeoutError") {
 				throw error;
 			}
 			if (attempt >= attempts) throw error;
@@ -356,7 +377,7 @@ async function fetchJson(url, attempts = API_RETRIES) {
 		if (res.ok) {
 			try {
 				return {
-					data: await res.json(),
+					data: readReply(await res.json(), url),
 					serverCache: responseHeader(res, SERVER_CACHE_HEADER),
 					noStore: /(?:^|[,\s])no-store\b/i.test(responseHeader(res, "Cache-Control"))
 				};
@@ -376,7 +397,8 @@ async function fetchJson(url, attempts = API_RETRIES) {
  * @param {{ background?: boolean }} [options]
  */
 function apiFetch(url, options = {}) {
-	if (apiInflight.has(url)) return apiInflight.get(url);
+	const pending = apiInflight.get(url);
+	if (pending) return pending;
 	if (options.background) emitApiCacheRefresh(url, "start");
 	const p = fetchJson(url)
 		.then(({ data, serverCache, noStore }) => {
@@ -493,9 +515,9 @@ function invalidateListCollectionApiCache() {
 		(url) => apiPath(url) === LIST_COLLECTION_PATH || apiPath(url) === RECENT_COLLECTION_PATH
 	);
 }
-/** @param {any} data */
+/** @param {unknown} data */
 function officialWriteSucceeded(data) {
-	if (!data || typeof data !== "object") return false;
+	if (!isJsonRecord(data)) return false;
 	if (data.syncStatus) return data.syncStatus === "official";
 	if (data.result) return data.result === "official";
 	return data.ok === true;
@@ -503,11 +525,11 @@ function officialWriteSucceeded(data) {
 /**
  * @param {string} _method
  * @param {string} path
- * @param {any} body
- * @param {any} data
+ * @param {unknown} body
+ * @param {unknown} data
  */
 export function invalidateApiCacheForOfficialWrite(_method, path, body, data) {
-	if (!officialWriteSucceeded(data)) return 0;
+	if (!isJsonRecord(data) || !officialWriteSucceeded(data)) return 0;
 	const parts = new URL(path, "https://toolhub-evolved.local").pathname
 		.split("/")
 		.filter(Boolean)
@@ -538,21 +560,37 @@ export function invalidateApiCacheForOfficialWrite(_method, path, body, data) {
  * depending on it could render. Falls back to the serial `next` walk when the
  * endpoint does not report a usable count.
  *
+ * @template T
+ * @overload
+ * @param {string} path
+ * @param {Record<string,string>} params
+ * @param {{pageSize?:number,maxPages?:number,map:(item:Record<string,unknown>)=>T}} options
+ * @returns {Promise<T[]>}
+ */
+/**
+ * @overload
+ * @param {string} path
+ * @param {Record<string,string>} [params]
+ * @param {{pageSize?:number,maxPages?:number}} [options]
+ * @returns {Promise<Record<string,unknown>[]>}
+ */
+/**
  * @param {string} path
  * @param {Record<string, string>} [params]
- * @param {{ pageSize?: number, maxPages?: number, map?: (item: any) => any }} [options]
+ * @template [T=Record<string,unknown>]
+ * @param {{ pageSize?: number, maxPages?: number, map?: (item: Record<string,unknown>) => T }} [options]
  *   `map` (optional) transforms each raw item.
- * @returns {Promise<any[]>}
+ * @returns {Promise<Array<Record<string,unknown>|T>>}
  */
 export async function paginate(path, params = {}, { pageSize = 100, maxPages = 10, map } = {}) {
 	/** @param {number} page */
 	const fetchPage = (page) => apiGet(path, { ...params, page_size: String(pageSize), page: String(page) });
-	/** @param {any[]} results @param {any[]} into */
+	/** @param {unknown[]} results @param {Array<Record<string,unknown>|T>} into */
 	const collect = (results, into) => {
-		for (const r of results) into.push(map ? map(r) : r);
+		for (const r of results) if (isJsonRecord(r)) into.push(map ? map(r) : r);
 	};
 
-	/** @type {any[]} */
+	/** @type {Array<Record<string,unknown>|T>} */
 	const out = [];
 	let first;
 	try {
@@ -598,7 +636,7 @@ export async function getTool(name) {
 	const projectionPending = backendGetJson(`/v1/catalog/tools/${encodeURIComponent(name)}/projection/`).catch(
 		() => null
 	);
-	const withProjection = async (/** @type {any} */ raw) => {
+	const withProjection = async (/** @type {Record<string,unknown>} */ raw) => {
 		const projection = await projectionPending;
 		if (!projection || !projection.record) return normalizeTool(raw);
 		return normalizeTool({
@@ -606,7 +644,8 @@ export async function getTool(name) {
 			...projection.record,
 			related_artifacts: raw.related_artifacts,
 			_catalogProjection: projection,
-			_cachedIconUrl: projection.asset?.url || null
+			_cachedIconUrl:
+				isJsonRecord(projection.asset) && typeof projection.asset.url === "string" ? projection.asset.url : null
 		});
 	};
 	try {
@@ -661,15 +700,15 @@ export async function cachedCanonicalTools(options = {}) {
 	if (options.statuses) params.set("status", options.statuses.join(","));
 	params.set("limit", String(options.limit || names.length || 24));
 	const data = await backendGetJson(`/v1/canonical/tools/?${params.toString()}`);
-	const rows = Array.isArray(data?.results) ? data.results : [];
+	const rows = isJsonArray(data?.results) ? data.results : [];
 	return rows
-		.map((/** @type {any} */ row) => {
-			if (!row || !row.record) return null;
+		.map((row) => {
+			if (!isJsonRecord(row) || !isJsonRecord(row.record)) return null;
 			const tool = normalizeTool(row.record);
 			tool.canonicalRecord = row.record;
 			return tool;
 		})
-		.filter(Boolean);
+		.filter((tool) => tool !== null);
 }
 /* ===== Backend (/v1) transport — production server sync ====================
    The only other network calls in the app: same-origin requests to our own
@@ -680,7 +719,7 @@ export class BackendError extends Error {
 	/**
 	 * @param {number} status
 	 * @param {string} path
-	 * @param {any} body
+	 * @param {unknown} body
 	 */
 	constructor(status, path, body) {
 		super(`Backend ${status} ${path}`);
@@ -693,8 +732,9 @@ export class BackendError extends Error {
 export function backendErrorMessage(error) {
 	if (error instanceof BackendError) {
 		const body = error.body || {};
+		if (!isJsonRecord(body)) return JSON.stringify(body);
 		const details = body.details || body;
-		if (typeof details.message === "string") return details.message;
+		if (isJsonRecord(details) && typeof details.message === "string") return details.message;
 		if (typeof body.error === "string") return body.error;
 		return JSON.stringify(details);
 	}
@@ -710,14 +750,15 @@ export function backendErrorMessage(error) {
  */
 export function backendErrorExplanation(error) {
 	const isBackendError = error instanceof BackendError;
-	const object = error && typeof error === "object" ? /** @type {any} */ (error) : null;
-	const body = isBackendError ? error.body || {} : object || {};
+	const object = isJsonRecord(error) ? error : null;
+	const payload = isBackendError ? error.body : object;
+	const body = isJsonRecord(payload) ? payload : {};
 	const status = isBackendError
 		? error.status
 		: Number.isFinite(Number(object?.status))
-			? Number(object.status)
+			? Number(object?.status)
 			: null;
-	const details = body.details && typeof body.details === "object" ? body.details : body;
+	const details = isJsonRecord(body.details) ? body.details : body;
 	const rawMessage = [
 		body.lastError,
 		details.message,
@@ -725,13 +766,13 @@ export function backendErrorExplanation(error) {
 		body.error,
 		error instanceof Error ? error.message : null
 	].find((value) => typeof value === "string" && value.trim());
-	const message = rawMessage ? rawMessage.trim() : "The request could not be completed.";
+	const message = typeof rawMessage === "string" ? rawMessage.trim() : "The request could not be completed.";
 	const normalized = message.toLowerCase();
-	const validationErrors = Array.isArray(body.validationErrors)
+	const validationErrors = isJsonArray(body.validationErrors)
 		? body.validationErrors
-				.map((/** @type {any} */ item) => {
+				.map((item) => {
 					if (typeof item === "string") return item.trim();
-					if (!item || typeof item !== "object") return "";
+					if (!isJsonRecord(item)) return "";
 					const field = item.field || item.name;
 					const detail = item.message || item.detail || item.error;
 					return detail ? `${field ? `${field}: ` : ""}${detail}`.trim() : "";
@@ -776,7 +817,7 @@ export function backendErrorBody(error) {
 }
 /**
  * @param {string} path
- * @returns {Promise<any>} parsed JSON, or null on any non-2xx status
+ * @returns {Promise<Record<string,unknown>|null>} parsed JSON, or null on any non-2xx status
  */
 export async function backendGetJson(path) {
 	const freshMs = backendGetFreshMs(path);
@@ -789,10 +830,22 @@ export async function backendGetJson(path) {
 	const request = fetchRead(path, { headers: { Accept: "application/json" } })
 		.then((res) => {
 			if (res.ok) {
-				return res.json().catch((error) => {
-					discardResponseBody(res);
-					throw error;
-				});
+				return res
+					.json()
+					.then((/** @type {unknown} */ value) => {
+						if (value === null) return null;
+						if (
+							!isJsonRecord(value) ||
+							(path.startsWith("/v1/canonical/tools/") && !isJsonArray(value.results))
+						) {
+							throw new TypeError("Invalid collection response");
+						}
+						return value;
+					})
+					.catch((error) => {
+						discardResponseBody(res);
+						throw error;
+					});
 			}
 			discardResponseBody(res);
 			return null;
@@ -810,9 +863,9 @@ export async function backendGetJson(path) {
 /**
  * @param {string} method
  * @param {string} path
- * @param {any} body
+ * @param {unknown} body
  * @param {string} csrf
- * @returns {Promise<any>}
+ * @returns {Promise<unknown>}
  */
 export async function backendWriteJson(method, path, body, csrf) {
 	const res = await fetch(path, {
@@ -821,6 +874,7 @@ export async function backendWriteJson(method, path, body, csrf) {
 		body: body === undefined ? undefined : JSON.stringify(body)
 	});
 	try {
+		/** @type {unknown} */
 		const data = res.status === 204 ? null : await res.json().catch(() => null);
 		if (!res.ok) throw new BackendError(res.status, path, data);
 		return data;
@@ -833,7 +887,7 @@ export async function backendWriteJson(method, path, body, csrf) {
 }
 /**
  * @param {string} path
- * @param {any} body
+ * @param {unknown} body
  * @param {string} csrf
  * @returns {Promise<void>} resolves either way — overlay write-through pushes never throw
  */

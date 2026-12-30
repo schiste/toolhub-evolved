@@ -240,7 +240,7 @@ export async function viewSearch() {
 		results.sort((a, b) => completeness(b).filled - completeness(a).filled || a.title.localeCompare(b.title));
 	}
 	if (sort === "relevance") results = rankFitsFirst(results);
-	const total = data.count || 0;
+	const total = Number(data.count) || 0;
 	const pages = Math.max(1, Math.ceil(total / pageSize));
 	/** @param {any} facets */
 	const renderFacets = (facets) => FACET_GROUPS.map((g) => renderFacetGroup(g, facets, selected)).join("");
