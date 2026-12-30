@@ -26,6 +26,10 @@
 {"module":"proxy.backend.wiki_tool_store","symbol":"dict.fromkeys","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wak4fgemkvp334wfu6y23tilpi","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"enqueue_tool_names_in_session","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mcpgha2o6e42f4wwnysdrah7hm","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"enqueue_tool_names_in_session","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vnndcjiofyslx7oydn4x3cc4s4","file":"proxy/backend/wiki_tool_store.py"}
+{"module":"proxy.backend.wiki_tool_store","symbol":"load_tools","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:il3wbkv4kiwjp22z7l6fsf6ahq","file":"proxy/backend/wiki_tool_store.py"}
+{"module":"proxy.backend.wiki_tool_store","symbol":"load_tools","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:j77lu3cbloxxkvbsuhkbntwfxu","file":"proxy/backend/wiki_tool_store.py"}
+{"module":"proxy.backend.wiki_tool_store","symbol":"matches.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tntkpuafzqflga72glblczdh6q","file":"proxy/backend/wiki_tool_store.py"}
+{"module":"proxy.backend.wiki_tool_store","symbol":"matches.values","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kffwwy4g5cslowcv66xksv3qmy","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"ours.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ocqvbfdwkbylp7fvwwz6qgz2fq","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"records","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6cthvj5gkvjlgvsxv6qj7n252e","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"select","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pyc4vq2b37siofk7wppuo4eaja","file":"proxy/backend/wiki_tool_store.py"}
@@ -33,7 +37,6 @@
 {"module":"proxy.backend.wiki_tool_store","symbol":"session.add","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:meypyx2omlvrsngjgrrb6g7smi","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"session.delete","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:q2i7ibxqyiqi57evs2oi7zlg4q","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"session.execute","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cnwro744wtolzs2hf74sevvugq","file":"proxy/backend/wiki_tool_store.py"}
-{"module":"proxy.backend.wiki_tool_store","symbol":"session.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ro3gopis6u2advccxsgzckvbom","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"sorted","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cczivdgxu75isg6wrvkub5t6l4","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"synchronize","kind":"function","node_id":"function:schiste/toolhub-evolved:fy3kb54yi77amdi7wdjxcf25fu","file":"proxy/backend/wiki_tool_store.py"}
 {"module":"proxy.backend.wiki_tool_store","symbol":"timedelta","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qjkthq3g5dzinlx6zzxd2ajo3q","file":"proxy/backend/wiki_tool_store.py"}
