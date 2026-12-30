@@ -125,6 +125,10 @@
 {"module":"public_html.views.router","symbol":"requireSignIn","kind":"function","node_id":"function:schiste/toolhub-evolved:ofmsyuzuy3x2glvbdnenlrmuji","file":"public_html/views/router.js"}
 {"module":"public_html.views.router","symbol":"requireSignIn","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:sms7nmjqjd2lp6ljzzrioxbdca","file":"public_html/views/router.js"}
 {"module":"public_html.views.router","symbol":"requireSignIn","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xl5cgpdshcgx375yv7ihruymam","file":"public_html/views/router.js"}
+{"module":"public_html.views.router","symbol":"routeModules","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:3fnrinmdu3ysolbkivurgf46sq","file":"public_html/views/router.js"}
+{"module":"public_html.views.router","symbol":"routeModules.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:o52p5c2zyaw4d6o6jvyuyqfq6m","file":"public_html/views/router.js"}
+{"module":"public_html.views.router","symbol":"routeModules.set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pct2ohpcn62vq7wqsbm7oswfba","file":"public_html/views/router.js"}
+{"module":"public_html.views.router","symbol":"routeSignal","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:svhoiqjnmxqcmnpx3i2mxtar4e","file":"public_html/views/router.js"}
 {"module":"public_html.views.router","symbol":"routeSkeletonHTML","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:i5czkcdavxupeexeugzaiuyniu","file":"public_html/views/router.js"}
 {"module":"public_html.views.router","symbol":"routeStyleKey","kind":"function","node_id":"function:schiste/toolhub-evolved:vgjofpbgmymqrou4o5njswmrdm","file":"public_html/views/router.js"}
 {"module":"public_html.views.router","symbol":"routeStyleKey","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:j6otlps732pmnmjpqpwfptolru","file":"public_html/views/router.js"}
