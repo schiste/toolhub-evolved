@@ -167,13 +167,13 @@ function accountDetail(account, state) {
 	</section>`;
 }
 
-/** @param {{canonicalize?: boolean}} [options] */
+/** @param {{canonicalize?: boolean, signal?: AbortSignal}} [options] */
 export async function viewAccounts(options = {}) {
 	const state = accountDirectoryState();
 	let title = t("accounts.docTitle", "Accounts — Toolhub");
 	let body;
 	if (state.accountId) {
-		const result = await sectionResult(() => accountById(state.accountId));
+		const result = await sectionResult(() => accountById(state.accountId, options.signal));
 		if (result.status === "ready") {
 			const detail = result.data;
 			if (typeof detail.username === "string" && detail.username) {
@@ -184,7 +184,7 @@ export async function viewAccounts(options = {}) {
 			body = accountRequestError();
 		}
 	} else {
-		const result = await sectionResult(() => searchAccounts(state));
+		const result = await sectionResult(() => searchAccounts(state, options.signal));
 		const results =
 			result.status === "ready"
 				? `${syncNotice(result.data.sync)}${accountResults(result.data, state)}`

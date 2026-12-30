@@ -16,10 +16,10 @@ function accountParams(search) {
 	return params;
 }
 
-/** @param {AccountDirectorySearch} [search] */
-export async function searchAccounts(search = {}) {
+/** @param {AccountDirectorySearch} [search] @param {AbortSignal} [signal] */
+export async function searchAccounts(search = {}, signal) {
 	const params = accountParams(search);
-	const data = await backendGetJson(`/v1/accounts/${params.size > 0 ? `?${params}` : ""}`);
+	const data = await backendGetJson(`/v1/accounts/${params.size > 0 ? `?${params}` : ""}`, signal);
 	if (!data) throw new Error("Account directory unavailable");
 	const accounts = Array.isArray(data.results) ? data.results : [];
 	return {
@@ -34,7 +34,7 @@ export async function searchAccounts(search = {}) {
 	};
 }
 
-/** @param {string} accountId */
-export function accountById(accountId) {
-	return backendGetJson(`/v1/accounts/${encodeURIComponent(accountId)}/`);
+/** @param {string} accountId @param {AbortSignal} [signal] */
+export function accountById(accountId, signal) {
+	return backendGetJson(`/v1/accounts/${encodeURIComponent(accountId)}/`, signal);
 }

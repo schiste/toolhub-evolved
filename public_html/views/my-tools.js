@@ -302,8 +302,9 @@ function readDiscovery(value) {
 	};
 }
 
-async function myTools() {
-	const data = await accountTools();
+/** @param {AbortSignal} [signal] */
+async function myTools(signal) {
+	const data = await accountTools(signal);
 	if (!data) throw new Error("resolver unavailable");
 	/** @type {Record<string,ToolinfoSource>} */
 	const sourcesByTool = Object.create(null);
@@ -326,8 +327,10 @@ async function myTools() {
 	return { tools, payload: data };
 }
 
-export async function viewMyTools() {
-	const result = await sectionResult(myTools);
+/** @param {AbortSignal} [signal] */
+export async function viewMyTools(signal) {
+	const result = await sectionResult(() => myTools(signal));
+	signal?.throwIfAborted();
 	// The registration and generator workspaces stay usable during a failed read.
 	const tools = result.status === "ready" ? result.data.tools : [];
 	/** @type {Record<string, unknown>} */

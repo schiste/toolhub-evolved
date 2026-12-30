@@ -3,8 +3,9 @@ import { viewPeople } from "./authors.js";
 
 // Backward-compatible alias. Account evidence now strengthens results inside
 // the unified Community directory.
-export async function viewMembers() {
-	const view = await viewPeople();
+/** @param {AbortSignal} [signal] */
+export async function viewMembers(signal) {
+	const view = await viewPeople(signal);
 	return {
 		...view,
 		mount() {
