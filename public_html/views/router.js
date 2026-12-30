@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "../lib/core/failures.js";
 import { $, $$, esc } from "../lib/core/dom.js";
 import { t, tWithElements } from "../lib/core/i18n.js";
 import { navigateTo, parseRoute } from "../lib/core/routing.js";
@@ -493,7 +494,14 @@ function commitView(viewEl, view, path) {
 	viewEl.setAttribute("aria-busy", "false");
 	document.body.classList.toggle("on-home", path === "/");
 	document.title = view.title || "Toolhub";
-	if (typeof view.mount === "function") view.mount();
+	try {
+		view.mount?.();
+	} catch {
+		reportFailure("route-mount");
+		if (path !== parseRoute().path) return;
+		document.title = t("router.errorTitle", "Error — Toolhub");
+		viewEl.innerHTML = errorHTML(t("dataLayer.retry", "Try again"));
+	}
 	setActiveNav();
 	if (path !== lastPath) {
 		window.scrollTo({ top: 0, behavior: "auto" });
@@ -529,7 +537,11 @@ export async function render() {
 	try {
 		view = await dispatch();
 	} catch (e) {
-		view = { title: t("router.errorTitle", "Error — Toolhub"), html: errorHTML(e) };
+		reportFailure("route-load");
+		view = {
+			title: t("router.errorTitle", "Error — Toolhub"),
+			html: errorHTML(e)
+		};
 	}
 	// Stryker disable next-line ConditionalExpression: when spinnerTimer is null the guard is skipped; forcing it true only runs clearTimeout(null), a documented no-op, so behaviour is identical.
 	if (spinnerTimer) clearTimeout(spinnerTimer); // resolved (or superseded) before the delay

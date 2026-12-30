@@ -29,7 +29,9 @@ vi.mock("../../public_html/views/home.js", () => ({
 	viewHome: vi.fn(() => ({ tag: "home" })),
 	viewFeaturedTools: vi.fn(() => ({ tag: "featured-tools" }))
 }));
-vi.mock("../../public_html/views/search.js", () => ({ viewSearch: vi.fn(() => ({ tag: "search" })) }));
+vi.mock("../../public_html/views/search.js", () => ({
+	viewSearch: vi.fn(() => ({ tag: "search" }))
+}));
 vi.mock("../../public_html/views/tool.js", () => ({
 	viewTool: vi.fn((n) => ({ tag: "tool", n })),
 	viewToolHistory: vi.fn((n) => ({ tag: "toolhistory", n })),
@@ -40,7 +42,9 @@ vi.mock("../../public_html/views/authors.js", () => ({
 	viewPeople: vi.fn(() => ({ tag: "people" })),
 	viewPerson: vi.fn((n) => ({ tag: "person", n }))
 }));
-vi.mock("../../public_html/views/accounts.js", () => ({ viewAccounts: vi.fn(() => ({ tag: "accounts" })) }));
+vi.mock("../../public_html/views/accounts.js", () => ({
+	viewAccounts: vi.fn(() => ({ tag: "accounts" }))
+}));
 vi.mock("../../public_html/views/lists.js", () => ({
 	viewLists: vi.fn(() => ({ tag: "lists" })),
 	viewList: vi.fn((n) => ({ tag: "list", n })),
@@ -59,7 +63,9 @@ vi.mock("../../public_html/views/account-settings.js", () => ({
 vi.mock("../../public_html/views/developer-settings.js", () => ({
 	viewDeveloperSettings: vi.fn(() => ({ tag: "developer" }))
 }));
-vi.mock("../../public_html/views/my-tools.js", () => ({ viewMyTools: vi.fn(() => ({ tag: "mytools" })) }));
+vi.mock("../../public_html/views/my-tools.js", () => ({
+	viewMyTools: vi.fn(() => ({ tag: "mytools" }))
+}));
 vi.mock("../../public_html/views/static.js", async (importOriginal) => {
 	const actual = await importOriginal();
 	return {
@@ -72,15 +78,27 @@ vi.mock("../../public_html/views/static.js", async (importOriginal) => {
 		viewContribute: vi.fn(() => ({ tag: "contribute" }))
 	};
 });
-vi.mock("../../public_html/views/experiments.js", () => ({ viewExperiments: vi.fn(() => ({ tag: "experiments" })) }));
-vi.mock("../../public_html/views/graph.js", () => ({ viewGraph: vi.fn(() => ({ tag: "graph" })) }));
-vi.mock("../../public_html/views/styleguide.js", () => ({ viewStyleguide: vi.fn(() => ({ tag: "styleguide" })) }));
+vi.mock("../../public_html/views/experiments.js", () => ({
+	viewExperiments: vi.fn(() => ({ tag: "experiments" }))
+}));
+vi.mock("../../public_html/views/graph.js", () => ({
+	viewGraph: vi.fn(() => ({ tag: "graph" }))
+}));
+vi.mock("../../public_html/views/styleguide.js", () => ({
+	viewStyleguide: vi.fn(() => ({ tag: "styleguide" }))
+}));
 vi.mock("../../public_html/views/mcp-server.js", () => ({
 	viewMcpServer: vi.fn(() => ({ tag: "mcp-server" }))
 }));
-vi.mock("../../public_html/views/recent.js", () => ({ viewRecent: vi.fn(() => ({ tag: "recent" })) }));
-vi.mock("../../public_html/views/members.js", () => ({ viewMembers: vi.fn(() => ({ tag: "members" })) }));
-vi.mock("../../public_html/views/crawler.js", () => ({ viewCrawler: vi.fn(() => ({ tag: "crawler" })) }));
+vi.mock("../../public_html/views/recent.js", () => ({
+	viewRecent: vi.fn(() => ({ tag: "recent" }))
+}));
+vi.mock("../../public_html/views/members.js", () => ({
+	viewMembers: vi.fn(() => ({ tag: "members" }))
+}));
+vi.mock("../../public_html/views/crawler.js", () => ({
+	viewCrawler: vi.fn(() => ({ tag: "crawler" }))
+}));
 vi.mock("../../public_html/views/userscripts.js", () => ({
 	viewUserScripts: vi.fn(() => ({ tag: "userscripts" }))
 }));
@@ -90,7 +108,11 @@ vi.mock("../../public_html/views/audit.js", () => ({
 }));
 vi.mock("../../public_html/lib/core/session.js", async (importOriginal) => {
 	const actual = await importOriginal();
-	return { ...actual, serverSessionResolved: vi.fn(() => true), signedIn: vi.fn() };
+	return {
+		...actual,
+		serverSessionResolved: vi.fn(() => true),
+		signedIn: vi.fn()
+	};
 });
 vi.mock("../../public_html/lib/core/store.js", async (importOriginal) => {
 	const actual = await importOriginal();
@@ -196,10 +218,15 @@ test("dispatch /by/<name> → viewAuthor with the decoded name", async () => {
 
 test("dispatch Community directory views and immutable person details", async () => {
 	assert.deepEqual(await at("/people"), { tag: "people" });
-	assert.deepEqual(await at("/people?view=contributors&q=Ada"), { tag: "people" });
+	assert.deepEqual(await at("/people?view=contributors&q=Ada"), {
+		tag: "people"
+	});
 	assert.deepEqual(await at("/people?view=accounts&q=Ada"), { tag: "people" });
 	assert.deepEqual(await at("/people?q=Ada&account=42"), { tag: "accounts" });
-	assert.deepEqual(await at("/people/person%2042"), { tag: "person", n: "person 42" });
+	assert.deepEqual(await at("/people/person%2042"), {
+		tag: "person",
+		n: "person 42"
+	});
 	assert.equal(authors.viewPeople.mock.calls.length, 3);
 	assert.equal(accounts.viewAccounts.mock.calls.length, 1);
 });
@@ -313,7 +340,11 @@ test("dispatch /lists/<id>/history → prosePage with the live-site note", async
 		"List history",
 		'<p>Revision history for this list is available on the <a href="https://toolhub.wikimedia.org/" target="_blank" rel="noopener nofollow">live site</a>.</p>'
 	]);
-	assert.deepEqual(v, { tag: "prose", title: "List history", body: staticViews.prosePage.mock.calls[0][1] });
+	assert.deepEqual(v, {
+		tag: "prose",
+		title: "List history",
+		body: staticViews.prosePage.mock.calls[0][1]
+	});
 });
 
 /* ---- dispatch: ROUTES table ------------------------------------------- */
@@ -641,7 +672,11 @@ test("render: first load shows the spinner, then commits, sets on-home and focus
 		assert.equal(viewEl.getAttribute("aria-busy"), "true");
 
 		await settleDynamicImports();
-		d.resolve({ title: "Home — Toolhub", html: '<div><h1 id="hh">Home</h1></div>', mount });
+		d.resolve({
+			title: "Home — Toolhub",
+			html: '<div><h1 id="hh">Home</h1></div>',
+			mount
+		});
 		await p;
 
 		// commitView set the html, then focus added tabindex="-1" to the <h1>.
@@ -743,7 +778,10 @@ test("render: a superseded navigation neither flashes its spinner nor commits", 
 		await flushModuleLoad();
 
 		// B resolves first and commits.
-		dB.resolve({ title: "Contribute — Toolhub", html: "<div>CONTRIBUTE</div>" });
+		dB.resolve({
+			title: "Contribute — Toolhub",
+			html: "<div>CONTRIBUTE</div>"
+		});
 		await pB;
 		assert.equal(viewEl.innerHTML, "<div>CONTRIBUTE</div>");
 
@@ -799,4 +837,24 @@ test("render: a dispatch failure commits the error page", async () => {
 	assert.match(viewEl.innerHTML, /Couldn't load the local catalog/);
 	assert.match(viewEl.innerHTML, /read \(boom\)/);
 	assert.match(viewEl.innerHTML, /Back to home/);
+});
+
+test("failed route setup replaces broken controls and completes navigation", async () => {
+	document.body.innerHTML = '<main id="view"></main>';
+	window.history.replaceState({}, "", "/");
+	home.viewHome.mockReturnValueOnce({
+		title: "Home",
+		html: "<button>Broken</button>",
+		mount() {
+			throw new Error("private-marker");
+		}
+	});
+	const end = vi.fn();
+	document.addEventListener("toolhub:route-render-end", end, { once: true });
+	await router.render();
+	assert.equal(document.title, "Error — Toolhub");
+	assert.equal(document.querySelector("#view").getAttribute("aria-busy"), "false");
+	assert.doesNotMatch(document.querySelector("#view").textContent, /private-marker|Broken/);
+	assert.equal(document.querySelector("#view a").getAttribute("href"), "/");
+	assert.equal(end.mock.calls.length, 1);
 });

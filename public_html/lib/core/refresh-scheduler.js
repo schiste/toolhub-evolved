@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { runTask } from "./failures.js";
 /* A data-refresh event repaints the route by re-running render(), which
    re-issues everything that route fetches — and those fetches can emit refresh
    events of their own. That is a feedback loop with nothing damping it: one
@@ -34,7 +35,7 @@ export function createRefreshScheduler(render) {
 		const timer = setTimeout(() => {
 			refresh = { kind: "idle" };
 			used += 1;
-			runRender();
+			runTask("refresh-render", runRender());
 		}, 150);
 		refresh = { kind: "scheduled", timer };
 	}

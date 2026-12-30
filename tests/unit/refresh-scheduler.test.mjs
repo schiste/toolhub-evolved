@@ -49,3 +49,21 @@ test("only the final settlement releases a deferred refresh even if rendering re
 		vi.useRealTimers();
 	}
 });
+
+test("failed refresh render is reported and the scheduler remains usable", async () => {
+	vi.useFakeTimers();
+	try {
+		const handler = vi.fn();
+		window.addEventListener("toolhub:operation-failed", handler, { once: true });
+		const render = vi.fn().mockRejectedValueOnce(new Error("private")).mockResolvedValue(undefined);
+		const scheduler = createRefreshScheduler(render);
+		scheduler.scheduleApiRefreshRender();
+		await vi.advanceTimersByTimeAsync(150);
+		assert.deepEqual(handler.mock.calls[0][0].detail, { operation: "refresh-render", visible: true });
+		scheduler.scheduleApiRefreshRender();
+		await vi.advanceTimersByTimeAsync(150);
+		assert.equal(render.mock.calls.length, 2);
+	} finally {
+		vi.useRealTimers();
+	}
+});
