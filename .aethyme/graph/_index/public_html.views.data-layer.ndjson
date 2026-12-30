@@ -14,6 +14,8 @@
 {"module":"public_html.views.data-layer","symbol":"bucketBlurb","kind":"function","node_id":"function:schiste/toolhub-evolved:vedz44q4n2linnzkwihqjqcgoq","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"bucketLabel","kind":"function","node_id":"function:schiste/toolhub-evolved:5fqeak23b2jumizkbmb6bdngta","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"button","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:exsnta2tk2b37wajzjxyb56xkq","file":"public_html/views/data-layer.js"}
+{"module":"public_html.views.data-layer","symbol":"catalogFieldLabel","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ybkkctwrp5lgysskxw5hlafggq","file":"public_html/views/data-layer.js"}
+{"module":"public_html.views.data-layer","symbol":"catalogFieldLabel","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zwdkgxstzxgenbangs7v6vmglq","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"count","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bwgqhxgvuf2bwgzcjaenf5xjjy","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"count","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dy6vpbgoo6dwy4tq32bb5evdje","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"count","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lkqdu3pg5pr3tipp5f7pus6sei","file":"public_html/views/data-layer.js"}
@@ -39,7 +41,6 @@
 {"module":"public_html.views.data-layer","symbol":"isJsonRecord","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kjyrycw6gwoucrlxyg7apurgvy","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"isJsonRecord","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:toadx7yz3uyeaqvaisqlxgby6a","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"isJsonRecord","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:za575rsjdcqoxz2q2a24omzubi","file":"public_html/views/data-layer.js"}
-{"module":"public_html.views.data-layer","symbol":"known","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gvegvwxyih624fy2stzl3u6a6a","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"legendHTML","kind":"function","node_id":"function:schiste/toolhub-evolved:cfmkzsalaukl6qcbcxot3f6vee","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"legendHTML","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ir6hedlocmbieznbigkjyfdblm","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"loadingHTML","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:5gc67bgbxelwptrqmqb2ulqzsq","file":"public_html/views/data-layer.js"}
@@ -66,5 +67,4 @@
 {"module":"public_html.views.data-layer","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:usnjtrzzrxy3hmpjmerrcdfty4","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:znrlrd3vrqnelcufluwvbhcxs4","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"t","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zsw66dykvgq6vqok37ydt5bhd4","file":"public_html/views/data-layer.js"}
-{"module":"public_html.views.data-layer","symbol":"value.replaceAll","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2z27yoarttvepqtkseimultedu","file":"public_html/views/data-layer.js"}
 {"module":"public_html.views.data-layer","symbol":"viewDataLayer","kind":"function","node_id":"function:schiste/toolhub-evolved:nyreli26uvmckkgwncenzueaom","file":"public_html/views/data-layer.js"}
