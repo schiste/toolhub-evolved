@@ -33,6 +33,9 @@
 {"module":"proxy.backend.wiki_edit_dates","symbol":"record_gadgets","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qyzsdbfshyzstrpq2nnwlgts7y","file":"proxy/backend/wiki_edit_dates.py"}
 {"module":"proxy.backend.wiki_edit_dates","symbol":"record_scripts","kind":"function","node_id":"function:schiste/toolhub-evolved:u5x24mtoemsqc6tpxqwr746rty","file":"proxy/backend/wiki_edit_dates.py"}
 {"module":"proxy.backend.wiki_edit_dates","symbol":"record_scripts","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:x54m26t7z35wouhmjr7e7muqqi","file":"proxy/backend/wiki_edit_dates.py"}
+{"module":"proxy.backend.wiki_edit_dates","symbol":"report_failure","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ok7j3yiuwn6piletaadfub5hc4","file":"proxy/backend/wiki_edit_dates.py"}
+{"module":"proxy.backend.wiki_edit_dates","symbol":"report_failure","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:shsuxgnxnqbz7ydrz6frzmt4am","file":"proxy/backend/wiki_edit_dates.py"}
+{"module":"proxy.backend.wiki_edit_dates","symbol":"report_failure","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:t4mmuob2e63ma5dlt4e32ifnu4","file":"proxy/backend/wiki_edit_dates.py"}
 {"module":"proxy.backend.wiki_edit_dates","symbol":"session.query","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:riseetxi6ic5coevymjk3jwyhi","file":"proxy/backend/wiki_edit_dates.py"}
 {"module":"proxy.backend.wiki_edit_dates","symbol":"session.query","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yhaa4nbbdona4g3n7tymd5zixe","file":"proxy/backend/wiki_edit_dates.py"}
 {"module":"proxy.backend.wiki_edit_dates","symbol":"tuple","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bzn6wgqks5d3h7luqres7dv2ce","file":"proxy/backend/wiki_edit_dates.py"}
