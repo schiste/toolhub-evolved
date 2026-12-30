@@ -157,6 +157,11 @@ jobs:
               run: time python tools/check_resources.py
             - name: Check database reads in jobs
               run: time python -S tools/check_job_queries.py
+            - name: Check database reads in backend modules
+              run: |
+                  time python -S tools/check_catalog_queries.py
+                  time python -S tools/check_people_queries.py
+                  time python -S tools/check_refresh_queries.py
             - name: Check shared policies
               run: |
                   time python tools/check_policies.py
