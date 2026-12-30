@@ -68,6 +68,8 @@ jobs:
               run: npx stylelint "public_html/styles/**/*.css"
             - name: Spell-check (cspell)
               run: npm run spell
+            - name: Reject unchecked browser annotations
+              run: node tools/check-browser-types.mjs
             - name: Types (tsc --checkJs)
               run: npx tsc -p jsconfig.json
             - name: Dead code (knip)
