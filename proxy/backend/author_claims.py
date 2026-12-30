@@ -20,7 +20,7 @@ from urllib.parse import quote, unquote, urlparse
 import requests
 from sqlalchemy import and_, func, or_, select
 
-from backend import canonical_tools, outbound, toolhub, toolinfo_authors
+from backend import author_repository, canonical_tools, outbound, toolhub, toolinfo_authors
 from backend.models import (
     ToolAuthorClaim,
     ToolAuthorKey,
@@ -257,7 +257,9 @@ def record_author_claim(  # noqa: PLR0913 - claim rows intentionally carry expli
         if user_id is not None
         else ToolAuthorClaim.toolhub_username == clean_string(toolhub_username)
     )
-    row = s.execute(select(ToolAuthorClaim).where(identity, account)).scalar_one_or_none()
+    row = s.execute(
+        select(ToolAuthorClaim).where(identity, account).execution_options(populate_existing=True).with_for_update()
+    ).scalar_one_or_none()
     if row is None:
         row = ToolAuthorClaim(
             tool_name=clean_string(tool_name),
@@ -627,21 +629,11 @@ class SignedToolinfoProvider:
         ]
 
     def _key_for_signature(self, s: Session, user: User, signature: SignatureMeta) -> ToolAuthorKey | None:
-        key = s.execute(
-            select(ToolAuthorKey).where(
-                or_(
-                    ToolAuthorKey.user_id == user.id,
-                    and_(ToolAuthorKey.user_id.is_(None), ToolAuthorKey.toolhub_username == user.username),
-                ),
-                ToolAuthorKey.key_id == signature.key_id,
-                ToolAuthorKey.algorithm == signature.algorithm,
-                ToolAuthorKey.revoked_at.is_(None),
-            )
-        ).scalar_one_or_none()
-        if key is not None:
-            # Opportunistically migrate legacy username-owned keys on use.
-            key.user_id = user.id
-            key.toolhub_username = user.username
+        key = author_repository.owned_key(s, user, signature.key_id)
+        if key is None or key.algorithm != signature.algorithm or key.revoked_at is not None:
+            return None
+        # Migrate legacy ownership without rewriting the registration snapshot.
+        key.user_id = user.id
         return key
 
     def _record_failure(  # noqa: PLR0913, PLR0917 - claim evidence is clearer as named arguments.

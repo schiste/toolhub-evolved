@@ -59,12 +59,10 @@ def v1_author_key_create() -> Response:
         public_key = validate_ed25519_public_key(str(common.payload_value(body, "publicKey", "public_key") or ""))
     except (TypeError, ValueError) as exc:
         return common.bad(str(exc))
-    with db.session_scope() as s:
-        existing = author_repository.owned_key(s, user, key_id)
-        if existing is not None:
-            return common.deny(common.HTTP_CONFLICT, "key id already exists")
-        row = author_repository.add_key(s, user, key_id, public_key, algorithm)
-        payload = common.author_key_payload(row)
+    row = author_repository.add_key(user, key_id, public_key, algorithm)
+    if row is None:
+        return common.deny(common.HTTP_CONFLICT, "key id already exists")
+    payload = common.author_key_payload(row)
     resp = jsonify({"ok": True, "key": payload})
     resp.status_code = 201
     return resp

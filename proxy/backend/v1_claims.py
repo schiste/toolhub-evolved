@@ -16,8 +16,11 @@ from backend import (
 )
 from backend import v1_common as common
 from backend import v1_compat as compat
+from backend.author_claims import author_names_from_toolinfo
 from backend.failure_reporting import report_failure
 from backend.models import (
+    ToolAuthorClaim,
+    User,
     utcnow,
 )
 from backend.security import current_user_id, write_guard
@@ -41,7 +44,7 @@ v1_claims_bp = Blueprint("v1_claims", __name__)
 
 @v1_claims_bp.route("/v1/claims/<int:claim_id>/verify/", methods=["POST"])
 @write_guard
-def v1_claim_verify(claim_id: int) -> Response:  # noqa: C901, PLR0911
+def v1_claim_verify(claim_id: int) -> Response:  # noqa: PLR0911
     """Re-run the proof provider for one active account-owned claim."""
     uid = current_user_id()
     assert uid is not None  # noqa: S101 - write_guard guarantees this
@@ -71,31 +74,43 @@ def v1_claim_verify(claim_id: int) -> Response:  # noqa: C901, PLR0911
             return jsonify(
                 {"ok": True, "claim": common.claim_payload(updated), "challenge": challenge_payload(challenge)}
             )
-        tool, error = common.claim_tool_or_error(row.tool_name)
-        if error is not None:
-            return error
-        assert tool is not None  # noqa: S101 - helper returned no error
-        if method == AUTHOR_CLAIM_TOOLFORGE_MAINTAINER:
+    return _verify_external_claim(stored_user, row)
+
+
+def _verify_external_claim(stored_user: User, row: ToolAuthorClaim) -> Response:
+    """Fetch external proof without retaining a read connection or write lock."""
+    method = row.verification_method
+    tool, error = common.claim_tool_or_error(row.tool_name)
+    if error is not None:
+        return error
+    assert tool is not None  # noqa: S101 - helper returned no error
+    item = None
+    authors = [row.author_name]
+    if method == AUTHOR_CLAIM_SIGNED_TOOLINFO:
+        try:
+            item = fetch_matching_item(row.evidence_url or "", row.tool_name)
+        except Exception:  # noqa: BLE001 - normalize bounded external proof failures
+            report_failure("fetch_signed_toolinfo")
+            return common.bad("Could not read signed toolinfo. Check the URL and tool name, then retry.")
+        authors = author_names_from_toolinfo(item) or [stored_user.username]
+    elif method != AUTHOR_CLAIM_TOOLFORGE_MAINTAINER:
+        return common.bad("unsupported claim method")
+    with db.session_scope() as s:
+        if not author_repository.proof_is_current(s, stored_user, row, authors):
+            return common.deny(common.HTTP_CONFLICT, "claim changed during verification")
+        if item is not None:
+            rows = compat.value("SIGNED_TOOLINFO_PROVIDER").verify(
+                s, stored_user, toolinfo=item, evidence_url=row.evidence_url
+            )
+        else:
             rows = compat.value("TOOLFORGE_MAINTAINER_PROVIDER").verify(
                 s,
                 stored_user,
                 tool_name=row.tool_name,
-                author_names=[row.author_name],
+                author_names=authors,
                 toolhub_tool=tool,
             )
-            updated = rows[0] if rows else row
-        elif method == AUTHOR_CLAIM_SIGNED_TOOLINFO:
-            try:
-                item = fetch_matching_item(row.evidence_url or "", row.tool_name)
-            except Exception:  # noqa: BLE001 - normalize bounded external proof failures
-                report_failure("fetch_signed_toolinfo")
-                return common.bad("Could not read signed toolinfo. Check the URL and tool name, then retry.")
-            rows = compat.value("SIGNED_TOOLINFO_PROVIDER").verify(
-                s, stored_user, toolinfo=item, evidence_url=row.evidence_url
-            )
-            updated = rows[0] if rows else row
-        else:
-            return common.bad("unsupported claim method")
+        updated = rows[0] if rows else row
         s.flush()
         maintainer_index.sync_author_claim_edges(s, tool_names=[row.tool_name], user_ids=[stored_user.id])
         return jsonify({"ok": True, "claim": common.claim_payload(updated)})
@@ -109,15 +124,16 @@ def v1_claim_revoke(claim_id: int) -> Response:
     assert uid is not None  # noqa: S101 - write_guard guarantees this
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=uid))
     with db.session_scope() as s:
+        author_repository.lock_claim_owner(s, user)
         row = author_repository.owned_claim(s, user, claim_id)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "claim not found")
-        row.revoked_at = row.revoked_at or utcnow()
-        row.updated_at = utcnow()
         evidence = row.evidence_payload if isinstance(row.evidence_payload, dict) else {}
         challenge_id = clean_int(evidence.get("challengeId"))
-        challenge = author_repository.challenge_by_id(s, challenge_id) if challenge_id is not None else None
+        challenge = author_repository.lock_control_challenge(s, challenge_id) if challenge_id is not None else None
         if challenge is not None and challenge.user_id == user.id and challenge.status == CHALLENGE_STATUS_PENDING:
             challenge.status = CHALLENGE_STATUS_EXPIRED
+        row.revoked_at = row.revoked_at or utcnow()
+        row.updated_at = utcnow()
         maintainer_index.sync_author_claim_edges(s, tool_names=[row.tool_name], user_ids=[user.id])
         return jsonify({"ok": True, "claim": common.claim_payload(row)})

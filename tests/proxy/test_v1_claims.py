@@ -513,3 +513,102 @@ def test_revoke_claim_ignores_challenge_owned_by_someone_else(client):
     with db.session_scope() as s:
         challenge = s.get(ToolinfoControlChallenge, challenge_id)
         assert challenge.status == toolinfo_control.CHALLENGE_STATUS_PENDING
+
+
+@pytest.mark.parametrize("method", [sync.AUTHOR_CLAIM_SIGNED_TOOLINFO, sync.AUTHOR_CLAIM_TOOLFORGE_MAINTAINER])
+def test_revoke_during_external_proof_cannot_restore_claim(
+    client, monkeypatch: pytest.MonkeyPatch, method: str
+) -> None:
+    uid = add_user()
+    sign_in(client, uid)
+    claim_id = make_claim(tool_name="race", user_id=uid, method=method)
+    provider = FakeProvider(rows=[])
+    monkeypatch.setattr(v1_api, "SIGNED_TOOLINFO_PROVIDER", provider)
+    monkeypatch.setattr(v1_api, "TOOLFORGE_MAINTAINER_PROVIDER", provider)
+
+    def withdraw(*_args: str) -> dict[str, str]:
+        with db.session_scope() as s:
+            claim = s.get(ToolAuthorClaim, claim_id)
+            assert claim is not None
+            claim.revoked_at = utcnow()
+        return {"name": "race"}
+
+    if method == sync.AUTHOR_CLAIM_SIGNED_TOOLINFO:
+        monkeypatch.setattr(v1_claims_api.common, "claim_tool_or_error", lambda name: ({"name": name}, None))
+        monkeypatch.setattr(v1_claims_api, "fetch_matching_item", withdraw)
+    else:
+        monkeypatch.setattr(v1_claims_api.common, "claim_tool_or_error", lambda name: (withdraw(name), None))
+    assert verify(client, claim_id).status_code == 409
+    assert provider.calls == []
+    with db.session_scope() as s:
+        claim = s.get(ToolAuthorClaim, claim_id)
+        assert claim is not None and claim.revoked_at is not None
+
+
+def test_key_registration_is_exclusive_across_requests_and_reused_usernames(app: Flask, tmp_path: Path) -> None:
+    from base64 import b64encode
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    db.configure(f"sqlite:///{tmp_path / 'keys.db'}", concurrency=10)
+    db.init_schema()
+    uid = add_user()
+    other = add_user(wm_sub="43")
+    start = Barrier(10, timeout=30)
+
+    def register(index: int) -> int:
+        client = app.test_client()
+        sign_in(client, uid if index < 10 else other)
+        if index < 10:
+            start.wait()
+        response = client.post(
+            "/v1/author-keys/",
+            json={"keyId": "release", "publicKey": b64encode(bytes([index]) * 32).decode("ascii")},
+            headers={"X-CSRF-Token": "tok"},
+        )
+        return response.status_code
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        results = list(pool.map(register, range(10)))
+    assert results.count(201) == 1
+    assert results.count(409) == 9
+    assert register(10) == 409
+    from backend.models import ToolAuthorKey
+
+    with db.session_scope() as s:
+        key = s.query(ToolAuthorKey).one()
+        assert key.user_id == uid
+        assert key.public_key == b64encode(bytes([results.index(201)]) * 32).decode("ascii")
+
+
+def test_key_registration_propagates_unrelated_constraints(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy.exc import IntegrityError
+    from sqlalchemy.orm import Session
+
+    from backend import author_repository
+
+    uid = add_user()
+    with db.session_scope() as session:
+        user = session.get(User, uid)
+        assert user is not None
+
+    def fail(_session: Session) -> None:
+        raise IntegrityError("insert", {}, ValueError("foreign key"))
+
+    monkeypatch.setattr(Session, "commit", fail)
+    with pytest.raises(IntegrityError, match="foreign key"):
+        author_repository.add_key(user, "release", "unused", "ed25519")
+
+
+def test_signed_recheck_cannot_restore_revoked_coauthor(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    uid = add_user()
+    sign_in(client, uid)
+    method = sync.AUTHOR_CLAIM_SIGNED_TOOLINFO
+    claim_id = make_claim(tool_name="race", user_id=uid, method=method)
+    make_claim(tool_name="race", user_id=uid, method=method, author_name="Ada", revoked_at=utcnow())
+    provider = FakeProvider(rows=[])
+    monkeypatch.setattr(v1_api, "SIGNED_TOOLINFO_PROVIDER", provider)
+    monkeypatch.setattr(v1_claims_api.common, "claim_tool_or_error", lambda name: ({"name": name}, None))
+    monkeypatch.setattr(v1_claims_api, "fetch_matching_item", lambda url, name: {"name": name})
+    assert verify(client, claim_id).status_code == 409
+    assert provider.calls == []

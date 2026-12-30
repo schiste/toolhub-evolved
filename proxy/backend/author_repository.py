@@ -3,11 +3,14 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from sqlite3 import SQLITE_CONSTRAINT_UNIQUE
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import ColumnElement
 
+from backend import db
 from backend.models import ToolAuthorClaim, ToolAuthorKey, ToolinfoControlChallenge, User
 from backend.sync import AUTHOR_CLAIM_TOOLINFO_URL_CONTROL
 
@@ -83,6 +86,33 @@ def owned_claim(s: Session, user: User, claim_id: int) -> ToolAuthorClaim | None
     ).scalar_one_or_none()
 
 
+def lock_claim_owner(s: Session, user: User) -> None:
+    """Serialize a user's proof writes after fetching evidence. SQLite ignores FOR UPDATE."""
+    s.execute(update(User).where(User.id == user.id).values(id=User.id).execution_options(synchronize_session=False))
+
+
+def proof_is_current(s: Session, user: User, snapshot: ToolAuthorClaim, authors: list[str]) -> bool:
+    """Require the same active proof and refuse to revive any revoked co-author."""
+    lock_claim_owner(s, user)
+    stmt = (
+        select(ToolAuthorClaim)
+        .where(
+            author_claim_owned_by(user),
+            ToolAuthorClaim.tool_name == snapshot.tool_name,
+            ToolAuthorClaim.verification_method == snapshot.verification_method,
+            or_(ToolAuthorClaim.id == snapshot.id, ToolAuthorClaim.author_name.in_(authors)),
+        )
+        .order_by(ToolAuthorClaim.id)
+        .execution_options(populate_existing=True)
+        .with_for_update()
+    )
+    rows = list(s.execute(stmt).scalars())
+    return all(row.revoked_at is None for row in rows) and any(
+        row.id == snapshot.id and row.updated_at == snapshot.updated_at and row.evidence_url == snapshot.evidence_url
+        for row in rows
+    )
+
+
 def challenge_by_id(s: Session, challenge_id: int) -> ToolinfoControlChallenge | None:
     return s.get(ToolinfoControlChallenge, challenge_id)
 
@@ -99,11 +129,20 @@ def owned_keys(s: Session, user: User) -> list[ToolAuthorKey]:
 
 def owned_key(s: Session, user: User, key_id: str) -> ToolAuthorKey | None:
     return s.execute(
-        select(ToolAuthorKey).where(author_key_owned_by(user), ToolAuthorKey.key_id == key_id)
+        select(ToolAuthorKey)
+        .where(author_key_owned_by(user), ToolAuthorKey.key_id == key_id)
+        .order_by(ToolAuthorKey.user_id.is_(None))
+        .limit(1)
+        .execution_options(populate_existing=True)
+        .with_for_update()
     ).scalar_one_or_none()
 
 
-def add_key(s: Session, user: User, key_id: str, public_key: str, algorithm: str) -> ToolAuthorKey:
+_MARIADB_DUPLICATE_KEY = 1062
+
+
+def add_key(user: User, key_id: str, public_key: str, algorithm: str) -> ToolAuthorKey | None:
+    """Both stable ID and legacy username uniqueness are enforced at insert."""
     row = ToolAuthorKey(
         toolhub_username=user.username,
         user_id=user.id,
@@ -111,13 +150,28 @@ def add_key(s: Session, user: User, key_id: str, public_key: str, algorithm: str
         public_key=public_key,
         algorithm=algorithm,
     )
-    s.add(row)
-    s.flush()
+    try:
+        with db.session_scope() as s:
+            s.add(row)
+    except IntegrityError as exc:
+        original = exc.orig
+        if getattr(original, "sqlite_errorcode", None) == SQLITE_CONSTRAINT_UNIQUE or getattr(original, "args", ())[
+            :1
+        ] == (_MARIADB_DUPLICATE_KEY,):
+            return None
+        raise
     return row
 
 
 def lock_control_challenge(s: Session, challenge_id: int) -> ToolinfoControlChallenge | None:
     """Read the current state after any external fetch, before accepting its result."""
+    # Match the challenge-first order in revoke, including SQLite's write lock.
+    s.execute(
+        update(ToolinfoControlChallenge)
+        .where(ToolinfoControlChallenge.id == challenge_id)
+        .values(id=ToolinfoControlChallenge.id)
+        .execution_options(synchronize_session=False)
+    )
     return s.get(ToolinfoControlChallenge, challenge_id, populate_existing=True, with_for_update=True)
 
 
