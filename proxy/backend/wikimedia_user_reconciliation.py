@@ -142,13 +142,17 @@ def _wikimedia_people(s: Session) -> dict[str, list[WikimediaPerson]]:
             globals_by_person.setdefault(row.person_id, set()).add(row.value)
         else:
             handles_by_person.setdefault(row.person_id, []).append(row.value)
+    eligible = [person_id for person_id in handles_by_person if len(globals_by_person.get(person_id, set())) == 1]
+    people: dict[int, Person] = {}
+    for batch in people_index.query_batches(eligible):
+        people.update((person.id, person) for person in s.scalars(select(Person).where(Person.id.in_(batch))))
     by_handle: dict[str, list[WikimediaPerson]] = {}
-    for person_id, handles in handles_by_person.items():
-        global_ids = globals_by_person.get(person_id, set())
-        person = s.get(Person, person_id)
-        if person is None or len(global_ids) != 1:
+    for person_id in eligible:
+        person = people.get(person_id)
+        if person is None:
             continue
-        global_user_id = next(iter(global_ids))
+        global_user_id = next(iter(globals_by_person[person_id]))
+        handles = handles_by_person[person_id]
         for handle in handles:
             normalized = wikimedia_urls.normalized_username(handle)
             if normalized:  # pragma: no branch - current handle identifiers are non-empty

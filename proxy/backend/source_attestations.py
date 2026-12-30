@@ -168,7 +168,7 @@ def _person_aliases(s: Session, person_id: int) -> set[str]:
     return _aliases_by_person(s, {person_id})[person_id]
 
 
-def _person_identity(s: Session, person_id: int) -> dict[str, str]:
+def _identities_by_person(s: Session, person_ids: set[int]) -> dict[int, dict[str, str]]:
     fields = {
         people_index.NS_TOOLHUB_USER_ID: "toolhub_user_id",
         people_index.NS_WIKIMEDIA_GLOBAL_USER_ID: "wikimedia_global_user_id",
@@ -178,15 +178,15 @@ def _person_identity(s: Session, person_id: int) -> dict[str, str]:
         people_index.NS_TOOLFORGE_SHELL_USERNAME: "toolforge_shell_username",
         people_index.NS_WIKI_USERNAME: "wiki_username",
     }
-    out = dict.fromkeys(fields.values(), "")
-    for row in s.execute(
-        select(PersonIdentifier).where(
-            PersonIdentifier.person_id == person_id,
-            PersonIdentifier.is_current.is_(True),
-        )
-    ).scalars():
-        if field := fields.get(row.namespace):
-            out[field] = row.value
+    out = {person_id: dict.fromkeys(fields.values(), "") for person_id in person_ids}
+    for batch in people_index.query_batches(sorted(person_ids)):
+        for row in s.scalars(
+            select(PersonIdentifier)
+            .where(PersonIdentifier.person_id.in_(batch), PersonIdentifier.is_current.is_(True))
+            .order_by(PersonIdentifier.person_id, PersonIdentifier.id)
+        ):
+            if field := fields.get(row.namespace):
+                out[row.person_id][field] = row.value
     return out
 
 
@@ -684,7 +684,7 @@ def refresh_tool_names(s: Session, tool_names: list[str]) -> dict[str, int]:
         for _account, binding in members
         if binding.person_id is not None
     }
-    identities = {person_id: _person_identity(s, person_id) for person_id in person_ids}
+    identities = _identities_by_person(s, person_ids)
     display_names = {
         person.id: person.display_name
         for person in s.execute(select(Person).where(Person.id.in_(person_ids or {-1}))).scalars()
@@ -819,7 +819,7 @@ def refresh_catalog_anchor(s: Session) -> dict[str, int]:
         s, {person_id for people in corroborators.values() for person_id in people}
     )
     aliases = _aliases_by_person(s, stable_ids)
-    identities = {person_id: _person_identity(s, person_id) for person_id in stable_ids}
+    identities = _identities_by_person(s, stable_ids)
     display_names = {
         person.id: person.display_name
         for person in s.execute(select(Person).where(Person.id.in_(stable_ids or {-1}))).scalars()
@@ -898,12 +898,15 @@ def refresh_source_ids(
         "authorEvidence": 0,
         "maintainerEvidence": 0,
     }
-    affected_names = {_clean(name) for name in (affected_tool_names or []) if _clean(name)} | set(
-        s.execute(select(ToolinfoSourceItem.tool_name).where(ToolinfoSourceItem.source_id.in_(ids or {-1}))).scalars()
-    )
+    affected_names = {_clean(name) for name in (affected_tool_names or []) if _clean(name)}
+    items_by_source: dict[int, list[ToolinfoSourceItem]] = defaultdict(list)
+    for batch in people_index.query_batches(ids):
+        for item in s.scalars(select(ToolinfoSourceItem).where(ToolinfoSourceItem.source_id.in_(batch))):
+            items_by_source[item.source_id].append(item)
+            affected_names.add(item.tool_name)
     handle_index = _verified_handle_index(s)
     for source in s.execute(select(ToolinfoSource).where(ToolinfoSource.id.in_(ids or {-1}))).scalars():
-        items = list(s.execute(select(ToolinfoSourceItem).where(ToolinfoSourceItem.source_id == source.id)).scalars())
+        items = items_by_source[source.id]
         attestation = _resolve_attestation(s, source)
         if attestation.status == STATUS_CONFLICT:
             controller_ids = {
