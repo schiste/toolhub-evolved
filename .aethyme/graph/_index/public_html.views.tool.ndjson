@@ -286,6 +286,7 @@
 {"module":"public_html.views.tool","symbol":"repositoryUpdatedSignal","kind":"function","node_id":"function:schiste/toolhub-evolved:asfbvkiut452qsfrqd365ldg4y","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"repositoryUpdatedSignal","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:aavqo3s7gjljtaj62745kb54ye","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"revs.map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:iivjfxr6iv3ch422turgnw3lee","file":"public_html/views/tool.js"}
+{"module":"public_html.views.tool","symbol":"routeSignal","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:c63elbduaiacsf43glzrtysdp4","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"rows.filter","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wsk6kl2go4snmkx6dn2ch5wvi4","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"rows.join","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:uyvkymuzg7thitrf66qkqp4a5y","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"rows.some","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:f7o4h4reza4yoqph4secitvdim","file":"public_html/views/tool.js"}
@@ -300,9 +301,10 @@
 {"module":"public_html.views.tool","symbol":"saveToListControl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ameznwcqghqssclb5dhjgm2tcm","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"saveToListControl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:oucnsz77jqdgix5yjlli642lyu","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"scheduleIdle","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:h7umtvd4uionob5qvde6viv3v4","file":"public_html/views/tool.js"}
-{"module":"public_html.views.tool","symbol":"setIssueContext","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dzb7lw4c5u2t7dfeme5jnt4cdm","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"setIssueContext","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:i6y4pezhq43apy6ejfnfbn4wju","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"setToolThanks","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:y3ivr3rdtczpgthdjwu4bqukne","file":"public_html/views/tool.js"}
+{"module":"public_html.views.tool","symbol":"signal.addEventListener","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ckkfj2533kfw3e5dvypevcvw6a","file":"public_html/views/tool.js"}
+{"module":"public_html.views.tool","symbol":"signal.throwIfAborted","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fqck56ccnl5yw3zos3x6fzmcl4","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"signedIn","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:echvhufavigr6anplcfpxywbsy","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"signedIn","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:li2jyz7p3eckogvoovibgypuhi","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"signedIn","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nbbsm3pkwx5gjapalcgp5zvble","file":"public_html/views/tool.js"}
