@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { fmt, t, tWithElements, timeTag } from "../lib/core/i18n.js";
+import { formats, fmt, t, tWithElements, timeTag } from "../lib/core/i18n.js";
 import { recentCrawls } from "../lib/core/history.js";
 import { esc } from "../lib/core/dom.js";
 import { metaItem } from "../lib/atoms/labels.js";
@@ -38,7 +38,7 @@ function crawlerDateLabel(value) {
 	if (!value) return t("parity.unknownDate", "Unknown date");
 	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return value;
-	return new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" }).format(date);
+	return formats.monthDay.format(date);
 }
 /** @param {Array<{ start_date?: string, crawled_urls?: number, new_tools?: number, updated_tools?: number, total_tools?: number }>} runs */
 function crawlerGraph(runs) {

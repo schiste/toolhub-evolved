@@ -3,7 +3,7 @@ import { actionHandler } from "../lib/core/failures.js";
 import { fetchToolGraph } from "../lib/core/graph-data.js";
 /** @import {GraphPayload,LegendEntry,GroupCoverage} from "../lib/core/graph-data.js" */
 import { esc } from "../lib/core/dom.js";
-import { t } from "../lib/core/i18n.js";
+import { formats, t } from "../lib/core/i18n.js";
 import { hasContext } from "../lib/core/signals.js";
 import { button, iconButton } from "../lib/atoms/button.js";
 import { communityColors, forceGraph } from "../lib/organisms/force-graph.js";
@@ -74,7 +74,7 @@ function graphOptions(state) {
 	};
 	const limitOptions = GRAPH_LIMITS.map(
 		(limit) =>
-			`<option value="${limit}"${limit === state.limit ? " selected" : ""}>${limit.toLocaleString()}</option>`
+			`<option value="${limit}"${limit === state.limit ? " selected" : ""}>${formats.number.format(limit)}</option>`
 	).join("");
 	const groupOptions = GRAPH_GROUPINGS.map(
 		(group) =>

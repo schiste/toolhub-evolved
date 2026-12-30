@@ -3,7 +3,7 @@ import { reportFailure } from "../lib/core/failures.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc } from "../lib/core/dom.js";
 import { publicActivityRows } from "../lib/core/activity-privacy.js";
-import { t, tWithElements, timeTag } from "../lib/core/i18n.js";
+import { formats, t, tWithElements, timeTag } from "../lib/core/i18n.js";
 import { lookupRecentOwners, recentChanges } from "../lib/core/recent-data.js";
 import { authorHref, navigateTo, listHref, toolHref } from "../lib/core/routing.js";
 import { DEMO_KEYS, demoFeed, recentOwnerCacheGet, recentOwnerCacheSet } from "../lib/core/store.js";
@@ -239,7 +239,7 @@ async function enrichRecentOwnersProgressively(names, onOwner) {
  * @returns {Activity[]}
  */
 function sortRecentRows(rows, sort, dir) {
-	const collator = new Intl.Collator(undefined, { sensitivity: "base", numeric: true });
+	const collator = formats.titles;
 	const text = (/** @type {Activity} */ r, /** @type {keyof Activity} */ key) => String(r[key] || "").trim();
 	const ts = (/** @type {Activity} */ r) => new Date(r.timestamp || 0).getTime() || 0;
 	const direction = dir === "asc" ? 1 : -1;
