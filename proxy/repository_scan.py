@@ -21,15 +21,17 @@ import sys
 import tempfile
 import time
 from collections import deque
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse, urlunparse
 
 import requests
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 import repository_enrichment
 from analyze_source import _local_git_context
@@ -39,6 +41,7 @@ from backend import (
     job_config,
     job_runner,
     job_runs,
+    mutation_lease,
     outbound,
     skill_discovery,
     skill_safety,
@@ -687,16 +690,36 @@ def _skill_source(record: dict[str, object], url: str, provider: str, commit: st
 
 
 def _scanner_user(s: Session) -> User:
-    user = s.execute(select(User).where(User.wm_sub == SCANNER_WM_SUB)).scalar_one_or_none()
-    if user is None:
-        user = User(wm_sub=SCANNER_WM_SUB, username=SCANNER_USERNAME, role="system")
-        s.add(user)
-        s.flush()
+    principal = select(User).where(User.wm_sub == SCANNER_WM_SUB)
+    user = s.execute(principal).scalar_one_or_none()
+    if user is not None:
+        return user
+    # Workers on different tools can create the single scanner account together.
+    try:
+        with s.begin_nested():
+            user = User(wm_sub=SCANNER_WM_SUB, username=SCANNER_USERNAME, role="system")
+            s.add(user)
+            s.flush()
+    except IntegrityError:
+        winner = s.scalar(principal.with_for_update())
+        if winner is None:
+            raise
+        return winner
     return user
 
 
+# Jobs select a queue before acquisition. Every outcome, including a failure,
+# belongs to that queued URL. Direct analysis of supplied records has no queue.
+_queued_repository: ContextVar[str | None] = ContextVar("queued_repository", default=None)
+
+
 def _state(s: Session, tool_name: str) -> RepositoryAnalysisState:
-    row = s.get(RepositoryAnalysisState, tool_name)
+    expected = _queued_repository.get()
+    if expected is not None:
+        canonical = s.get(CanonicalToolCache, tool_name, with_for_update=True)
+        if canonical is None or _raw_tool_repository(canonical.record) != expected:
+            raise mutation_lease.MutationConflictError
+    row = s.get(RepositoryAnalysisState, tool_name, with_for_update=True)
     if row is None:
         row = RepositoryAnalysisState(tool_name=tool_name)
         s.add(row)
@@ -1059,6 +1082,7 @@ def scan_tool(tool_name: str, record: dict[str, object], *, force: bool = False)
         _report_unknown_rights(tool_name, report)
         authorship = _merge_authorship(report, acquired.authorship)
         with db.session_scope() as s:
+            state = _state(s, tool_name)
             user = _scanner_user(s)
             stored = SourceAnalysisReport(
                 user_id=user.id,
@@ -1087,7 +1111,6 @@ def scan_tool(tool_name: str, record: dict[str, object], *, force: bool = False)
             )
             s.add(stored)
             s.flush()
-            state = _state(s, tool_name)
             state.repository_url = url
             state.provider = provider
             state.commit_sha = head
@@ -1304,21 +1327,36 @@ def _new_results() -> dict[str, int]:
     )
 
 
+def _scan_resource(name: str) -> str:
+    """Bound the lease key independently of the length of a catalog name."""
+    return "repository-scan:" + sha256(name.encode("utf-8")).hexdigest()
+
+
 def _scan_one(name: str, record: dict[str, object], results: dict[str, int], *, force: bool) -> str:
-    """Scan one tool into `results`, absorbing whatever it raises."""
+    """Fence all three scanner entry points, including their failure writes."""
     results["candidates"] += 1
+    raw_url = _raw_tool_repository(record)
+    token = _queued_repository.set(raw_url)
     try:
-        result = scan_tool(name, record, force=force)
-    except Exception as exc:  # noqa: BLE001 - one malformed repository must not abort the batch
-        result = "error"
-        try:
-            raw_url = _raw_tool_repository(record)
-            _save_failure(name, repository_url(raw_url), provider_for(repository_url(raw_url)), str(exc))
-        except SQLAlchemyError as save_exc:
-            # One tool's failure must not abort the batch, but swallowing this
-            # silently would hide a database problem behind a run that merely
-            # looks like a lot of scan errors. Report it and carry on.
-            sys.stderr.write(f"repository-scan: could not record the failure for {name}: {save_exc}\n")
+        with mutation_lease.hold(db.session_scope, {_scan_resource(name)}):
+            try:
+                result = scan_tool(name, record, force=force)
+            except mutation_lease.MutationConflictError:
+                raise
+            except Exception as exc:  # noqa: BLE001 - one malformed repository must not abort the batch
+                result = "error"
+                try:
+                    url = repository_url(raw_url)
+                    _save_failure(name, url, provider_for(url), str(exc))
+                except SQLAlchemyError as save_exc:
+                    sys.stderr.write(
+                        f"repository-scan: could not record the failure for {name}: {type(save_exc).__name__}\n"
+                    )
+    except mutation_lease.MutationConflictError:
+        # Busy, expired or superseded. The next catalog pass selects fresh work.
+        result = "skipped"
+    finally:
+        _queued_repository.reset(token)
     if result == CACHES_STALE:
         # A qualifier on an analysis, not a fifth outcome: the tool was
         # analyzed, so it is counted as analyzed, and this says what is behind.

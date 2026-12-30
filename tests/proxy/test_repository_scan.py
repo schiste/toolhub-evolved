@@ -2406,3 +2406,23 @@ def test_non_object_wiki_answer_is_not_an_empty_source(monkeypatch, reply):
     monkeypatch.setattr(repository_scan.outbound, "fetch_bounded", lambda *args, **kwargs: reply)
     with pytest.raises(repository_scan.RepositoryScanError, match="invalid wiki API response"):
         repository_scan._wiki_query(None, "https://en.wikipedia.org/w/api.php")
+
+
+def test_changed_repository_during_acquisition_cannot_publish_the_old_report(monkeypatch):
+    with db.session_scope() as session:
+        _cached_tool(session, "example")
+    commit = "b" * 40
+    monkeypatch.setattr(repository_scan, "repository_head", lambda _url: commit)
+
+    def acquire(_url):
+        with db.session_scope() as session:
+            session.get(CanonicalToolCache, "example").record = {"repository": "https://github.com/example/new"}
+        return repository_scan._Source(commit, [{"path": "README.md", "content": "tool"}], {})
+
+    monkeypatch.setattr(repository_scan, "_acquire_clone", acquire)
+    monkeypatch.setattr(repository_scan, "_refresh_caches", lambda _name: True)
+    results = repository_scan.run(limit=1)
+    assert results["skipped"] == 1
+    with db.session_scope() as session:
+        assert session.get(RepositoryAnalysisState, "example").report_id is None
+        assert not session.scalars(select(SourceAnalysisReport)).all()
