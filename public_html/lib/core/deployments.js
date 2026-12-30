@@ -28,8 +28,9 @@ export async function readNotices() {
 		: null;
 }
 
-export async function readChangelog() {
-	const data = await backendGetJson(deploymentsPath);
+/** @param {AbortSignal} [signal] */
+export async function readChangelog(signal) {
+	const data = await backendGetJson(deploymentsPath, signal);
 	return isJsonArray(data?.deployments)
 		? data.deployments
 				.filter((row) => isJsonRecord(row))

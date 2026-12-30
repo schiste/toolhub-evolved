@@ -4,15 +4,16 @@ import { isJsonRecord } from "./json.js";
 import { apiGet, backendGetJson } from "./api.js";
 import { publicActivityRows } from "./activity-privacy.js";
 
-/** @param {string[]} batch */
-export async function lookupRecentOwners(batch) {
+/** @param {string[]} batch @param {AbortSignal} [signal] */
+export async function lookupRecentOwners(batch, signal) {
 	const params = new URLSearchParams();
 	for (const name of batch) params.append("tool", name);
 	let data;
 	try {
-		data = await backendGetJson(`/v1/recent/owners/?${params.toString()}`);
+		data = await backendGetJson(`/v1/recent/owners/?${params.toString()}`, signal);
 		if (!isJsonRecord(data?.owners)) throw new TypeError("Unavailable owner lookup");
 	} catch {
+		if (signal?.aborted) return [];
 		reportFailure("recent-owners");
 		return batch.map((name) => ({ name, owner: "", deferred: true }));
 	}

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { reportFailure } from "../lib/core/failures.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc } from "../lib/core/dom.js";
@@ -218,12 +219,18 @@ function missingOwnerNames(rows) {
 }
 /**
  * @param {string[]} names
+ * @param {AbortSignal} signal
+ * @param {HTMLElement} table
  * @param {(name: string, owner: string) => void} onOwner
  */
-async function enrichRecentOwnersProgressively(names, onOwner) {
+async function enrichRecentOwnersProgressively(names, signal, table, onOwner) {
+	const current = () => !signal.aborted && table.isConnected;
 	for (let i = 0; i < names.length; i += RECENT_OWNER_FETCH_BATCH) {
+		if (!current()) return;
 		const batch = names.slice(i, i + RECENT_OWNER_FETCH_BATCH);
-		for (const { name, owner, deferred } of await lookupRecentOwners(batch)) {
+		const results = await lookupRecentOwners(batch, signal);
+		if (!current()) return;
+		for (const { name, owner, deferred } of results) {
 			// A deferred name hit the server's per-request fetch budget: it is unknown,
 			// not known-ownerless. Caching "" here would make missingOwnerNames() skip
 			// it for the life of the client cache, so leave it out and ask again later.
@@ -598,16 +605,19 @@ export async function viewRecent() {
 			};
 			const ownerNames = missingOwnerNames(merged);
 			if (table && ownerNames.length > 0) {
-				enrichRecentOwnersProgressively(ownerNames, (name, owner) => {
+				const signal = routeSignal();
+				enrichRecentOwnersProgressively(ownerNames, signal, table, (name, owner) => {
 					for (const row of merged) {
 						if (recentToolName(row) === name) row._recentOwner = owner;
 					}
 					if (!needsOwnerRerender) updateRecentOwnerCells(table, name, owner);
 				})
 					.then(() => {
-						if (needsOwnerRerender) rerenderOwnerSensitiveRows();
+						if (!signal.aborted && needsOwnerRerender) rerenderOwnerSensitiveRows();
 					})
-					.catch(() => reportFailure("recent-owners"));
+					.catch(() => {
+						if (!signal.aborted) reportFailure("recent-owners");
+					});
 			}
 			table?.addEventListener("click", (event) => {
 				const toggle =

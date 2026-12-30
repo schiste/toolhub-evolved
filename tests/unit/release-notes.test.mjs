@@ -34,9 +34,10 @@ test("changelog groups curated notes by release without exposing raw commit rows
 			}
 		]
 	});
-	const view = await viewChangelog();
+	const { signal } = new AbortController();
+	const view = await viewChangelog(signal);
 
-	assert.deepEqual(h.backendGetJson.mock.calls.at(-1), ["/data/deployments.json"]);
+	assert.deepEqual(h.backendGetJson.mock.calls.at(-1), ["/data/deployments.json", signal]);
 	assert.match(view.html, /class="changelog__release"/);
 	assert.match(view.html, /Community directory/);
 	assert.match(view.html, /Serving build/);

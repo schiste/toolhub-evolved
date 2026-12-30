@@ -14,8 +14,9 @@ function dateLabel(value) {
 	return Number.isNaN(date.getTime()) ? t("changelog.unknownDate", "Date unavailable") : formats.release.format(date);
 }
 
-export async function viewChangelog() {
-	const deployments = await readChangelog();
+/** @param {AbortSignal} [signal] */
+export async function viewChangelog(signal) {
+	const deployments = await readChangelog(signal);
 	const rows = deployments
 		.map((deployment) => {
 			const sha = typeof deployment.sha === "string" ? deployment.sha : "";
