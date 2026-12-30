@@ -1,7 +1,9 @@
 {"module":"AUDIT_LEDGER","symbol":"Additional Python callers to verify","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6fzqauqja2ui4p3yvb4cfacvye","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Additional module findings and boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:im7druadchsvttyo2aaob2eba4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #1 — Lifecycle transitions","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q2yfoiqefzzz67j6zf2r3eeydm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #12 — Redundant defensive checks","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a76gv7lbgjvvnbmmhsf6ktt2nu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #14 — Architectural layer boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:75wj54yeo6k2sxwp3bai7ylkxa","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Audit #2 — lifetime and cleanup discovery at 7e0796c","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3auibjz6obnvqab4iyhnula67e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #4 disposition","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:unevhlbx7jx3szmlfz727fqaxy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #7 — Silent failures and error propagation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:uxaandy6rdjs2m5am4au4jqmlq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #7 — backend gates, repairs and review","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:b7jtvhmljep2t3ix5educnd4fy","file":"AUDIT_LEDGER.md"}
@@ -9,12 +11,14 @@
 {"module":"AUDIT_LEDGER","symbol":"Audit #8 — races and concurrency","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:eujlzrlnbak7bvqpehrkz4uub4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #9 — semantic drift, discovery and design at 9772c5b","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:g5z5qrza7id4mqdpnrdra47qiq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Authenticated writes (relative to proxy/backend)","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:waegk76dre4v2c6kgl6hbrjbzu","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Backend","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a3tq5oprip6muuxfboqk6fm6dy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3onadjmrvjztaz5ggdrjaslnbq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3f3ycm52xurynmxqpe6fdu4r4e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend service settings","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aqsrb2jvjg62qkkjgygrtnasaq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:o6atdudpo2qxof4scxd5menn2i","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser (relative to public_html)","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:huasx53yevztmwocxhsawgp3di","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser and production build","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:zrsxnqhr5m7v34q3rcftygospu","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Browser and tooling","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:kcw4algzhfueassmj2m4su2e4e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser condition discovery","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xvewfzsdv2dfgatgn4yljehcoi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser decoding, session sync and graph messages","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:s7u2yu3zlva44o4ksolkbc5zbm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fiy35mzqgvr3pdnpdisxohl6ji","file":"AUDIT_LEDGER.md"}
@@ -52,6 +56,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phases B and C — Browser state","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tc2sivwjhtn32kdb5dljjjwffy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–C — Backend controller and policy boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dqvy2pb4q7hh2ybvebug7i3v5y","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Backend import cycles","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a7y2ap2us3yc75s6lkjonh3ewe","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B–D — Python resource owners","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wgzruizhtmet43mi2it7ctm72m","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — backend admission and settlement","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tppomeyx5f3ktg5kr2trl3sbzy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — browser actions and stale responses","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:i3baqy7pefgige4vl2zremyoxe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — browser policy consistency","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:btwx7wfp7flaes45ts5htnhgiy","file":"AUDIT_LEDGER.md"}
@@ -62,6 +67,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Planner decision before remediation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:yo7zikbxnkhvhl4nxc6z4k5wwi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Private Python helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q6ytkb4xk2jrzgdmavsjmcqtgm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Provider responses and replica records","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:22lwgir3xkuqbad6vdniffi52e","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Proxy entry points","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:w4wghicmepf3a6nopcw3v2ekfe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Python accounts, scripts, projections and write paths","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:uekz7vuca227o3f5bgi6ijnhwa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Python cache decoding, stored records and write callbacks","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:757l4nxsjvi2udya77njksyxaa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Python catalog, source evidence and identity records","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:44qocssrqz3edghnx2puqmptxa","file":"AUDIT_LEDGER.md"}
