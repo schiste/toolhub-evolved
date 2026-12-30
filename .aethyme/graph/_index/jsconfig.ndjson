@@ -6,6 +6,7 @@
 {"module":"jsconfig","symbol":"compilerOptions.module","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:iemkqpfujwocisirbpoka2aqwy","file":"jsconfig.json"}
 {"module":"jsconfig","symbol":"compilerOptions.moduleResolution","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:7pybqtouhiwfpk23r6zdgj5lky","file":"jsconfig.json"}
 {"module":"jsconfig","symbol":"compilerOptions.noEmit","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:txqqjwcfky2lc4arrdsdh2bz24","file":"jsconfig.json"}
+{"module":"jsconfig","symbol":"compilerOptions.noUncheckedIndexedAccess","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:ilqdliddv4axlbwaiqcy5cznk4","file":"jsconfig.json"}
 {"module":"jsconfig","symbol":"compilerOptions.noUnusedLocals","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:euzdlcxtn7migusvpiyec4emdm","file":"jsconfig.json"}
 {"module":"jsconfig","symbol":"compilerOptions.noUnusedParameters","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:shnv4sczjxky42uqmnkazbyb5i","file":"jsconfig.json"}
 {"module":"jsconfig","symbol":"compilerOptions.skipLibCheck","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:ir4zmo3niijdjya3sj36yhgjuu","file":"jsconfig.json"}
