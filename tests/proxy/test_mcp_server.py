@@ -642,3 +642,28 @@ def test_mcp_limits_and_artifact_shape_at_the_boundary():
     assert mcp_server._limit_from({"limit": float("inf")}, 10) == 10
     with pytest.raises(mcp_server._ToolError, match="artifact metadata"):
         mcp_server._artifact_reference({"evolved": []})
+
+
+@pytest.mark.parametrize("artifact", [None, {"evolved": {}}, {"name": "alpha", "description": "tool", "evolved": {}}])
+def test_malformed_artifact_reports_a_tool_error(artifact):
+    from backend import mcp_server
+
+    with pytest.raises(mcp_server._ToolError, match="artifact metadata"):
+        mcp_server._artifact_reference(artifact)
+
+
+def test_invalid_search_rows_report_a_tool_error(monkeypatch):
+    from backend import mcp_server
+
+    monkeypatch.setattr(mcp_server.catalog_read, "search_payload", lambda params: {"results": 1})
+    with pytest.raises(mcp_server._ToolError, match="catalog results"):
+        mcp_server._tool_search_tools({"query": "alpha"})
+
+
+def test_unmatched_summary_reports_a_tool_error(monkeypatch):
+    from backend import mcp_server
+
+    monkeypatch.setattr(mcp_server.catalog_read, "search_payload", lambda params: {"results": []})
+    monkeypatch.setattr(v1_facets, "tool_summaries", lambda *args, **kwargs: [{"name": "unknown"}])
+    with pytest.raises(mcp_server._ToolError, match="tool summary"):
+        mcp_server._tool_search_tools({"query": "alpha"})

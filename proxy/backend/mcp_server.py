@@ -230,19 +230,41 @@ def _limit_from(arguments: dict[str, object], default: int, maximum: int = _MAX_
         return default
 
 
-def _artifact_reference(artifact: dict[str, object]) -> dict[str, object]:
+def _artifact_reference(artifact: object) -> dict[str, object]:
     """Return the identity and MCP resource URI of an approved snapshot."""
-    evolved = artifact.get("evolved")
-    if not isinstance(evolved, dict):
-        msg = "invalid artifact metadata"
+    match artifact:
+        case {
+            "name": str(name),
+            "description": str(description),
+            "evolved": {
+                "artifact_type": str(kind),
+                "artifact_id": str(identifier),
+                "revision": str(revision),
+                "content_sha256": str(digest),
+                "mcp": dict(mcp),
+            },
+        }:
+            return {
+                "name": name,
+                "description": description,
+                "evolved": {
+                    "artifact_type": kind,
+                    "artifact_id": identifier,
+                    "revision": revision,
+                    "content_sha256": digest,
+                    "mcp": mcp,
+                },
+            }
+        case _:
+            msg = "invalid artifact metadata"
+            raise _ToolError(msg)
+
+
+def _search_rows(value: object) -> list[object]:
+    if not isinstance(value, list):
+        msg = "invalid catalog results"
         raise _ToolError(msg)
-    return {
-        "name": artifact["name"],
-        "description": artifact["description"],
-        "evolved": {
-            field: evolved[field] for field in ("artifact_type", "artifact_id", "revision", "content_sha256", "mcp")
-        },
-    }
+    return value
 
 
 def _tool_search_tools(arguments: dict[str, object]) -> dict[str, object]:
@@ -253,14 +275,20 @@ def _tool_search_tools(arguments: dict[str, object]) -> dict[str, object]:
         raise _ToolError(msg)
     limit = _limit_from(arguments, 10)
     payload = catalog_read.search_payload({"q": query, "page_size": limit, "include_facets": "false"})
-    results = payload.get("results") if isinstance(payload, dict) else None
-    matching = {str(r["name"]): r for r in (results or []) if isinstance(r, dict) and r.get("name")}
+    results = _search_rows(payload.get("results"))
+    matching: dict[str, dict[str, object]] = {
+        str(r["name"]): r for r in results if isinstance(r, dict) and r.get("name")
+    }
     tools = v1_facets.tool_summaries(list(matching), matched_by_tool={})
     for tool in tools:
-        related = matching[tool["name"]].get("related_artifacts", [])
+        name = tool.get("name")
+        if not isinstance(name, str) or name not in matching:
+            msg = "invalid tool summary"
+            raise _ToolError(msg)
+        related = _search_rows(matching[name].get("related_artifacts", []))
         if related:
             tool["related_artifacts"] = [_artifact_reference(artifact) for artifact in related[:limit]]
-    artifacts = catalog_read.artifact_search_payload({"q": query, "page_size": limit})["results"]
+    artifacts = _search_rows(catalog_read.artifact_search_payload({"q": query, "page_size": str(limit)}).get("results"))
     # "returned", not "total": a capped page labeled "total" reads as
     # "only N tools exist" to an LLM.
     return {

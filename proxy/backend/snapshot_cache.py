@@ -4,17 +4,15 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from backend import cache_json, db
 from backend.models import ApiCacheMeta
 
 if TYPE_CHECKING:
     from contextlib import AbstractContextManager
-    from typing import Protocol
 
     from sqlalchemy.orm import Session
 
@@ -23,7 +21,12 @@ if TYPE_CHECKING:
         def advisory_lock(self, name: str, *, timeout_seconds: int) -> AbstractContextManager[bool]: ...
 
 
-SnapshotBuilder = Callable[..., dict[str, object]]
+class SnapshotBuilder(Protocol):
+    """Build the public payload from a session and a UTC snapshot time."""
+
+    def __call__(self, session: Session, /, *, now: datetime) -> dict[str, object]:
+        """Return the snapshot derived from this database view and instant."""
+        ...
 
 
 @dataclass(frozen=True)
