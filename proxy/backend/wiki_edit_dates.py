@@ -40,6 +40,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from backend import db, gadget_creation_dates, wiki_replica
+from backend.failure_reporting import report_failure
 from backend.models import UserScriptPage, WikiGadget
 
 if TYPE_CHECKING:
@@ -199,7 +200,8 @@ def backfill_gadgets(
             dates = wiki_replica.gadget_edit_dates_for(
                 address.dbname, section=address.section, user=user, connect=connect
             )
-        except Exception:  # noqa: BLE001, S112 - one wiki's outage must not hide the others
+        except Exception:  # noqa: BLE001 - one wiki's outage must not hide the others
+            report_failure("wiki_edit_dates.backfill_gadgets")
             continue
         written[wiki] = record_gadgets(wiki, dates)
     return written
@@ -224,7 +226,8 @@ def backfill_scripts(
             dates = wiki_replica.script_edit_dates_for(
                 address.dbname, section=address.section, user=user, connect=connect
             )
-        except Exception:  # noqa: BLE001, S112 - one wiki's outage must not hide the others
+        except Exception:  # noqa: BLE001 - one wiki's outage must not hide the others
+            report_failure("wiki_edit_dates.backfill_scripts")
             continue
         written[wiki] = record_scripts(wiki, dates)
     return written

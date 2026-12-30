@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 
 from backend import db, wiki_api, wiki_sources
+from backend.failure_reporting import report_failure
 from backend.models import WikiGadget, utcnow
 from backend.wikimedia_urls import without_format_marks
 
@@ -127,6 +128,7 @@ def _descriptions(
         try:
             payload = request(wiki, "GET", message_params(names[start : start + MESSAGE_BATCH]))
         except Exception:  # noqa: BLE001 - one wiki failing is not the job failing
+            report_failure("gadget_inventory.descriptions")
             return None
         for key, content in wiki_api.messages(payload).items():
             if (name := wanted.get(key.casefold())) is not None:

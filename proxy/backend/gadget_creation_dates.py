@@ -31,6 +31,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from backend import db, wiki_replica
+from backend.failure_reporting import report_failure
 from backend.models import WikiGadget
 
 if TYPE_CHECKING:
@@ -167,7 +168,8 @@ def backfill(
             origins = wiki_replica.gadget_creation_origins_for(
                 address.dbname, section=address.section, user=user, connect=connect
             )
-        except Exception:  # noqa: BLE001, S112 - one wiki's outage must not hide the others
+        except Exception:  # noqa: BLE001 - one wiki's outage must not hide the others
+            report_failure("gadget_creation_dates.backfill")
             continue
         written[wiki] = record(wiki, origins)
     return written

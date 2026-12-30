@@ -40,6 +40,7 @@ from typing import TYPE_CHECKING, Final
 from sqlalchemy import or_, select
 
 from backend import db, userscripts
+from backend.failure_reporting import report_failure
 from backend.models import UserScriptDirectoryEntry, UserScriptPage, utcnow
 
 if TYPE_CHECKING:
@@ -284,6 +285,7 @@ def resolve(
             try:
                 payload = request(wiki, "GET", params(chunk))
             except Exception:  # noqa: BLE001 - one wiki's outage is not this job's failure
+                report_failure("userscript_docs.resolve")
                 stopped = True
                 break
             answered.update(chunk)
