@@ -243,8 +243,20 @@ def test_write_boundary_requires_typed_flags_and_handlers():
         Path("proxy/backend/v1_facets.py"): b"bool(item.get('deprecated'))",
     }
     assert list(check_dead_python.unchecked_ingress(samples)) == [
-        "proxy/backend/v1_write.py:1: replace Any in write boundary",
         "proxy/backend/v1_write.py:2: parse the deprecated flag before writing",
-        "proxy/backend/write_lifecycle.py:1: replace Any in write boundary",
         "proxy/backend/v1_common.py:1: parse the experimental flag before writing",
+        "proxy/backend/v1_write.py:1: narrow dynamic data instead of using Any",
+        "proxy/backend/write_lifecycle.py:1: narrow dynamic data instead of using Any",
+    ]
+
+
+def test_explicit_any_is_rejected_even_with_an_alias():
+    sources = {
+        Path("proxy/task.py"): b"from typing import Any as Value",
+        Path("proxy/types.py"): b"import typing as t\nresult: t.Any",
+        Path("proxy/text.py"): b"label = 'Any value'",
+    }
+    assert list(check_dead_python.unchecked_ingress(sources)) == [
+        "proxy/task.py:1: narrow dynamic data instead of using Any",
+        "proxy/types.py:2: narrow dynamic data instead of using Any",
     ]

@@ -295,12 +295,6 @@ def unchecked_writes(sources):
             continue
         tree = ast.parse(sources[path])
         for node in ast.walk(tree):
-            if module != "v1_common" and (
-                isinstance(node, ast.ImportFrom) and node.module in {"typing", "typing_extensions"}
-                and any(alias.name == "Any" for alias in node.names)
-                or isinstance(node, ast.Attribute) and node.attr == "Any"
-            ):
-                yield f"{path}:{node.lineno}: replace Any in write boundary"
             if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
                 continue
             if node.func.id != "bool" or not node.args:
@@ -325,11 +319,17 @@ def unchecked_ingress(sources):
         if path.parts[0] != "proxy":
             continue
         view = path.name.startswith("v1") and b"get_json" in source
-        if not view and b"ignore" not in source:
-            continue
-        if not view and not re.search(rb"#\s*type:\s*ignore", source):
+        dynamic = b"Any" in source
+        if not view and not dynamic and not re.search(rb"#\s*type:\s*ignore", source):
             continue
         tree = ast.parse(source, type_comments=True)
+        if dynamic:
+            for node in ast.walk(tree):
+                imported = isinstance(node, ast.ImportFrom) and node.module in {"typing", "typing_extensions"}
+                if (imported and any(alias.name == "Any" for alias in node.names)) or (
+                    isinstance(node, ast.Attribute) and node.attr == "Any"
+                ):
+                    yield f"{path}:{node.lineno}: narrow dynamic data instead of using Any"
         for ignored in tree.type_ignores:
             yield f"{path}:{ignored.lineno}: replace suppressed type with narrowing"
         if view:
