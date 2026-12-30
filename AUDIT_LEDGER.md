@@ -25,7 +25,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 
 ## Wave 4 — Latency, CPU and memory
 
-- [ ] #2 Memory leaks and resource cleanup (Yellow)
+- [x] #2 Memory leaks and resource cleanup (Yellow)
 - [ ] #3 Data fetching and sequential I/O (Yellow)
 - [ ] #6 Over-fetching and payload size (Green)
 - [ ] #10 CPU hot spots and render thrashing (Yellow)
@@ -1250,3 +1250,9 @@ Approved narrow policies only. Use pure field and visibility functions for histo
 - Initial verification found a child process preload path failure and a production bundle name collision. Fixed both. The strict shell script hash test, 128 focused cases, 40 CLI and listener cases, 1,684 unit tests (94.86% lines and 84.05% branches) and 45 build cases passed. Diff review preserved the script policy, wire shapes and write ordering.
 - Lint, type, duplication, dependency, spelling and budget checks passed. Of 42 source browser tests, 40 passed initially and two timed out waiting for boot recovery and contributor actions. Both passed on an unchanged focused rerun. All 34 production modules linked and all 16 packed browser checks passed.
 - CodeQL flagged the case-sensitive inline script match in the preflight test at line 93. Both route suites now select scripts through the HTML parser. A mixed-case example also verifies external script exclusion. All 13 route checks passed along with types, lint and dependency checks.
+
+#### Phases B–D — Route lifetimes
+
+- The view gate found 11 sites on the original tree and zero after repairs. Synthetic cases exercise listener, timer and retry cleanup. Three cold scans took 0.62 to 0.76 seconds. The integrated gate ran in 0.37 seconds. It checks syntax and does not prove all runtime paths.
+- Route dispatch captures an abort signal before lazy loading. Navigation releases view readers, graph handles, delayed form work, global listeners and animation frames. A successful retry belongs to the canonical route module for the rest of the session. Failed imports can retry. Author history changes and home effects wait for mount. Diff review checked that shared producers and submitted writes retain their own lifetime and that URLs and API shapes are unchanged.
+- The initial unit suite caught a missing mutation test assignment and an outdated changelog assertion. Added the route helper to the router group and verified that the changelog passes its signal to the read. All 1,705 unit tests then passed (94.98% lines, 84.05% branches), along with 45 build tests, 42 source and 16 packed browser tests. All 34 packed modules linked. Types, lint, dependency, duplication, spelling, formatting and budgets passed. The scheduled mutation campaign was not run locally.

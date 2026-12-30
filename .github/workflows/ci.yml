@@ -72,6 +72,7 @@ jobs:
               run: |
                   time node tools/check-browser-resources.mjs
                   time node tools/check-transport-lifetime.mjs
+                  time node tools/check-view-resources.mjs
             - name: Check browser lifecycle states
               run: time node tools/check-browser-lifecycles.mjs
             - name: Check browser architecture
