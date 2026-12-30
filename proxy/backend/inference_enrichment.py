@@ -62,10 +62,11 @@ import json
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import timedelta
 from hashlib import sha256
 from itertools import zip_longest
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 import requests
 from sqlalchemy import case, func, or_, select
@@ -369,7 +370,10 @@ def build_prompt(  # noqa: PLR0913 - one parameter per thing a prompt is made of
     )
 
 
-def payload_for(model: str, candidate: Candidate) -> dict[str, Any]:
+_ChatPayload = dict[str, str | float | list[dict[str, str]]]
+
+
+def payload_for(model: str, candidate: Candidate) -> _ChatPayload:
     """Return the OpenAI-compatible chat body for one candidate.
 
     `max_tokens` is summed from the fields actually asked for rather than fixed
@@ -434,11 +438,11 @@ class Checked(NamedTuple):
     the rule that actually refused the value.
     """
 
-    value: Any
+    value: object
     reason: str = ""
 
 
-def _description(value: object) -> Checked:
+def _description(value: object, _source: str = "") -> Checked:
     if value is None:
         return Checked("", "absent or null in the reply")
     if not isinstance(value, str):
@@ -454,7 +458,7 @@ def _description(value: object) -> Checked:
     return Checked(text)
 
 
-def _keywords(value: object) -> Checked:
+def _keywords(value: object, _source: str = "") -> Checked:
     if value is None:
         return Checked([], "absent or null in the reply")
     if not isinstance(value, list):
@@ -477,7 +481,7 @@ def _keywords(value: object) -> Checked:
     return Checked(found)
 
 
-def _audiences(value: object) -> Checked:
+def _audiences(value: object, _source: str = "") -> Checked:
     """Keep the audiences that are both in the vocabulary and worth publishing.
 
     Two filters rather than one, and the order matters. A value outside
@@ -506,7 +510,7 @@ def _audiences(value: object) -> Checked:
     return Checked(kept)
 
 
-def _available_ui_languages(value: object) -> Checked:
+def _available_ui_languages(value: object, _source: str = "") -> Checked:
     """Keep the language codes a tool's own interface is written in.
 
     Every language, not one: a script with a table keyed on `wgUserLanguage`
@@ -610,7 +614,7 @@ class Field(NamedTuple):
     """
 
     name: str
-    validate: Callable[[object], Checked]
+    validate: Callable[[object, str], Checked]
     request: Callable[[], str]
     #: Room for this answer in `max_tokens`. Summed over what a prompt asks, so
     #: a row that needs one field is not charged for three.
@@ -696,7 +700,7 @@ def missing_fields(lane: str, asked: str | None) -> tuple[str, ...]:
     return tuple(name for name in lane_fields(lane) if name not in already)
 
 
-def check(parsed: dict[str, Any] | None, fields: Sequence[str], source: str = "") -> dict[str, Checked]:
+def check(parsed: dict[str, object] | None, fields: Sequence[str], source: str = "") -> dict[str, Checked]:
     """Run the shape rules for exactly the fields that were asked for.
 
     Split from `accept` so a caller that needs to say why a reply produced
@@ -710,11 +714,11 @@ def check(parsed: dict[str, Any] | None, fields: Sequence[str], source: str = ""
         if field is None:
             continue
         value = (parsed or {}).get(name)
-        verdicts[name] = field.validate(value, source) if field.needs_source else field.validate(value)
+        verdicts[name] = field.validate(value, source if field.needs_source else "")
     return verdicts
 
 
-def accept(parsed: dict[str, Any] | None, fields: Sequence[str], source: str = "") -> dict[str, Any]:
+def accept(parsed: dict[str, object] | None, fields: Sequence[str], source: str = "") -> dict[str, object]:
     """Return only the fields that survive shape validation.
 
     A field that fails validation is simply absent, which the projection reads
@@ -1022,7 +1026,7 @@ class Outcome(NamedTuple):
     """What came of asking about one page: the accepted fields, or why none were."""
 
     status: str
-    accepted: dict[str, Any]
+    accepted: dict[str, object]
     detail: str = ""
     # The reply itself, where `detail` says part of it was refused. Empty when
     # nothing was: a fully accepted answer is already stored, as `accepted`, and
@@ -1092,7 +1096,7 @@ def _counts() -> dict[str, int]:
 
 def _ask(
     candidate: Candidate,
-    ask: Callable[[dict[str, Any]], object],
+    ask: Callable[[_ChatPayload], object],
     *,
     model: str,
 ) -> Outcome:
@@ -1136,7 +1140,7 @@ def _ask(
 def ask_one(
     session: Session,
     candidate: Candidate,
-    ask: Callable[[dict[str, Any]], object],
+    ask: Callable[[_ChatPayload], object],
     *,
     model: str,
     counts: dict[str, int],
@@ -1155,7 +1159,7 @@ def ask_one(
 
 def infer(
     session: Session,
-    ask: Callable[[dict[str, Any]], object],
+    ask: Callable[[_ChatPayload], object],
     *,
     model: str,
     limit: int = BATCH,
@@ -1174,7 +1178,16 @@ def infer(
     return counts
 
 
-def liftwing_caller() -> Callable[[dict[str, Any]], object]:
+@dataclass
+class _LiftWingCaller:
+    request: Callable[[_ChatPayload], object]
+    close: Callable[[], None]
+
+    def __call__(self, payload: _ChatPayload) -> object:
+        return self.request(payload)
+
+
+def liftwing_caller() -> _LiftWingCaller:
     """Return an `ask` bound to the configured Lift Wing endpoint.
 
     Reuses `digests.clean_liftwing_endpoint`, which is the allowlist that keeps
@@ -1213,7 +1226,7 @@ def liftwing_caller() -> Callable[[dict[str, Any]], object]:
     sessions: set[requests.Session] = set()
     sessions_lock = threading.Lock()
 
-    def ask(payload: dict[str, Any]) -> object:
+    def ask(payload: _ChatPayload) -> object:
         http = getattr(local, "session", None)
         if http is None:
             http = local.session = requests.Session()
@@ -1238,9 +1251,8 @@ def liftwing_caller() -> Callable[[dict[str, Any]], object]:
 
     # `sweep()` keeps the public callable shape for existing callers while
     # retaining an explicit cleanup hook for the worker-owned sessions.
-    ask.close = close_sessions
 
-    return ask
+    return _LiftWingCaller(ask, close_sessions)
 
 
 def configured_model() -> str:
@@ -1274,7 +1286,7 @@ def _interleave(scripts: list[Candidate], gadgets: list[Candidate]) -> list[Cand
     return merged
 
 
-def sweep(limit: int = BATCH, *, budget: run_budget.Budget | None = None) -> dict[str, Any]:
+def sweep(limit: int = BATCH, *, budget: run_budget.Budget | None = None) -> dict[str, object]:
     """Run one enrichment pass and return counts plus stored coverage.
 
     Waves rather than a single `map` over every candidate. A wave is

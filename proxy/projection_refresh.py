@@ -10,7 +10,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypeVar
 
 import account_sync
 import catalog_sync
@@ -38,7 +38,7 @@ from backend.models import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
 RUN_META_KEY = "projection_refresh_last_run"
 IDENTITY_META_KEY = "identity_projection_input_v2"
@@ -73,11 +73,11 @@ class ProjectionRefreshDeferredError(RuntimeError):
     """Raised when a required input or the identity writer is not ready."""
 
 
-def _iso(value: Any) -> str | None:  # noqa: ANN401 - datetime helper
+def _iso(value: datetime | None) -> str | None:
     return value.isoformat(timespec="seconds") + "Z" if value is not None else None
 
 
-def _persist(payload: dict[str, Any]) -> None:
+def _persist(payload: dict[str, object]) -> None:
     with db.session_scope() as session:
         row = session.get(ApiCacheMeta, RUN_META_KEY)
         if row is None:
@@ -87,7 +87,7 @@ def _persist(payload: dict[str, Any]) -> None:
         row.updated_at = utcnow()
 
 
-def _fresh(completed_at: Any, cutoff: Any, status: str | None) -> bool:  # noqa: ANN401
+def _fresh(completed_at: datetime | None, cutoff: datetime, status: str | None) -> bool:
     return completed_at is not None and completed_at >= cutoff and status == "idle"
 
 
@@ -106,7 +106,7 @@ def _sync_plan(max_age_seconds: int, *, force: bool) -> dict[str, bool]:
         }
 
 
-def _run_catalog_sync() -> dict[str, Any]:
+def _run_catalog_sync() -> Mapping[str, object]:
     """Share the catalog writer lock with scheduled sync and integrity jobs."""
     with db.advisory_lock("toolhub-evolved:catalog-sync") as acquired:
         if not acquired:
@@ -114,12 +114,12 @@ def _run_catalog_sync() -> dict[str, Any]:
         return catalog_sync.run()
 
 
-def _parallel_sync(plan: dict[str, bool]) -> dict[str, dict[str, Any]]:
-    tasks: dict[str, Callable[[], dict[str, Any]]] = {
+def _parallel_sync(plan: dict[str, bool]) -> dict[str, dict[str, object]]:
+    tasks: dict[str, Callable[[], Mapping[str, object]]] = {
         "toolhubAccounts": account_sync.run_complete,
         "toolforgeAccounts": toolforge_account_sync.run,
     }
-    results: dict[str, dict[str, Any]] = {
+    results: dict[str, dict[str, object]] = {
         name: {"status": "fresh", "cacheHit": True} for name, should_run in plan.items() if not should_run
     }
     with ThreadPoolExecutor(max_workers=PARALLEL_SYNC_WORKERS, thread_name_prefix="projection-sync") as executor:
@@ -160,7 +160,7 @@ def _identity_is_current(fingerprint: str, *, force: bool) -> bool:
         return row is not None and row.value == fingerprint
 
 
-def _drain_canonical_retirements() -> dict[str, Any]:
+def _drain_canonical_retirements() -> Mapping[str, object]:
     """Retire queued people under the lock every other person writer respects.
 
     `drain_queue` writes the same tables `_publish_identity_projection` does,
@@ -180,7 +180,7 @@ def _drain_canonical_retirements() -> dict[str, Any]:
         return people_reconcile.drain_queue(reason="canonical_retired")
 
 
-def _publish_identity_projection(fingerprint: str, *, changed_since: datetime) -> dict[str, Any]:
+def _publish_identity_projection(fingerprint: str, *, changed_since: datetime) -> dict[str, object]:
     with db.advisory_lock("toolhub-evolved:people-reconcile") as acquired:
         if not acquired:
             reason = "identity publication already running"
@@ -209,56 +209,68 @@ def _publish_identity_projection(fingerprint: str, *, changed_since: datetime) -
     return {"status": "published", "published": True, "people": people}
 
 
-def _timed(call: Callable[[], Any]) -> tuple[Any, int]:
+def _statistics_metrics(statistics: dict[str, object]) -> dict[str, object]:
+    catalog = statistics["catalog"]
+    if not isinstance(catalog, dict):
+        message = "catalog summary must be an object"
+        raise TypeError(message)
+    return {"generatedAt": statistics["generatedAt"], "totalTools": catalog["totalTools"]}
+
+
+_Result = TypeVar("_Result")
+
+
+def _timed(call: Callable[[], _Result]) -> tuple[_Result, int]:
     started = time.monotonic()
     return call(), round((time.monotonic() - started) * 1000)
 
 
 def run(  # noqa: PLR0915 - orchestration stages are reported separately
     *, force: bool = False, full_sources: bool = False, max_age_seconds: int = DEFAULT_MAX_AGE_SECONDS
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Refresh inputs concurrently, then atomically publish one derived graph."""
     started_at = utcnow()
-    report: dict[str, Any] = {
+    stages: dict[str, dict[str, object]] = {}
+    report: dict[str, object] = {
         "status": "running",
         "startedAt": _iso(started_at),
         "failurePhase": "setup",
-        "stages": {},
+        "stages": stages,
     }
     try:
         _persist(report)
         report["failurePhase"] = "parallel-sync"
         plan = _sync_plan(max_age_seconds, force=force)
         sync, duration = _timed(lambda: _parallel_sync(plan))
-        report["stages"]["parallelSync"] = {"durationMs": duration, "plan": plan, "results": sync}
+        stages["parallelSync"] = {"durationMs": duration, "plan": plan, "results": sync}
         _persist(report)
 
         report["failurePhase"] = "canonical-retirements"
         retirements, duration = _timed(_drain_canonical_retirements)
-        report["stages"]["retirements"] = {"durationMs": duration, "metrics": retirements}
+        stages["retirements"] = {"durationMs": duration, "metrics": retirements}
 
         report["failurePhase"] = "identity-publication"
         fingerprint = _identity_fingerprint()
         identity_marker = _identity_marker()
         changed_since = identity_marker.updated_at if identity_marker is not None else EARLIEST_IDENTITY_CHANGE
         if _identity_is_current(fingerprint, force=force):
-            identity: dict[str, Any] = {"status": "fresh", "published": False, "cacheHit": True}
+            identity: dict[str, object] = {"status": "fresh", "published": False, "cacheHit": True}
             duration = 0
         else:
             identity, duration = _timed(lambda: _publish_identity_projection(fingerprint, changed_since=changed_since))
             identity["cacheHit"] = False
-        report["stages"]["identityProjection"] = {"durationMs": duration, "metrics": identity}
+        stages["identityProjection"] = {"durationMs": duration, "metrics": identity}
 
         if full_sources:
             report["failurePhase"] = "full-source-audit"
             sources, duration = _timed(source_attestations.refresh_full_batched)
-            report["stages"]["fullSourceAudit"] = {"durationMs": duration, "metrics": sources}
+            stages["fullSourceAudit"] = {"durationMs": duration, "metrics": sources}
 
         report["failurePhase"] = "statistics"
         statistics, duration = _timed(lambda: catalog_statistics.snapshot(force=True))
-        report["stages"]["statistics"] = {
+        stages["statistics"] = {
             "durationMs": duration,
-            "metrics": {"generatedAt": statistics["generatedAt"], "totalTools": statistics["catalog"]["totalTools"]},
+            "metrics": _statistics_metrics(statistics),
         }
         # Coverage reads the projections this run just rewrote. Rebuilding it
         # here, rather than leaving it to the first request that finds the cached
@@ -266,7 +278,7 @@ def run(  # noqa: PLR0915 - orchestration stages are reported separately
         # path -- the same trade the statistics snapshot above makes.
         report["failurePhase"] = "coverage"
         coverage, duration = _timed(catalog_coverage.refresh)
-        report["stages"]["coverage"] = {"durationMs": duration, "metrics": coverage}
+        stages["coverage"] = {"durationMs": duration, "metrics": coverage}
 
         report["status"] = "completed"
         report["failurePhase"] = None
@@ -277,7 +289,7 @@ def run(  # noqa: PLR0915 - orchestration stages are reported separately
         report["failurePhase"] = None
         report["reason"] = str(error)[:2000]
     except Exception as error:
-        report.update(job_runner.publish_failure("projection-refresh", report["failurePhase"], error))
+        report.update(job_runner.publish_failure("projection-refresh", str(report["failurePhase"]), error))
         raise
     finally:
         report["completedAt"] = _iso(utcnow())

@@ -414,3 +414,15 @@ def test_projection_refresh_defers_a_contended_identity_writer(monkeypatch):
     assert report["reason"] == "identity publication already running"
     with db.session_scope() as session:
         assert session.get(ApiCacheMeta, projection_refresh.IDENTITY_META_KEY) is None
+
+
+def test_timed_preserves_the_original_result_shape():
+    result = {"status": "fresh", "counts": [1, 2]}
+    returned, elapsed = projection_refresh._timed(lambda: result)
+    assert returned is result
+    assert isinstance(elapsed, int)
+
+
+def test_statistics_stage_rejects_non_object_catalog():
+    with pytest.raises(TypeError, match="catalog"):
+        projection_refresh._statistics_metrics({"generatedAt": "", "catalog": []})

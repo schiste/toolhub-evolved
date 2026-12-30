@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from typing import Any
+from typing import TypedDict
 from urllib.parse import quote
 
 from sqlalchemy import func, select
@@ -62,7 +62,7 @@ def _existing_user(username: str) -> User:
         )
 
 
-def _official_tool(tool_name: str) -> dict[str, Any]:
+def _official_tool(tool_name: str) -> dict[str, object]:
     payload = toolhub.public_api_get(f"/api/tools/{quote(tool_name, safe='')}/")
     if not isinstance(payload, dict) or payload.get("name") != tool_name:
         msg = f"Refusing to run scoped enrichment: official tool {tool_name!r} was not found."
@@ -70,7 +70,16 @@ def _official_tool(tool_name: str) -> dict[str, Any]:
     return payload
 
 
-def _candidate(tool: dict[str, Any], *, toolforge_name: str, username: str) -> dict[str, dict[str, Any]]:
+class _Candidate(TypedDict):
+    tool: dict[str, object]
+    matchedAuthorNames: list[str]
+    claimAuthorNames: list[str]
+    searchTerms: list[str]
+    evidenceUrl: str
+    evidencePayload: dict[str, object]
+
+
+def _candidate(tool: dict[str, object], *, toolforge_name: str, username: str) -> dict[str, _Candidate]:
     tool_name = str(tool.get("name") or "").strip()
     # Toolforge membership proves the operator account, not the canonical
     # display author stored on the Toolhub record.
@@ -91,7 +100,7 @@ def _candidate(tool: dict[str, Any], *, toolforge_name: str, username: str) -> d
     }
 
 
-def _record_scoped_claims(user: User, tool_name: str, entry: dict[str, Any]) -> list[dict[str, Any]]:
+def _record_scoped_claims(user: User, tool_name: str, entry: _Candidate) -> list[dict[str, object]]:
     author_provider = AuthorNameProvider()
     toolforge_provider = ToolforgeMaintainerProvider()
     author_names = entry["matchedAuthorNames"]
@@ -126,7 +135,7 @@ def _record_scoped_claims(user: User, tool_name: str, entry: dict[str, Any]) -> 
         return [claim_payload(row) for row in rows]
 
 
-def _public_maintainer_summary(tool_name: str, tool: dict[str, Any]) -> dict[str, Any]:
+def _public_maintainer_summary(tool_name: str, tool: dict[str, object]) -> dict[str, object]:
     with db.session_scope() as s:
         metadata_edges = maintainer_index.replace_toolhub_metadata_edges(s, tool_name, tool)
         claim_edges = maintainer_index.sync_author_claim_edges(s, tool_names=[tool_name])
@@ -167,23 +176,25 @@ def _public_maintainer_summary(tool_name: str, tool: dict[str, Any]) -> dict[str
 
 def _scoped_claim_count(tool_name: str, user_id: int) -> int:
     with db.session_scope() as s:
-        return s.scalar(
+        return s.execute(
             select(func.count())
             .select_from(ToolAuthorClaim)
             .where(
                 ToolAuthorClaim.tool_name == tool_name,
                 ToolAuthorClaim.user_id == user_id,
             )
-        )
+        ).scalar_one()
 
 
-def _run(username: str, tool_name: str, toolforge_name: str) -> dict[str, Any]:
+def _run(username: str, tool_name: str, toolforge_name: str) -> dict[str, object]:
     _configure_database()
     user = _existing_user(username)
     tool = _official_tool(tool_name)
     candidates = _candidate(tool, toolforge_name=toolforge_name, username=user.username)
     claims = _record_scoped_claims(user, tool_name, candidates[tool_name])
-    discoveries_by_tool = toolinfo_discovery.ensure_pending_for_candidates(candidates)
+    discoveries_by_tool = toolinfo_discovery.ensure_pending_for_candidates(
+        {name: dict(entry) for name, entry in candidates.items()}
+    )
     sources_by_tool = toolinfo_sources.sources_for_tools([tool_name])
     maintainer_payload = _public_maintainer_summary(tool_name, tool)
     verified_claims = [claim for claim in claims if claim.get("isVerified")]
