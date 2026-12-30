@@ -154,3 +154,8 @@ def test_still_accepts_the_spaced_form_of_a_run_together_handle():
 def test_refuses_an_empty_half_of_the_pair():
     assert _accept(real_name="   ") is False
     assert _accept(matched_username="") is False
+
+
+def test_malformed_expiry_is_not_current_authority():
+    rows = [{"type": "record_owner", "status": "verified", "expires_at": "never"}]
+    assert people_policy.viewer_action_audience(rows, checked_at=utcnow()) == people_policy.VIEWER_AUDIENCE_CONTRIBUTOR

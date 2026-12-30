@@ -4,11 +4,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from datetime import datetime
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-    from datetime import datetime
 
 ACTION_AUTO_LINK = "auto_link"
 ACTION_CANDIDATE = "candidate"
@@ -214,7 +214,7 @@ def relationship_basis(role: str, method: str) -> str:
 
 
 def viewer_action_audience(
-    relationships: Iterable[Mapping[str, Any]],
+    relationships: Iterable[Mapping[str, object]],
     *,
     checked_at: datetime,
 ) -> str:
@@ -222,7 +222,8 @@ def viewer_action_audience(
     current_roles = {
         str(row.get("type") or "")
         for row in relationships
-        if row.get("status") == "verified" and (row.get("expires_at") is None or row["expires_at"] > checked_at)
+        if row.get("status") == "verified"
+        and ((expiry := row.get("expires_at")) is None or (isinstance(expiry, datetime) and expiry > checked_at))
     }
     if "record_owner" in current_roles:
         return VIEWER_AUDIENCE_RECORD_AUTHORITY

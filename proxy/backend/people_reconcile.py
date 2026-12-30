@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.dialects.mysql import insert as mysql_insert
@@ -45,7 +45,10 @@ from backend.public_identity import PublicIdentityResolver
 from backend.sync import AUTHOR_CLAIM_VERIFIED
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from sqlalchemy.orm import Session
+    from sqlalchemy.sql import Select
 
 MODE_DRY_RUN = "dry-run"
 MODE_APPLY = "apply"
@@ -81,7 +84,7 @@ class PersonReconciliationError(ValueError):
     """Invalid reconciliation mode."""
 
 
-def _clean(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - untrusted stored data
+def _clean(value: object, limit: int = 255) -> str:
     return str(value or "").strip()[:limit]
 
 
@@ -105,13 +108,13 @@ def enqueue_tool_names_in_session(s: Session, tool_names: list[str], *, reason: 
             )
         )
     elif dialect == "sqlite":
-        statement = sqlite_insert(PersonReconciliationQueue).values(rows)
+        sqlite_statement = sqlite_insert(PersonReconciliationQueue).values(rows)
         s.execute(
-            statement.on_conflict_do_update(
+            sqlite_statement.on_conflict_do_update(
                 index_elements=[PersonReconciliationQueue.tool_name],
                 set_={
-                    "reason": statement.excluded.reason,
-                    "enqueued_at": statement.excluded.enqueued_at,
+                    "reason": sqlite_statement.excluded.reason,
+                    "enqueued_at": sqlite_statement.excluded.enqueued_at,
                     "next_attempt_at": None,
                     "last_error": None,
                 },
@@ -147,7 +150,7 @@ def _reconcile_tool(s: Session, name: str, *, retired: bool = False) -> None:
     people_index.resolve_tool_relationships(s, name)
 
 
-def _same_evidence_query(row: ToolRelationshipEvidence, target_person_id: int) -> Any:  # noqa: ANN401
+def _same_evidence_query(row: ToolRelationshipEvidence, target_person_id: int) -> Select[ToolRelationshipEvidence]:
     return select(ToolRelationshipEvidence).where(
         ToolRelationshipEvidence.tool_name == row.tool_name,
         ToolRelationshipEvidence.person_id == target_person_id,
@@ -382,7 +385,7 @@ def _candidate_source_people(s: Session) -> list[Person]:
     if not people:
         return []
     person_ids = {person.id for person in people}
-    latest_mappings: dict[int, PersonReconciliationMapping] = {}
+    latest_mappings: dict[int | None, PersonReconciliationMapping] = {}
     mappings = s.execute(
         select(PersonReconciliationMapping)
         .where(
@@ -391,8 +394,8 @@ def _candidate_source_people(s: Session) -> list[Person]:
         )
         .order_by(PersonReconciliationMapping.id.desc())
     ).scalars()
-    for mapping in mappings:
-        latest_mappings.setdefault(mapping.source_person_id, mapping)
+    for candidate in mappings:
+        latest_mappings.setdefault(candidate.source_person_id, candidate)
     structured_evidence_people = {
         person_id
         for (person_id,) in s.execute(
@@ -542,18 +545,19 @@ def _record_stable_identity_conflict(
             PersonReconciliationConflict.status == "pending",
         )
     ).scalar_one_or_none()
-    details = {
+    owner_ids = {namespace: s.get_one(Person, owner).public_id for namespace, owner in owners.items()}
+    details: dict[str, object] = {
         "reason": "Cross-system stable identifiers currently resolve to different people.",
         "identity": _account_evidence(account),
         "toolforgeUidNumber": toolforge_uid_number,
-        "stableIdentifierOwners": {namespace: s.get(Person, owner).public_id for namespace, owner in owners.items()},
+        "stableIdentifierOwners": owner_ids,
     }
-    if toolhub_owner := owners.get(people_index.NS_TOOLHUB_USER_ID):
-        details["toolhubPersonId"] = s.get(Person, toolhub_owner).public_id
-    if wikimedia_owner := owners.get(people_index.NS_WIKIMEDIA_GLOBAL_USER_ID):
-        details["wikimediaPersonId"] = s.get(Person, wikimedia_owner).public_id
-    if toolforge_owner := owners.get(people_index.NS_TOOLFORGE_UID_NUMBER):
-        details["toolforgePersonId"] = s.get(Person, toolforge_owner).public_id
+    if owners.get(people_index.NS_TOOLHUB_USER_ID):
+        details["toolhubPersonId"] = owner_ids[people_index.NS_TOOLHUB_USER_ID]
+    if owners.get(people_index.NS_WIKIMEDIA_GLOBAL_USER_ID):
+        details["wikimediaPersonId"] = owner_ids[people_index.NS_WIKIMEDIA_GLOBAL_USER_ID]
+    if owners.get(people_index.NS_TOOLFORGE_UID_NUMBER):
+        details["toolforgePersonId"] = owner_ids[people_index.NS_TOOLFORGE_UID_NUMBER]
     if conflict is None:
         s.add(
             PersonReconciliationConflict(
@@ -575,7 +579,7 @@ def _record_stable_identity_conflict(
     return True
 
 
-def _conflict_changed(conflict: PersonReconciliationConflict, details: dict[str, Any]) -> bool:
+def _conflict_changed(conflict: PersonReconciliationConflict, details: dict[str, object]) -> bool:
     """Whether what the conflict says has moved since it was last written."""
     return (conflict.details if isinstance(conflict.details, dict) else {}) != details
 
@@ -590,7 +594,7 @@ def _record_conflict_sighting(
     conflict: PersonReconciliationConflict,
     *,
     run_id: int,
-    details: dict[str, Any],
+    details: dict[str, object],
     now: datetime,
     deferred: list[int] | None,
 ) -> None:
@@ -692,7 +696,7 @@ def _record_account_binding_conflicts(
                 PersonReconciliationConflict.status == "pending",
             )
         ).scalar_one_or_none()
-        details = {
+        details: dict[str, object] = {
             "reason": "Immutable provider identifiers currently resolve to different people.",
             "provider": row.provider,
             "externalId": row.external_id,
@@ -787,7 +791,7 @@ def _upsert_mapping(  # noqa: PLR0913 - the mapping's audit fields stay explicit
     source: Person,
     target: Person,
     decision: people_policy.IdentityDecision,
-    evidence: dict[str, Any],
+    evidence: dict[str, object],
 ) -> tuple[PersonReconciliationMapping, bool]:
     """Record one durable mapping from a policy decision, reusing any existing row.
 
@@ -870,7 +874,7 @@ def _resolve_registry_candidate_batch(
     *,
     provider: public_identity.WikimediaIdentityProvider,
     label_limit: int,
-    sleep: Any,  # noqa: ANN401 - injected for deterministic tests
+    sleep: Callable[[float], None],
 ) -> tuple[list[tuple[str, public_identity.WikimediaIdentity | None]], str]:
     """Finish every registry request before the reconciliation write phase."""
     batch, cursor = _registry_label_batch(s, limit=label_limit)
@@ -888,7 +892,7 @@ def resolve_remote_batches(
     registry_provider: public_identity.WikimediaIdentityProvider | None = None,
     candidate_label_limit: int = DEFAULT_CANDIDATE_LABEL_LIMIT,
     registry_label_limit: int = 0,
-    sleep: Any = time.sleep,  # noqa: ANN401 - injected for deterministic tests
+    sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[
     list[tuple[ToolhubAccountProjection, list[Person], public_identity.ResolvedPublicIdentity | None]],
     tuple[list[tuple[str, public_identity.WikimediaIdentity | None]], str],
@@ -920,7 +924,7 @@ def discover_registry_candidates(
     *,
     provider: public_identity.WikimediaIdentityProvider | None = None,
     label_limit: int = DEFAULT_REGISTRY_LABEL_LIMIT,
-    sleep: Any = time.sleep,  # noqa: ANN401 - injected for deterministic tests
+    sleep: Callable[[float], None] = time.sleep,
     resolved_batch: tuple[list[tuple[str, public_identity.WikimediaIdentity | None]], str] | None = None,
 ) -> dict[str, int]:
     """Record identities for handle-shaped labels a public registry confirms.
@@ -1248,7 +1252,17 @@ def reconverge_in_chunks(
     return {"examined": examined, "promoted": promoted, "tools": len(tools)}
 
 
-def build_plan(s: Session) -> dict[str, Any]:
+class ReconciliationPlan(TypedDict):
+    """Snapshot of the tool universe and scan counts before a run."""
+
+    toolNames: list[str]
+    peopleScanned: int
+    evidenceScanned: int
+    relationshipsScanned: int
+    ambiguousDisplayNameClusters: int
+
+
+def build_plan(s: Session) -> ReconciliationPlan:
     cached_tools = {row[0] for row in s.execute(select(CanonicalToolCache.tool_name)).all()}
     claim_tools = {row[0] for row in s.execute(select(ToolAuthorClaim.tool_name).distinct()).all()}
     evidence_tools = {row[0] for row in s.execute(select(ToolRelationshipEvidence.tool_name).distinct()).all()}
@@ -1273,7 +1287,7 @@ def run(  # noqa: PLR0913, PLR0915 - explicit providers keep reconciliation dete
     sync_accounts: bool = True,
     refresh_sources: bool = True,
     reconverge_limit: int = DEFAULT_RECONVERGE_LIMIT,
-    source_changes_since: Any | None = None,  # noqa: ANN401 - persisted naive datetime
+    source_changes_since: datetime | None = None,
     resolved_identity_candidates: list[
         tuple[ToolhubAccountProjection, list[Person], public_identity.ResolvedPublicIdentity | None]
     ]
@@ -1281,7 +1295,7 @@ def run(  # noqa: PLR0913, PLR0915 - explicit providers keep reconciliation dete
     resolved_registry_candidates: tuple[list[tuple[str, public_identity.WikimediaIdentity | None]], str] | None = None,
     user_space_result: dict[str, int] | None = None,
     deferred_conflict_refreshes: list[int] | None = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Audit or rebuild Toolhub-backed evidence and local people projections.
 
     Pass `deferred_conflict_refreshes` to collect the ids of conflicts that were
