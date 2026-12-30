@@ -34,9 +34,10 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import or_
 
-from backend import db, wiki_replica
+from backend import wiki_replica
 from backend.failure_reporting import report_failure
 from backend.models import UserScriptPage
+from backend.wiki_origin_batches import record_origins
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -97,24 +98,8 @@ def apply_origins(rows: Sequence[UserScriptPage], origins: Mapping[str, wiki_rep
 
 
 def record(wiki: str, origins: Mapping[str, wiki_replica.PageOrigin]) -> int:
-    """Write `origins` onto every page of one wiki still missing part of one.
-
-    Paged by id, not by re-asking what is still blank. A page the replica has no
-    row for -- deleted since the sweep saw it, or moved -- stays blank forever,
-    and would come back in every batch of a "what is still missing" loop; the
-    loop would then never end. Advancing past the last id seen cannot repeat.
-    """
-    if not origins:
-        return 0
-    written = 0
-    after = 0
-    while True:
-        with db.session_scope() as session:
-            rows = pending(session, wiki, after)
-            if not rows:
-                return written
-            after = rows[-1].id
-            written += apply_origins(rows, origins)
+    """Write `origins` onto every page of one wiki still missing part of one."""
+    return record_origins(wiki, origins, pending, apply_origins)
 
 
 def backfill(

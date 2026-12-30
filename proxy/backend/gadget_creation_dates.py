@@ -30,9 +30,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from backend import db, wiki_replica
+from backend import wiki_replica
 from backend.failure_reporting import report_failure
 from backend.models import WikiGadget
+from backend.wiki_origin_batches import record_origins
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -123,24 +124,8 @@ def apply_origins(rows: Sequence[WikiGadget], origins: Mapping[str, wiki_replica
 
 
 def record(wiki: str, origins: Mapping[str, wiki_replica.PageOrigin]) -> int:
-    """Write creation dates and authors onto one wiki's gadgets. Returns how many moved.
-
-    Paged by id rather than by re-asking which rows are still blank. A gadget
-    whose code the replica has no row for -- deleted, or living on another wiki
-    -- stays blank, and would come back in every batch of a "what is missing"
-    loop, which would then never end.
-    """
-    if not origins:
-        return 0
-    written = 0
-    after = 0
-    while True:
-        with db.session_scope() as session:
-            rows = pending(session, wiki, after)
-            if not rows:
-                return written
-            after = rows[-1].id
-            written += apply_origins(rows, origins)
+    """Write creation dates and authors onto one wiki's gadgets. Returns how many moved."""
+    return record_origins(wiki, origins, pending, apply_origins)
 
 
 def backfill(
