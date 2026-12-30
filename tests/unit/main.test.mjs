@@ -294,6 +294,31 @@ test("API cache refresh coalesces behind an in-flight route render", async () =>
 	}
 });
 
+test("a scheduled refresh waits for an auth render that starts before its deadline", async () => {
+	vi.useFakeTimers();
+	const previousPath = window.location.pathname + window.location.search;
+	const pending = Promise.withResolvers();
+	try {
+		window.history.replaceState({}, "", "/my-tools");
+		window.dispatchEvent(new window.Event("popstate"));
+		await Promise.resolve();
+		vi.clearAllMocks();
+		document.dispatchEvent(new CustomEvent("toolhub:api-cache-refresh", { detail: { state: "success" } }));
+		router.render.mockReturnValueOnce(pending.promise);
+		authRenderCb();
+		vi.advanceTimersByTime(200);
+		assert.equal(router.render.mock.calls.length, 1);
+		pending.resolve();
+		await Promise.resolve();
+		vi.advanceTimersByTime(150);
+		assert.equal(router.render.mock.calls.length, 2);
+	} finally {
+		pending.resolve();
+		window.history.replaceState({}, "", previousPath || "/");
+		vi.useRealTimers();
+	}
+});
+
 test("server-background cache refresh events show a brief refresh toast", () => {
 	vi.useFakeTimers();
 	try {

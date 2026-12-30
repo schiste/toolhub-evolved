@@ -34,6 +34,7 @@ import { initIconFallbacks } from "./lib/organisms/icon-fallbacks.js";
 import { clearIssueContext, initIssueDrawer, syncIssueReportTrigger } from "./lib/organisms/issue-drawer.js";
 import { closeWhatsNew, initWhatsNew, renderWhatsNew } from "./lib/organisms/whats-new.js";
 import { closeLangMenu, renderLangPicker, showLangNote, toggleLangMenu } from "./lib/organisms/langpicker.js";
+import { createRefreshScheduler } from "./lib/core/refresh-scheduler.js";
 import { render } from "./views/router.js";
 
 /* Tell the boot watchdog in index.html that the module graph resolved. This
@@ -168,6 +169,7 @@ function routeNeedsAuthResolution(path = window.location.pathname) {
 	return false;
 }
 
+const { runRender, resetRefreshRenderBudget, scheduleApiRefreshRender } = createRefreshScheduler(render);
 setAuthRender(() => {
 	const wasSignedIn = lastKnownSignedIn;
 	const isSignedInNow = signedIn();
@@ -268,10 +270,6 @@ if (typeof window.matchMedia === "function") {
 const refreshingApiUrls = new Set();
 /** @type {ReturnType<typeof setTimeout> | null} */
 let apiToastTimer = null;
-/** @type {ReturnType<typeof setTimeout> | null} */
-let apiRefreshRenderTimer = null;
-let pendingApiRefreshRender = false;
-let rendersInFlight = 0;
 function toastRegion() {
 	let region = $("#toast-region");
 	if (region) return region;
@@ -301,54 +299,6 @@ function hideApiToastSoon(ms = 2400) {
 		const region = $("#toast-region");
 		if (region) region.innerHTML = "";
 	}, ms);
-}
-/* A data-refresh event repaints the route by re-running render(), which
-   re-issues everything that route fetches — and those fetches can emit refresh
-   events of their own. That is a feedback loop with nothing damping it: one
-   such loop re-requested /v1/me/tools/ about 1.5 times a second until the
-   webservice had no worker left for anything else.
-
-   The emitters are meant to be self-limiting (they only fire when data actually
-   changed), but that is a property every future emitter has to preserve, and it
-   is not checkable from here. So bound it: a refresh repaint is cosmetic — the
-   route already rendered with real data — and dropping some costs nothing.
-   Navigating resets the budget, because that is a fresh route with fresh work. */
-const MAX_REFRESH_RENDERS_PER_ROUTE = 4;
-let refreshRendersThisRoute = 0;
-function resetRefreshRenderBudget() {
-	refreshRendersThisRoute = 0;
-	pendingApiRefreshRender = false;
-	if (apiRefreshRenderTimer) clearTimeout(apiRefreshRenderTimer);
-	apiRefreshRenderTimer = null;
-}
-function scheduleApiRefreshRender() {
-	if (rendersInFlight > 0) {
-		pendingApiRefreshRender = true;
-		return;
-	}
-	if (refreshRendersThisRoute >= MAX_REFRESH_RENDERS_PER_ROUTE) return;
-	if (apiRefreshRenderTimer) clearTimeout(apiRefreshRenderTimer);
-	apiRefreshRenderTimer = setTimeout(() => {
-		apiRefreshRenderTimer = null;
-		if (refreshRendersThisRoute >= MAX_REFRESH_RENDERS_PER_ROUTE) return;
-		refreshRendersThisRoute += 1;
-		runRender();
-	}, 150);
-}
-
-/** Start a tracked render and release at most one coalesced refresh afterwards. */
-function runRender() {
-	rendersInFlight += 1;
-	const task = Promise.resolve(render());
-	task.then(finishRender, finishRender);
-	return task;
-}
-
-function finishRender() {
-	rendersInFlight = Math.max(0, rendersInFlight - 1);
-	if (rendersInFlight > 0 || !pendingApiRefreshRender) return;
-	pendingApiRefreshRender = false;
-	scheduleApiRefreshRender();
 }
 document.addEventListener("toolhub:api-cache-refresh", (e) => {
 	const detail = /** @type {{ url?: string, state?: string }} */ (/** @type {CustomEvent} */ (e).detail || {});
