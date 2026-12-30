@@ -28,8 +28,8 @@
 {"module":"tools.check_dead_python","symbol":"REGISTERED.findall","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qbl3qpfikb6mlexfdfzddxgvmi","file":"tools/check_dead_python.py"}
 {"module":"tools.check_dead_python","symbol":"Vulture","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:brpimklsjqhfwoheya3dtomyde","file":"tools/check_dead_python.py"}
 {"module":"tools.check_dead_python","symbol":"alias.name.encode","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kzgt2rxtwpaecxo32rzzunrqhy","file":"tools/check_dead_python.py"}
-{"module":"tools.check_dead_python","symbol":"any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5svf5k3laduj5mhny22iotfzzi","file":"tools/check_dead_python.py"}
 {"module":"tools.check_dead_python","symbol":"any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mjqp33wistja3gppiembxqsasy","file":"tools/check_dead_python.py"}
+{"module":"tools.check_dead_python","symbol":"any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wp6lcfu3epbyyhseslhby753cu","file":"tools/check_dead_python.py"}
 {"module":"tools.check_dead_python","symbol":"any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wr3rdl7bodzrkskkiqc7kegfza","file":"tools/check_dead_python.py"}
 {"module":"tools.check_dead_python","symbol":"any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zqeb34vhyrvshbttvqd52v4z6i","file":"tools/check_dead_python.py"}
 {"module":"tools.check_dead_python","symbol":"ascii_letters","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rsfaom2xvvablf26uzpvyopetm","file":"tools/check_dead_python.py"}
