@@ -235,3 +235,12 @@ def test_search_community_skips_account_basis_for_a_person_outside_linked_ids(mo
         for item in outsider_items:
             assert "account" not in item["matchBasis"]
         assert isinstance(payload["counts"]["people"], int)
+
+
+def test_non_list_author_cannot_break_an_unrelated_tool_match():
+    assert community_search._tool_match({"author": 42}, "safe-name", "safe-name") is not None
+
+
+def test_person_match_without_profile_still_uses_account_username():
+    hit = {"kind": "person", "officialAccountMatches": [{"username": "Ada"}]}
+    assert community_search._result_values(hit) == ["ada"]

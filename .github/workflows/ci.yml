@@ -153,6 +153,11 @@ jobs:
                   mypy --strict --follow-imports=silent \
                     proxy/backend/{cache_json,snapshot_cache,catalog_facets,json_boundary,wiki_api}.py \
                     proxy/backend/{skill_discovery,source_analyzer,v1_write,write_lifecycle}.py
+                  mypy --disallow-any-explicit --follow-imports=silent \
+                    proxy/backend/{catalog_projection,catalog_read,catalog_statistics,graph_payload,canonical_tools}.py \
+                    proxy/backend/{skill_snapshots,skill_catalog,skill_discovery,source_attestations,source_hosts}.py \
+                    proxy/backend/{source_analysis_assessments,source_analyzer,digests,digest_delivery,digest_health}.py \
+                    proxy/backend/{people_directory,people_index,people_policy,people_reconcile,community_search}.py
             - name: Proxy tests + whole-tree coverage ratchet
               run: |
                   PYTHONPATH=proxy pytest tests/proxy -q --cov --cov-report=term-missing --durations=25

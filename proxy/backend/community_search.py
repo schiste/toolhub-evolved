@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, or_, select
 
@@ -12,7 +12,51 @@ from backend import account_directory, paging, people_index
 from backend.models import CanonicalToolCache, Person, ToolPersonRelationship, ToolRelationshipEvidence
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from sqlalchemy.orm import Session
+
+
+class _Hit(TypedDict, total=False):
+    """The fields each kind of result can contribute to the directory."""
+
+    kind: str
+    person: people_index.DirectoryPerson
+    account: dict[str, object]
+    attribution: dict[str, object]
+    tool: dict[str, object]
+    match: dict[str, str]
+    matchBasis: list[str]
+    identityEvidence: dict[str, bool]
+    officialAccountMatches: list[dict[str, object]]
+    supportingEvidence: list[people_index.Attribution]
+    relationshipSummary: people_index.DirectorySummary | None
+    relationships: list[people_index.PublicRelationship]
+    textMatch: dict[str, str]
+    _rank: int
+
+
+class _ToolMatches(TypedDict):
+    candidateCount: int
+    strong: list[_Hit]
+    other: list[_Hit]
+
+
+class _Section(TypedDict):
+    count: int
+    results: Sequence[Mapping[str, object]]
+    truncated: bool
+
+
+class _PrimaryPage(TypedDict):
+    count: int
+    page: int
+    pageSize: int
+    pageCount: int
+    nextPage: int | None
+    previousPage: int | None
+    results: list[_Hit]
+
 
 MAX_CANDIDATES = 100
 SECTION_TOOL_LIMIT = 12
@@ -46,7 +90,7 @@ class CommunitySearchQuery:
     contributor: bool = False
 
 
-def _clean(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - request values are untrusted
+def _clean(value: object, limit: int = 255) -> str:
     return str(value or "").strip()[:limit]
 
 
@@ -74,7 +118,7 @@ def _people_query(
     )
 
 
-def _identity_evidence(person: dict[str, Any]) -> dict[str, bool]:
+def _identity_evidence(person: people_index.DirectoryPerson) -> dict[str, bool]:
     namespaces = {item.get("namespace") for item in person.get("identifiers", [])}
     return {
         "officialToolhubAccount": people_index.NS_TOOLHUB_USER_ID in namespaces,
@@ -84,7 +128,7 @@ def _identity_evidence(person: dict[str, Any]) -> dict[str, bool]:
     }
 
 
-def _text_values(value: Any) -> list[str]:  # noqa: ANN401 - canonical JSON is untyped
+def _text_values(value: object) -> list[str]:
     if isinstance(value, str):
         return [value]
     if isinstance(value, dict):
@@ -94,16 +138,17 @@ def _text_values(value: Any) -> list[str]:  # noqa: ANN401 - canonical JSON is u
     return []
 
 
-def _normalized_values(value: Any) -> list[tuple[str, str]]:  # noqa: ANN401 - canonical JSON is untyped
+def _normalized_values(value: object) -> list[tuple[str, str]]:
     return [(text, text.casefold()) for text in _text_values(value) if text.strip()]
 
 
-def _tool_match(record: dict[str, Any], tool_name: str, query: str) -> tuple[int, dict[str, Any]] | None:
+def _tool_match(record: dict[str, object], tool_name: str, query: str) -> tuple[int, dict[str, str]] | None:
     """Explain the strongest canonical field that matched one tool."""
     normalized = query.casefold()
     names = [(tool_name, tool_name.casefold()), *_normalized_values(record.get("title"))]
     authors = []
-    for author in record.get("author") or []:
+    raw_authors = record.get("author")
+    for author in raw_authors if isinstance(raw_authors, list) else []:
         if isinstance(author, str):
             authors.append((author, author.casefold()))
         elif isinstance(author, dict):
@@ -126,7 +171,7 @@ def _tool_match(record: dict[str, Any], tool_name: str, query: str) -> tuple[int
     return None
 
 
-def _compact_tool(row: CanonicalToolCache | None, tool_name: str) -> dict[str, Any]:
+def _compact_tool(row: CanonicalToolCache | None, tool_name: str) -> dict[str, object]:
     record = row.record if row is not None and isinstance(row.record, dict) else {}
     tool = {field: record[field] for field in TOOL_RESULT_FIELDS if field in record}
     tool["name"] = tool_name
@@ -134,7 +179,7 @@ def _compact_tool(row: CanonicalToolCache | None, tool_name: str) -> dict[str, A
     return tool
 
 
-def _text_tool_results(s: Session, query: str) -> dict[str, Any]:
+def _text_tool_results(s: Session, query: str) -> _ToolMatches:
     """Classify broad catalog hits so description mentions never look primary."""
     needle = f"%{_like_literal(query.casefold())}%"
     predicate = or_(
@@ -150,15 +195,15 @@ def _text_tool_results(s: Session, query: str) -> dict[str, Any]:
             .limit(MAX_CANDIDATES)
         ).scalars()
     )
-    strong = []
-    other = []
+    strong: list[_Hit] = []
+    other: list[_Hit] = []
     for row in rows:
         record = row.record if isinstance(row.record, dict) else {}
         match = _tool_match(record, row.tool_name, query)
         if match is None:
             continue
         rank, explanation = match
-        item = {
+        item: _Hit = {
             "kind": "tool",
             "tool": _compact_tool(row, row.tool_name),
             "match": explanation,
@@ -173,12 +218,14 @@ def _text_tool_results(s: Session, query: str) -> dict[str, Any]:
     return {"candidateCount": total, "strong": strong, "other": other}
 
 
-def _result_values(item: dict[str, Any]) -> list[str]:
+def _result_values(item: _Hit) -> list[str]:
     kind = item.get("kind")
     if kind == "person":
-        person = item.get("person") or {}
-        values = [person.get("displayName")]
-        values.extend(identifier.get("value") for identifier in person.get("identifiers", []))
+        person = item.get("person")
+        values: list[object] = []
+        if person:
+            values.append(person.get("displayName"))
+            values.extend(identifier.get("value") for identifier in person.get("identifiers", []))
         values.extend(account.get("username") for account in item.get("officialAccountMatches", []))
     elif kind == "account":
         values = [(item.get("account") or {}).get("username")]
@@ -190,21 +237,22 @@ def _result_values(item: dict[str, Any]) -> list[str]:
     return [str(value).casefold() for value in values if value]
 
 
-def _result_rank(item: dict[str, Any], normalized: str) -> tuple[Any, ...]:
+def _result_rank(item: _Hit, normalized: str) -> tuple[int, int, int, int, str]:
     values = _result_values(item)
     text_rank = 0 if normalized in values else (1 if any(value.startswith(normalized) for value in values) else 2)
-    type_rank = {"person": 0, "account": 1}.get(item.get("kind"), 2)
-    summary = (item.get("person") or {}).get("relationshipSummary") or {}
+    type_rank = {"person": 0, "account": 1}.get(item.get("kind", ""), 2)
+    person = item.get("person")
+    summary = person.get("relationshipSummary") if person else None
     return (
         text_rank,
         type_rank,
-        -int(summary.get("verifiedRelationshipCount") or 0),
-        -int(summary.get("bestConfidence") or 0),
+        -summary["verifiedRelationshipCount"] if summary else 0,
+        -summary["bestConfidence"] if summary else 0,
         values[0] if values else "",
     )
 
 
-def _relationship_tool_results(s: Session, person_items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def _relationship_tool_results(s: Session, person_items: list[_Hit]) -> list[_Hit]:
     """Return each related tool once with every relationship to exact people."""
     public_ids = {item["person"]["id"] for item in person_items}
     if not public_ids:
@@ -246,7 +294,7 @@ def _relationship_tool_results(s: Session, person_items: list[dict[str, Any]]) -
     for evidence in evidence_rows:
         key = (evidence.tool_name, evidence.person_id, evidence.relationship_type)
         evidence_by_relationship.setdefault(key, []).append(evidence)
-    by_tool: dict[str, dict[str, Any]] = {}
+    by_tool: dict[str, _Hit] = {}
     for person, relationship in rows:
         item = by_tool.setdefault(
             relationship.tool_name,
@@ -286,19 +334,19 @@ def _relationship_tool_results(s: Session, person_items: list[dict[str, Any]]) -
     )
 
 
-def _section(count: int, results: list[dict[str, Any]], *, limit: int | None = None) -> dict[str, Any]:
+def _section(count: int, results: Sequence[Mapping[str, object]], *, limit: int | None = None) -> _Section:
     visible = results[:limit] if limit is not None else results
     return {"count": count, "results": visible, "truncated": len(results) > len(visible)}
 
 
 def _fold_same_label_evidence(
-    person_items: list[dict[str, Any]],
-    attributions: list[dict[str, Any]],
+    person_items: list[_Hit],
+    attributions: list[people_index.Attribution],
     normalized_query: str,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+) -> tuple[list[_Hit], list[people_index.Attribution], int]:
     """Attach same-label evidence to one exact person without merging records."""
     exact_people = [item for item in person_items if normalized_query in _result_values(item)]
-    by_label: dict[str, list[dict[str, Any]]] = {}
+    by_label: dict[str, list[_Hit]] = {}
     for item in exact_people:
         label = str(item["person"].get("displayName") or "").casefold()
         by_label.setdefault(label, []).append(item)
@@ -317,12 +365,12 @@ def _fold_same_label_evidence(
 def _tool_sections(
     s: Session,
     query: str,
-    exact_people: list[dict[str, Any]],
+    exact_people: list[_Hit],
     *,
     include_text_matches: bool,
-) -> tuple[dict[str, Any], dict[str, Any], int]:
+) -> tuple[_Section, _Section, int]:
     relationship_tools = _relationship_tool_results(s, exact_people)
-    text_tools = (
+    text_tools: _ToolMatches = (
         _text_tool_results(s, query) if include_text_matches else {"candidateCount": 0, "strong": [], "other": []}
     )
     related_by_name = {item["tool"]["name"]: item for item in relationship_tools}
@@ -349,7 +397,7 @@ def _tool_sections(
     )
 
 
-def _primary_page(primary: list[dict[str, Any]], page: int, page_size: int) -> dict[str, Any]:
+def _primary_page(primary: list[_Hit], page: int, page_size: int) -> _PrimaryPage:
     count = len(primary)
     page_count = max(1, (count + page_size - 1) // page_size)
     safe_page = min(page, page_count)
@@ -365,7 +413,7 @@ def _primary_page(primary: list[dict[str, Any]], page: int, page_size: int) -> d
     }
 
 
-def _person_item(person: dict[str, Any], bases: set[str], accounts: list[dict[str, Any]]) -> dict[str, Any]:
+def _person_item(person: people_index.DirectoryPerson, bases: set[str], accounts: list[dict[str, object]]) -> _Hit:
     return {
         "kind": "person",
         "person": person,
@@ -382,7 +430,7 @@ def _person_item(person: dict[str, Any], bases: set[str], accounts: list[dict[st
     }
 
 
-def search_community(s: Session, search: CommunitySearchQuery) -> dict[str, Any]:
+def search_community(s: Session, search: CommunitySearchQuery) -> dict[str, object]:
     """Compose one ranked directory without merging identities on display names."""
     query = _clean(search.query)
     page_size = max(1, min(search.page_size, paging.MAX_PAGE_SIZE))
@@ -433,7 +481,7 @@ def search_community(s: Session, search: CommunitySearchQuery) -> dict[str, Any]
         if related_public_ids
         else []
     )
-    people_by_id: dict[str, dict[str, Any]] = {}
+    people_by_id: dict[str, people_index.DirectoryPerson] = {}
     bases_by_id: dict[str, set[str]] = {}
     for person in text_people["results"]:
         people_by_id[person["id"]] = person
@@ -444,8 +492,8 @@ def search_community(s: Session, search: CommunitySearchQuery) -> dict[str, Any]
         if person["id"] in linked_public_ids:
             bases.add("account")
 
-    accounts_by_person: dict[str, list[dict[str, Any]]] = {}
-    account_only = []
+    accounts_by_person: dict[str, list[dict[str, object]]] = {}
+    account_only: list[_Hit] = []
     for account in accounts["results"]:
         person_id = account.get("personId")
         if person_id and person_id in people_by_id:
@@ -471,10 +519,10 @@ def search_community(s: Session, search: CommunitySearchQuery) -> dict[str, Any]
             people_index.UnresolvedAttributionQuery(query=query, page=1, page_size=MAX_CANDIDATES),
         )
         if not filters_require_relationship
-        else {"count": 0, "results": []}
+        else None
     )
     exact_people, standalone_evidence, folded_evidence_count = _fold_same_label_evidence(
-        person_items, unresolved["results"], normalized
+        person_items, unresolved["results"] if unresolved else [], normalized
     )
     primary = [*person_items, *account_only]
     if search.ordering == "name":
@@ -508,7 +556,7 @@ def search_community(s: Session, search: CommunitySearchQuery) -> dict[str, Any]
             for count in (
                 text_people["count"],
                 accounts["count"],
-                unresolved.get("count", 0),
+                unresolved["count"] if unresolved else 0,
                 tool_candidate_count,
             )
         ),

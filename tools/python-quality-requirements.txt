@@ -7,3 +7,4 @@ vulture==2.16
 mypy==1.18.2
 types-defusedxml==0.7.0.20261226
 types-PyMySQL==1.2.4.20261229
+types-PyYAML==6.0.12.20261229
