@@ -956,17 +956,14 @@ def test_the_spa_shell_falls_back_when_no_twin_was_built(tmp_path, monkeypatch):
     assert gzip.decompress(served.data) == body
 
 
-def test_a_twin_with_no_plain_file_is_still_current(tmp_path):
-    """With nothing to compare against, the twin is all there is.
-
-    stat() on the missing plain file raises, and treating that as "stale" would
-    make an orphaned twin unservable rather than falling back to the only copy.
-    """
-    root = tmp_path / "dist"
-    root.mkdir()
-    packed = root / "orphan.json.gz"
-    packed.write_bytes(gzip.compress(b"{}", 9, mtime=0))
-    assert proxy_app._twin_is_current(packed, root / "orphan.json") is True
+def test_a_twin_with_no_plain_file_is_still_current(client, tmp_path, monkeypatch):
+    """The shell can still be served when its gzip twin is the only copy."""
+    monkeypatch.setattr(proxy_app, "_static_root", lambda: tmp_path)
+    packed = tmp_path / "index.html.gz"
+    packed.write_bytes(gzip.compress(b"shell", 9, mtime=0))
+    with client.get("/", headers={"Accept-Encoding": "gzip"}) as response:
+        assert response.headers["Content-Encoding"] == "gzip"
+        assert response.data == packed.read_bytes()
 
 
 def test_gzip_twin_of_an_unknown_extension_keeps_the_sent_content_type(tmp_path, monkeypatch):
@@ -1076,3 +1073,91 @@ def test_robots_txt_withholds_the_duplicate_and_expensive_routes(client):
     assert "User-agent: *" in directives
     for rule in ("Disallow: /*/edit", "Disallow: /*/history", "Disallow: /search", "Disallow: /v1/"):
         assert rule in directives, f"{rule} is the point of the file"
+
+
+def test_static_shell_never_follows_a_symlink(client, tmp_path, monkeypatch):
+    root = tmp_path / "dist"
+    root.mkdir()
+    monkeypatch.setattr(proxy_app, "_static_root", lambda: root)
+    secret = tmp_path / "secret"
+    secret.write_bytes(b"private")
+    (root / "index.html").symlink_to(secret)
+    assert client.get("/").status_code == 404
+    assert client.get("/deep/link").status_code == 404
+
+
+def test_static_assets_reject_linked_entries_and_directories(client, tmp_path, monkeypatch):
+    root = tmp_path / "dist"
+    root.mkdir()
+    monkeypatch.setattr(proxy_app, "_static_root", lambda: root)
+    (root / "index.html").write_bytes(b"shell")
+    (root / "app.js").write_bytes(b"plain")
+    (root / "app.js.gz").symlink_to(root / "index.html")
+    (root / "assets").symlink_to(root, target_is_directory=True)
+    (root / "folder").mkdir()
+    assert client.get("/app.js", headers={"Accept-Encoding": "gzip"}).data == b"plain"
+    assert client.get("/assets/app.js").data == b"shell"
+    assert client.get("/folder").data == b"shell"
+    assert client.get("/bad%00path").data == b"shell"
+
+
+def test_static_file_ranges_and_conditional_requests_close_streams(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(proxy_app, "_static_root", lambda: tmp_path)
+    (tmp_path / "app.js").write_bytes(b"abcdefgh")
+    streams = []
+    fdopen = os.fdopen
+
+    def track(*args, **kwargs):
+        stream = fdopen(*args, **kwargs)
+        streams.append(stream)
+        return stream
+
+    monkeypatch.setattr(os, "fdopen", track)
+    with client.get("/app.js", headers={"Range": "bytes=2-4"}) as partial:
+        assert partial.status_code == 206
+        assert partial.data == b"cde"
+        tag = partial.headers["ETag"]
+    with client.get("/app.js", headers={"If-None-Match": tag}) as unchanged:
+        assert unchanged.status_code == 304
+    with client.get("/app.js", headers={"Range": "bytes=22-24"}) as invalid:
+        assert invalid.status_code == 416
+    with client.head("/app.js") as head:
+        assert head.headers["Content-Length"] == "8"
+    assert len(streams) == 4
+    assert all(stream.closed for stream in streams)
+
+
+def test_static_file_io_errors_propagate(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(proxy_app, "_static_root", lambda: tmp_path)
+    (tmp_path / "app.js").write_bytes(b"plain")
+    original = os.open
+
+    def denied(name, *args, **kwargs):
+        if name == "app.js":
+            raise PermissionError
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", denied)
+    with pytest.raises(PermissionError):
+        client.get("/app.js")
+
+
+def test_static_lookup_pins_parent_before_directory_swap(client, tmp_path, monkeypatch):
+    root = tmp_path / "dist"
+    assets = root / "assets"
+    assets.mkdir(parents=True)
+    (assets / "app.js").write_bytes(b"public")
+    (tmp_path / "app.js").write_bytes(b"private")
+    monkeypatch.setattr(proxy_app, "_static_root", lambda: root)
+    original = os.open
+
+    def swap(name, *args, **kwargs):
+        if name == "app.js":
+            assets.rename(root / "previous")
+            assets.symlink_to(tmp_path, target_is_directory=True)
+        return original(name, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap)
+    with client.get("/assets/app.js") as response:
+        assert assets.is_symlink()
+        assert response.data == b"public"

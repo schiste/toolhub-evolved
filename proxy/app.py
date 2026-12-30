@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# cspell:words RDONLY NONBLOCK fstat ENOENT ENOTDIR ELOOP ENAMETOOLONG ENXIO
 """Toolforge webservice for Toolhub Evolved.
 
 Serves the static single-page app and its local Toolhub catalog replica, plus
@@ -11,21 +12,27 @@ Official writes go through /v1/toolhub/* with a stored per-user OAuth grant;
 Evolved-only overlay writes land in the local database via /v1.
 """
 
+import errno
+import os
+import stat
+from contextlib import ExitStack
 from gzip import compress as gzip_compress
 from mimetypes import guess_type
 from pathlib import Path
 from time import perf_counter
 from urllib.parse import quote, urlencode
+from zlib import adler32
 
-from flask import Flask, Response, abort, g, redirect, request, send_from_directory
+from flask import Flask, Response, abort, g, redirect, request, send_file
+from werkzeug.security import safe_join
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 import backend
 from backend import activity_privacy, api_cache, observability, security
 
 HERE = Path(__file__).resolve().parent
-_SOURCE_DIR = (HERE.parent / "public_html").resolve()
-_DIST_DIR = (HERE.parent / "dist").resolve()
+_SOURCE_DIR = HERE.parent / "public_html"
+_DIST_DIR = HERE.parent / "dist"
 UPSTREAM = "https://toolhub.wikimedia.org"
 
 
@@ -201,7 +208,7 @@ def compress_response(resp: Response) -> Response:
     resp.headers.add("Vary", "Accept-Encoding")
     if not _compressible(resp):
         return resp
-    # send_from_directory streams from a file wrapper, which get_data() refuses
+    # send_file streams from a file wrapper, which get_data() refuses
     # to touch; the size cap above is what makes buffering it safe.
     resp.direct_passthrough = False
     body = gzip_compress(resp.get_data(), _COMPRESS_LEVEL)
@@ -306,52 +313,71 @@ def api_proxy(path: str) -> WerkzeugResponse:
     return _with_proxy_diagnostics(resp, cache="miss", upstream="none")
 
 
-def _twin_is_current(packed: Path, plain: Path) -> bool:
-    """Whether a gzipped twin is at least as new as the file it represents."""
-    try:
-        return packed.stat().st_mtime >= plain.stat().st_mtime
-    except OSError:
-        # No plain file to compare against: the twin is all there is.
-        return True
+def _asset_fd(root: Path, path: str, handles: ExitStack) -> int | None:
+    """Pin a regular asset under the trusted root, never following symlinks.
 
-
-def _send_static(root: Path, path: str) -> Response:
-    """Serve a static file, preferring the twin gzipped at build time.
-
-    tools/build_dist.py stores a `.gz` beside each text asset, so serving one
-    is a file read: Flask streams it straight off disk. compress_response()
-    instead has to clear direct_passthrough, pull the whole body into memory
-    and re-emit it, and that is measurably slower on the wire even when the
-    two bodies are the same size. Serving the shell (33,513 bytes, 8.2 KB
-    gzipped) both ways against production: 899ms through the middleware,
-    483ms from the twin. Server time was single-digit milliseconds either
-    way, so the cost is in how the body reaches the socket, not in the gzip.
-
-    Flask derives the ETag and answers If-None-Match from whichever file it is
-    given, so the gzipped twin carries its own tag and revalidation keeps
-    working. `Vary` is what stops a cache handing that body to a client that
-    did not ask for it.
-
-    A twin older than the file it stands for is ignored. The build writes both
-    together, so this only happens when something else rewrites a file in
-    place — correcting a generated release manifest, say — and the stale twin
-    would otherwise win silently for every client that accepts gzip, which is
-    all of them.
+    Werkzeug rejects absolute paths and escapes. On Toolforge (POSIX), open
+    each component relative to its pinned parent so replacing a directory or
+    file between validation and streaming cannot redirect the read.
     """
-    if "gzip" in request.headers.get("Accept-Encoding", "").lower():
-        packed = (root / f"{path}.gz").resolve()
-        plain = (root / path).resolve()
-        if root in packed.parents and packed.is_file() and _twin_is_current(packed, plain):
-            resp = send_from_directory(root, f"{path}.gz")
-            # send_from_directory typed this from the .gz suffix; the client
-            # needs the type of what it will have after decoding.
-            guessed = guess_type(path)[0]
-            if guessed:
-                resp.headers["Content-Type"] = guessed
-            resp.headers["Content-Encoding"] = "gzip"
-            resp.headers.add("Vary", "Accept-Encoding")
-            return resp
-    return send_from_directory(root, path)
+    joined = safe_join(".", path)
+    if not joined or "\x00" in joined:
+        return None
+    *folders, filename = joined.removeprefix("./").split("/")
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    try:
+        parent = os.open(root, flags | os.O_DIRECTORY)
+        handles.callback(os.close, parent)
+        for folder in folders:
+            parent = os.open(folder, flags | os.O_DIRECTORY, dir_fd=parent)
+            handles.callback(os.close, parent)
+        fd = os.open(filename, flags | os.O_NONBLOCK, dir_fd=parent)
+        handles.callback(os.close, fd)
+        return fd if stat.S_ISREG(os.fstat(fd).st_mode) else None
+    except OSError as exc:
+        if exc.errno not in {errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.ENAMETOOLONG, errno.ENXIO}:
+            raise
+        return None
+
+
+def _stream_asset(root: Path, path: str, fd: int) -> Response:
+    """Keep Werkzeug's path-based ETag and byte ranges for an already open file."""
+    info = os.fstat(fd)
+    tag = f"{info.st_mtime}-{info.st_size}-{adler32(os.fsencode(root / path))}"
+    with ExitStack() as outgoing:
+        stream = outgoing.enter_context(os.fdopen(os.dup(fd), "rb"))
+        response = send_file(
+            stream, download_name=Path(path).name, etag=tag, last_modified=info.st_mtime, conditional=False
+        )
+        response.content_length = info.st_size
+        response.make_conditional(request.environ, accept_ranges=True, complete_length=info.st_size)
+        outgoing.pop_all()  # The WSGI response now owns the stream, including HEAD and 304.
+        return response
+
+
+def _send_static(root: Path, path: str) -> Response | None:
+    """Prefer a fresh build-time gzip twin, with its own ETag and the original MIME type.
+
+    tools/build_dist.py stores a .gz beside each text asset. Streaming that
+    copy avoids buffering and recompressing the whole response per request.
+    A later in-place update (e.g. to a release manifest) invalidates an older
+    twin. Only the shell historically allowed a standalone compressed copy.
+    """
+    with ExitStack() as handles:
+        plain = _asset_fd(root, path, handles)
+        if plain is None and path != "index.html":
+            return None
+        if "gzip" in request.headers.get("Accept-Encoding", "").lower():
+            packed = _asset_fd(root, f"{path}.gz", handles)
+            if packed is not None and (plain is None or os.fstat(packed).st_mtime >= os.fstat(plain).st_mtime):
+                resp = _stream_asset(root, f"{path}.gz", packed)
+                guessed = guess_type(path)[0]
+                if guessed:
+                    resp.headers["Content-Type"] = guessed
+                resp.headers["Content-Encoding"] = "gzip"
+                resp.headers.add("Vary", "Accept-Encoding")
+                return resp
+        return _stream_asset(root, path, plain) if plain is not None else None
 
 
 @app.route("/", defaults={"path": ""})
@@ -371,9 +397,8 @@ def static_files(path: str) -> WerkzeugResponse:
         return response
 
     root = _static_root()
-    candidate = (root / path).resolve()
-    if path and root in candidate.parents and candidate.is_file():
-        resp = _send_static(root, path)
+    resp = _send_static(root, path) if path else None
+    if resp is not None:
         resp.headers["Cache-Control"] = _VERSIONED_STATIC_CACHE if request.args.get("v") else _REVALIDATED_STATIC_CACHE
         return resp
     # A locale catalog that is not shipped must 404 rather than fall through to
@@ -382,11 +407,10 @@ def static_files(path: str) -> WerkzeugResponse:
     # reach JSON.parse and surface a routine missing translation as a fetch error.
     if path.startswith("i18n/") and path.endswith(".json"):
         abort(404)
-    # Through _send_static, not send_from_directory: `/` carries an empty path,
-    # so the branch above never runs for the most requested document on the site
-    # and the shell was the one asset still being gzipped per request. It is also
-    # every cold deep link, which arrives here rather than at a file.
+    # Serve both / and cold deep links with the same gzip and path checks.
     resp = _send_static(root, "index.html")
+    if resp is None:
+        abort(404)
     resp.headers["Cache-Control"] = _REVALIDATED_STATIC_CACHE
     return resp
 
