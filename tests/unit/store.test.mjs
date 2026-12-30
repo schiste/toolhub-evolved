@@ -249,12 +249,11 @@ test("toggleFav adds then removes, returning the new state and preserving order"
 	assert.deepEqual(store.favNames(), ["b"]);
 });
 
-test("toggleFav reports the unchanged state when the write fails (no false 'favorited')", () => {
+test("toggleFav distinguishes a failed save from an unfavorite", () => {
 	localStorage.setItem = () => {
 		throw new Error("quota exceeded");
 	};
-	// the write can't persist, so the star must report still-not-favorited
-	assert.equal(store.toggleFav("z"), false);
+	assert.equal(store.toggleFav("z"), null);
 	assert.equal(store.isFav("z"), false);
 });
 
@@ -736,4 +735,18 @@ test("signed-in feed ignores invalid stored records while preserving live result
 	assert.deepEqual(store.demoFeed("revisions", [{ content_id: "b" }]), [kept, { content_id: "b" }]);
 	store.logActivity("updated", "a", "A");
 	assert.equal(store.demoRevisionsFor("a").length, 2);
+});
+
+test("failed local saves do not claim a list change or log an uncommitted import", () => {
+	store.demoListSave({ id: "L", title: "L", description: "", tools: [] });
+	const original = localStorage.setItem;
+	localStorage.setItem = (key, value) => {
+		if (key.endsWith("lists") || key.endsWith("toolNew")) throw new Error("quota");
+		original(key, value);
+	};
+	assert.equal(store.listToolToggle("L", "a"), null);
+	assert.deepEqual(store.demoListGet("L").tools, []);
+	const result = store.ingestToolinfo(JSON.stringify({ name: "lost", title: "T", description: "D", url: "U" }));
+	assert.ok(result.error);
+	assert.deepEqual(store.demoRevisionsFor("lost"), []);
 });

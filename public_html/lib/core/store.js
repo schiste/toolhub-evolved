@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 import { SYNC_STATUS, syncStatusLabel } from "./sync-labels.js";
 export { SYNC_STATUS } from "./sync-labels.js";
 import { isJsonArray, isJsonRecord, parseJson } from "./json.js";
@@ -70,7 +71,9 @@ export function publicApiCacheSave(payload) {
 export function publicApiCacheClear() {
 	try {
 		localStorage.removeItem(PUBLIC_API_CACHE_KEY);
-	} catch {}
+	} catch {
+		reportFailure("cache-clear");
+	}
 }
 /* Health summaries survive the page so a card can show its score in the very
    first paint. Without this the in-memory map starts empty on every load, every
@@ -138,7 +141,9 @@ export function toolSummaryCacheWrite(cache) {
 			kept[name] = entry;
 		}
 		localStorage.setItem(TOOL_SUMMARY_CACHE_KEY, JSON.stringify(kept));
-	} catch {}
+	} catch {
+		reportFailure("summary-cache-write");
+	}
 }
 const RECENT_OWNER_CACHE_KEY = "toolhub-recent-owner-by-tool:v1";
 const RECENT_OWNER_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -180,7 +185,9 @@ function recentOwnerCacheWrite(cache) {
 				.slice(0, RECENT_OWNER_CACHE_MAX)
 		);
 		localStorage.setItem(RECENT_OWNER_CACHE_KEY, JSON.stringify(bounded));
-	} catch {}
+	} catch {
+		reportFailure("owner-cache-write");
+	}
 }
 /** @param {string} name */
 export function recentOwnerCacheGet(name) {
@@ -243,7 +250,7 @@ export function personalToolsCacheSet(username, tools) {
 		);
 		localStorage.setItem(PERSONAL_TOOLS_CACHE_KEY, JSON.stringify(bounded));
 	} catch {
-		// Private browsing and quota limits must never block the homepage.
+		reportFailure("personal-cache-write");
 	}
 }
 /* ---- Server write-through hook (production sync) ------------------------
@@ -315,7 +322,8 @@ export const demoStore = {
 		try {
 			localStorage.setItem(DEMO_NS + k, JSON.stringify(v));
 		} catch {
-			return false; // quota exceeded / storage disabled (e.g. private mode)
+			reportFailure("local-storage-write", !syncMuted && k !== DEMO_KEYS.auditlogs && k !== DEMO_KEYS.revisions);
+			return false;
 		}
 		if (storeSync && !syncMuted) storeSync(k, v); // write-through to the server copy
 		return true;
@@ -423,9 +431,8 @@ export function toggleFav(name) {
 	const willFavorite = i === -1;
 	if (willFavorite) f.push(name);
 	else f.splice(i, 1);
-	// If the write failed (quota/private mode) nothing persisted, so report the
-	// UNCHANGED state — the star must not show a favorite that wasn't stored.
-	return demoStore.set(DEMO_KEYS.favorites, f) ? willFavorite : !willFavorite;
+	// A failed local write does not authorize either official mutation.
+	return demoStore.set(DEMO_KEYS.favorites, f) ? willFavorite : null;
 }
 // List overlay. Official list writes go through Toolhub where possible; local
 // draft lists store real tool names while the tool data itself stays live.
@@ -513,12 +520,11 @@ export function demoListSave(list, meta = {}) {
 	} else {
 		all[i] = list;
 	}
-	demoStore.set(DEMO_KEYS.lists, all);
-	return list;
+	return demoStore.set(DEMO_KEYS.lists, all) ? list : null;
 }
 /** @param {string} id */
 export function demoListDelete(id) {
-	demoStore.set(
+	return demoStore.set(
 		DEMO_KEYS.lists,
 		demoLists().filter((l) => String(l.id) !== String(id))
 	);
@@ -535,8 +541,7 @@ export function listToolToggle(id, name) {
 	const i = l.tools.indexOf(name);
 	if (i === -1) l.tools.push(name);
 	else l.tools.splice(i, 1);
-	demoListSave(l);
-	return i === -1;
+	return demoListSave(l) ? i === -1 : null;
 }
 /* ===== Tool overlays — edits / annotations / new submissions ===============
    Official writes are attempted through /v1/write/* when signed in. These
@@ -644,7 +649,6 @@ export function crawlerUrlAdd(url, id, meta = {}) {
 		}
 		if (localId !== undefined) existing.localId = localId;
 		stampSyncMeta(existing, nextMeta);
-		demoStore.set(DEMO_KEYS.crawlerUrls, a);
 	} else {
 		/** @type {{ url: string, added: string, id?: number, officialId?: number, localId?: number }} */
 		const row = { url, added: new Date().toISOString() };
@@ -655,12 +659,12 @@ export function crawlerUrlAdd(url, id, meta = {}) {
 		if (localId !== undefined) row.localId = localId;
 		stampSyncMeta(row, nextMeta);
 		a.unshift(row);
-		demoStore.set(DEMO_KEYS.crawlerUrls, a);
 	}
+	return demoStore.set(DEMO_KEYS.crawlerUrls, a);
 }
 /** @param {string} url */
 export function crawlerUrlDelete(url) {
-	demoStore.set(
+	return demoStore.set(
 		DEMO_KEYS.crawlerUrls,
 		crawlerUrls().filter((x) => x.url !== url)
 	);
@@ -681,6 +685,8 @@ export function ingestToolinfo(text) {
 		updated = 0;
 	/** @type {string[]} */
 	const errors = [];
+	/** @type {Array<{action:string, name:string, title:string}>} */
+	const activity = [];
 	items.forEach((it, i) => {
 		if (
 			!isJsonRecord(it) ||
@@ -737,8 +743,9 @@ export function ingestToolinfo(text) {
 		);
 		if (existed) updated++;
 		else added++;
-		logActivity(existed ? "crawl-updated" : "crawl-created", it.name, it.title);
+		activity.push({ action: existed ? "crawl-updated" : "crawl-created", name: it.name, title: it.title });
 	});
-	demoStore.set(DEMO_KEYS.toolNew, m);
+	if (!demoStore.set(DEMO_KEYS.toolNew, m)) return { error: "Unable to save imported tools in this browser." };
+	for (const item of activity) logActivity(item.action, item.name, item.title);
 	return { added, updated, errors };
 }

@@ -413,3 +413,42 @@ test("malformed list references do not seed membership counts", async () => {
 	assert.equal(map.has("bad"), false);
 	assert.equal(map.has("good"), true);
 });
+
+test("an outage is not cached as a missing summary", async () => {
+	const tools = [{ name: "recover" }];
+	const failures = [];
+	const onFailure = (event) => failures.push(event.detail);
+	window.addEventListener("toolhub:operation-failed", onFailure);
+	try {
+		globalThis.fetch = async () => ({ ok: false, status: 503 });
+		await signals.attachEvolvedSummaries(tools, { waitForFresh: true });
+		globalThis.fetch = async () => ({ ok: true, json: async () => ({ results: { recover: { score: 7 } } }) });
+		await signals.attachEvolvedSummaries(tools, { waitForFresh: true });
+		assert.deepEqual(tools[0].evolvedSummary, { score: 7 });
+		assert.deepEqual(failures, [{ operation: "summary-refresh", visible: false }]);
+	} finally {
+		window.removeEventListener("toolhub:operation-failed", onFailure);
+	}
+});
+
+test("failed membership refresh cannot replace a usable stale index", async () => {
+	const key = "toolhub-list-memberships:v1";
+	const stale = JSON.stringify({ ts: Date.now() - 3600000, entries: [["tool", [{ id: "L", title: "List" }]]] });
+	localStorage.setItem(key, stale);
+	vi.resetModules();
+	const fresh = await import("../../public_html/lib/core/signals.js");
+	globalThis.fetch = async () => ({ ok: false, status: 403 });
+	const failures = [];
+	const onFailure = (event) => failures.push(event.detail);
+	window.addEventListener("toolhub:operation-failed", onFailure);
+	try {
+		const map = await fresh.listMemberships();
+		assert.equal(map.get("tool")[0].id, "L");
+		await vi.waitFor(() =>
+			assert.ok(failures.some(({ operation, visible }) => operation === "membership-refresh" && !visible))
+		);
+		assert.equal(localStorage.getItem(key), stale);
+	} finally {
+		window.removeEventListener("toolhub:operation-failed", onFailure);
+	}
+});

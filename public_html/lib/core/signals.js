@@ -2,6 +2,7 @@
 // Real trust signals derived from synchronized Toolhub data — no simulation.
 // Listing completeness, curated-list endorsement, freshness, and fit-to-your-context.
 // Serves tool users (evaluate/trust) and maintainers (improve-your-listing).
+import { reportFailure, runTask } from "./failures.js";
 import { isJsonArray, isJsonRecord, parseJson } from "./json.js";
 import { backendGetJson, paginate } from "./api.js";
 import { toolSummaryCacheRead, toolSummaryCacheWrite } from "./store.js";
@@ -74,6 +75,7 @@ function readMembershipCache() {
 		}
 		return { map, ageMs };
 	} catch {
+		reportFailure("membership-cache-read");
 		return null;
 	}
 }
@@ -85,12 +87,14 @@ function writeMembershipCache(map) {
 		if (payload.length <= LIST_MEMBERSHIPS_MAX_CHARS) {
 			localStorage.setItem(LIST_MEMBERSHIPS_CACHE_KEY, payload);
 		}
-	} catch {}
+	} catch {
+		reportFailure("membership-cache-write");
+	}
 }
 
 async function buildMemberships() {
 	const map = new Map();
-	const lists = await paginate("/lists/", {}, { pageSize: 50, maxPages: 10 });
+	const lists = await paginate("/lists/", {}, { pageSize: 50, maxPages: 10, requireComplete: true });
 	for (const l of lists) {
 		if (l.published === false) continue; // count only public/curated lists
 		// Stryker disable next-line ArrayDeclaration: the `|| []` fallback only triggers for tool-less lists; a non-empty fallback array's string element has no `.name`, so it is skipped by the `if (!name)` guard — same result as the empty fallback.
@@ -149,13 +153,14 @@ export const listMemberships = memoizeAsync(async () => {
 	const cached = readMembershipCache();
 	if (cached) {
 		if (cached.ageMs > LIST_MEMBERSHIPS_FRESH_MS) {
-			buildMemberships()
-				.then(writeMembershipCache)
-				.catch(() => {});
+			runTask("membership-refresh", buildMemberships().then(writeMembershipCache), false);
 		}
 		return rememberMemberships(cached.map);
 	}
-	const map = await buildMemberships().catch(() => new Map());
+	const map = await buildMemberships().catch(() => {
+		reportFailure("membership-read");
+		return new Map();
+	});
 	if (map.size > 0) writeMembershipCache(map);
 	return rememberMemberships(map);
 });
@@ -202,7 +207,9 @@ export function setUserContext(ctx) {
 		} else {
 			localStorage.removeItem(CONTEXT_KEY);
 		}
-	} catch {}
+	} catch {
+		reportFailure("context-save", true);
+	}
 }
 export function hasContext() {
 	const c = getUserContext();
@@ -257,8 +264,9 @@ export async function attachEndorsements(tools, opts = {}) {
 		// deduplicates the crawl; repaint only if a badge visible on this route
 		// actually changed. Unconditional events made each repaint request another
 		// repaint even though the memoized membership map was already current.
-		listMemberships()
-			.then((fresh) => {
+		runTask(
+			"endorsement-refresh",
+			listMemberships().then((fresh) => {
 				let changed = false;
 				for (const tool of tools) {
 					const before = endorsementOf(tool.name, initial);
@@ -269,8 +277,9 @@ export async function attachEndorsements(tools, opts = {}) {
 				if (changed && typeof document !== "undefined") {
 					document.dispatchEvent(new CustomEvent("toolhub:endorsements-refresh"));
 				}
-			})
-			.catch(() => {});
+			}),
+			false
+		);
 		return tools;
 	}
 	const lm = await listMemberships();
@@ -453,7 +462,9 @@ function refreshEvolvedSummaries(names, opts = {}) {
 	for (let offset = 0; offset < queued.length; offset += EVOLVED_SUMMARY_BATCH_SIZE) {
 		pending.push(refreshEvolvedSummaryBatch(queued.slice(offset, offset + EVOLVED_SUMMARY_BATCH_SIZE), view, opts));
 	}
-	return Promise.allSettled(pending).then(() => undefined);
+	return Promise.allSettled(pending).then((results) => {
+		if (results.some((result) => result.status === "rejected")) reportFailure("summary-refresh");
+	});
 }
 
 /**
@@ -466,7 +477,9 @@ function refreshEvolvedSummaryBatch(batch, view, opts) {
 	const params = new URLSearchParams({ names: batch.join(","), view });
 	const request = backendGetJson(`/v1/tools/summaries/?${params.toString()}`)
 		.then((data) => {
-			const results = isJsonRecord(data?.results) ? data.results : {};
+			// An unavailable response tells us nothing about missing names.
+			if (!isJsonRecord(data?.results)) throw new TypeError("Unavailable summary batch");
+			const results = data.results;
 			const updated = [];
 			let stored = false;
 			for (const name of batch) {
@@ -494,9 +507,6 @@ function refreshEvolvedSummaryBatch(batch, view, opts) {
 			// got it before rendering does not.
 			const shouldEmit = opts.emitWhen ? opts.emitWhen() : opts.emit !== false;
 			if (shouldEmit && updated.length > 0) emitEvolvedSummaryRefresh(updated);
-		})
-		.catch(() => {
-			// Health summaries are additive; cards remain valid without them.
 		})
 		.finally(() => {
 			for (const name of batch) {
@@ -528,9 +538,13 @@ function drainScheduledEvolvedSummaries() {
 		const batch = [...queued].slice(0, EVOLVED_SUMMARY_BATCH_SIZE);
 		for (const name of batch) queued.delete(name);
 		if (queued.size === 0) evolvedSummaryPending.delete(view);
-		refreshEvolvedSummaries(batch, { view }).finally(() => {
-			if (pendingSummaryCount() > 0) scheduleEvolvedSummaryRefresh([]);
-		});
+		runTask(
+			"summary-drain",
+			refreshEvolvedSummaries(batch, { view }).finally(() => {
+				if (pendingSummaryCount() > 0) scheduleEvolvedSummaryRefresh([]);
+			}),
+			false
+		);
 	}
 }
 
@@ -647,7 +661,7 @@ export async function attachEvolvedSummaries(tools, opts = {}) {
 			}
 		}
 	} else if (opts.defer === false) {
-		refreshEvolvedSummaries(stale, { view: opts.view });
+		runTask("summary-refresh", refreshEvolvedSummaries(stale, { view: opts.view }), false);
 	} else {
 		scheduleEvolvedSummaryRefresh(stale, opts.view);
 	}
