@@ -11,20 +11,25 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import and_, distinct, func, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import IntegrityError
 
-from backend import db, facet_names
+from backend import cache_json, db, facet_names
 from backend.models import ApiCacheMeta, CanonicalToolCache, CatalogFacetValue, ToolCatalogSyncState, utcnow
 from backend.sync import LIFECYCLE_ARCHIVED
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
     from datetime import datetime
 
     from sqlalchemy.orm import Session
-    from sqlalchemy.sql import Select
+    from sqlalchemy.sql import ColumnElement, Select
+
+    _FacetRow = tuple[str, str, str | None, int]
+
 
 STATE_KEY = "official_catalog"
 CACHE_KEY = "catalog:facets:v2"
@@ -49,7 +54,7 @@ STATUS_ACTIVE = "active"
 STATUS_VALUES = frozenset({STATUS_DEPRECATED, STATUS_EXPERIMENTAL, STATUS_ACTIVE})
 
 
-def default_population() -> Select:
+def default_population() -> Select[CanonicalToolCache]:
     """Rows the catalog shows to a reader who has not asked for more.
 
     Archived tools are catalogued but not offered: the user-script census files
@@ -67,7 +72,7 @@ def default_population() -> Select:
     return select(CanonicalToolCache).where(CanonicalToolCache.lifecycle != LIFECYCLE_ARCHIVED)
 
 
-def complete_population() -> Select:
+def complete_population() -> Select[CanonicalToolCache]:
     """Every catalogued row, archived included.
 
     What `include_archived` asks for. Named beside `default_population()` so the
@@ -77,7 +82,7 @@ def complete_population() -> Select:
     return select(CanonicalToolCache)
 
 
-def selected_statuses(params: Any) -> frozenset[str]:  # noqa: ANN401 - Flask MultiDict or mapping
+def selected_statuses(params: Mapping[str, object]) -> frozenset[str]:
     """Return the status kinds this request accepts, as a set of ticked boxes.
 
     An absent parameter is every kind, not none: a caller that has never heard
@@ -94,7 +99,7 @@ def selected_statuses(params: Any) -> frozenset[str]:  # noqa: ANN401 - Flask Mu
     return frozenset(part.strip() for part in str(raw).split(",")) & STATUS_VALUES
 
 
-def status_predicate(statuses: frozenset[str]) -> Any | None:  # noqa: ANN401 - SQLAlchemy clause
+def status_predicate(statuses: frozenset[str]) -> ColumnElement[bool] | None:
     """Match the rows the ticked Status boxes ask for, or None when they ask for all.
 
     Inclusion rather than exclusion: a tool is shown when it belongs to at
@@ -129,31 +134,40 @@ def status_predicate(statuses: frozenset[str]) -> Any | None:  # noqa: ANN401 - 
     return or_(*terms)
 
 
-def _aggregate_rows(session: Session, filtered: Select) -> list[Any]:
+class _FacetBucket(TypedDict):
+    key: str
+    doc_count: int
+
+
+class _FacetSection(TypedDict):
+    meta: dict[str, str]
+    buckets: list[_FacetBucket]
+
+
+def _aggregate_rows(session: Session, filtered: Select[CanonicalToolCache]) -> Iterable[_FacetRow]:
     names = filtered.with_only_columns(CanonicalToolCache.tool_name).order_by(None).subquery()
-    return list(
-        session.execute(
-            select(
-                CatalogFacetValue.field,
-                CatalogFacetValue.value,
-                func.max(CatalogFacetValue.label),
-                func.count(distinct(CatalogFacetValue.tool_name)),
-            )
-            .join(names, names.c.tool_name == CatalogFacetValue.tool_name)
-            .where(CatalogFacetValue.field.in_(FACET_FIELDS.values()))
-            .group_by(CatalogFacetValue.field, CatalogFacetValue.value)
-            .order_by(
-                CatalogFacetValue.field,
-                func.count(distinct(CatalogFacetValue.tool_name)).desc(),
-                CatalogFacetValue.value.asc(),
-            )
-        ).all()
+    rows = session.execute(
+        select(
+            CatalogFacetValue.field,
+            CatalogFacetValue.value,
+            func.max(CatalogFacetValue.label),
+            func.count(distinct(CatalogFacetValue.tool_name)),
+        )
+        .join(names, names.c.tool_name == CatalogFacetValue.tool_name)
+        .where(CatalogFacetValue.field.in_(FACET_FIELDS.values()))
+        .group_by(CatalogFacetValue.field, CatalogFacetValue.value)
+        .order_by(
+            CatalogFacetValue.field,
+            func.count(distinct(CatalogFacetValue.tool_name)).desc(),
+            CatalogFacetValue.value.asc(),
+        )
     )
+    return ((field, value, label, count) for field, value, label, count in rows)
 
 
-def payload_from_rows(rows: list[Any]) -> dict[str, Any]:
+def payload_from_rows(rows: Iterable[_FacetRow]) -> dict[str, dict[str, _FacetSection]]:
     """Build the Toolhub-compatible facet envelope from aggregate rows."""
-    buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    buckets: dict[str, list[_FacetBucket]] = defaultdict(list)
     for field, value, label, count in rows:
         if len(buckets[field]) < FACET_BUCKET_LIMIT:
             buckets[field].append({"key": label or value, "doc_count": int(count)})
@@ -168,12 +182,26 @@ def payload_from_rows(rows: list[Any]) -> dict[str, Any]:
     }
 
 
-def dynamic_payload(session: Session, filtered: Select) -> dict[str, Any]:
+def dynamic_payload(session: Session, filtered: Select[CanonicalToolCache]) -> dict[str, dict[str, _FacetSection]]:
     """Compute exact facets for one filtered result set."""
     return payload_from_rows(_aggregate_rows(session, filtered))
 
 
-def cached_global_payload(session: Session, *, include_archived: bool = False) -> dict[str, Any] | None:
+def _valid_bucket(bucket: object) -> bool:
+    if not isinstance(bucket, dict) or not isinstance(bucket.get("key"), str):
+        return False
+    count = bucket.get("doc_count")
+    return isinstance(count, int) and not isinstance(count, bool) and count >= 0
+
+
+def _valid_group(key: str, group: object) -> bool:
+    field = key.removeprefix("_filter_")
+    section = group.get(field) if isinstance(group, dict) else None
+    buckets = section.get("buckets") if isinstance(section, dict) else None
+    return isinstance(buckets, list) and all(_valid_bucket(item) for item in buckets)
+
+
+def cached_global_payload(session: Session, *, include_archived: bool = False) -> dict[str, object] | None:
     """Return the last atomically published global aggregate, if usable.
 
     ``include_archived`` picks which published population answers the request.
@@ -183,14 +211,13 @@ def cached_global_payload(session: Session, *, include_archived: bool = False) -
     row = session.get(ApiCacheMeta, CACHE_KEY_COMPLETE if include_archived else CACHE_KEY)
     if row is None:
         return None
-    try:
-        wrapper = json.loads(row.value)
-    except (TypeError, json.JSONDecodeError):
-        return None
-    if not isinstance(wrapper, dict) or wrapper.get("version") != CACHE_VERSION:
+    wrapper = cache_json.object_payload(row.value)
+    if wrapper is None or wrapper.get("version") != CACHE_VERSION:
         return None
     payload = wrapper.get("facets")
-    return payload if isinstance(payload, dict) else None
+    if not isinstance(payload, dict) or not all(_valid_group(key, group) for key, group in payload.items()):
+        return None
+    return payload
 
 
 def mark_dirty(session: Session) -> None:
@@ -230,6 +257,9 @@ def _touch_dirty(session: Session, value: str, now: datetime) -> bool:
     result = session.execute(
         update(ApiCacheMeta).where(ApiCacheMeta.key == DIRTY_KEY).values(value=value, updated_at=now)
     )
+    if not isinstance(result, CursorResult):
+        msg = "missing UPDATE row count for catalog dirty marker"
+        raise TypeError(msg)
     return bool(result.rowcount)
 
 
@@ -239,7 +269,7 @@ def _touch_dirty(session: Session, value: str, now: datetime) -> bool:
 PUBLISHED_POPULATIONS = ((CACHE_KEY, default_population), (CACHE_KEY_COMPLETE, complete_population))
 
 
-def _bucket_count(facets: dict[str, Any]) -> int:
+def _bucket_count(facets: dict[str, dict[str, _FacetSection]]) -> int:
     return sum(
         len(group[public_field]["buckets"])
         for key, group in facets.items()

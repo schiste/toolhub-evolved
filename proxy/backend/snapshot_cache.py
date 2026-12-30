@@ -7,15 +7,23 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from backend import db
+from backend import cache_json, db
 from backend.models import ApiCacheMeta
 
 if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+    from typing import Protocol
+
     from sqlalchemy.orm import Session
 
-SnapshotBuilder = Callable[..., dict[str, Any]]
+    class _Database(Protocol):
+        def session_scope(self) -> AbstractContextManager[Session]: ...
+        def advisory_lock(self, name: str, *, timeout_seconds: int) -> AbstractContextManager[bool]: ...
+
+
+SnapshotBuilder = Callable[..., dict[str, object]]
 
 
 @dataclass(frozen=True)
@@ -27,19 +35,15 @@ class SnapshotPolicy:
     stale_limit: timedelta
 
 
-def load(session: Session, key: str) -> tuple[ApiCacheMeta | None, dict[str, Any] | None]:
+def load(session: Session, key: str) -> tuple[ApiCacheMeta | None, dict[str, object] | None]:
     """Load a cache row and decode a usable object payload."""
     cached = session.get(ApiCacheMeta, key)
     if cached is None:
         return None, None
-    try:
-        decoded = json.loads(cached.value)
-    except json.JSONDecodeError:
-        return cached, None
-    return cached, decoded if isinstance(decoded, dict) else None
+    return cached, cache_json.object_payload(cached.value)
 
 
-def store(session: Session, key: str, payload: dict[str, Any], now: datetime) -> None:
+def store(session: Session, key: str, payload: dict[str, object], now: datetime) -> None:
     """Persist a deterministic snapshot payload in its cache row."""
     cached = session.get(ApiCacheMeta, key)
     if cached is None:
@@ -55,8 +59,8 @@ def get_or_rebuild(
     force: bool,
     now: datetime,
     builder: SnapshotBuilder,
-    database: Any = db,  # noqa: ANN401 - small DB facade used by tests and callers
-) -> dict[str, Any]:
+    database: _Database = db,
+) -> dict[str, object]:
     """Serve a usable snapshot or rebuild it under one advisory lock.
 
     The fast path intentionally uses one session and no lock. Once a payload is
@@ -67,7 +71,12 @@ def get_or_rebuild(
     """
     with database.session_scope() as session:
         cached, cached_payload = load(session, policy.key)
-        if cached_payload is not None and not force and cached.updated_at >= now - policy.stale_limit:
+        if (
+            cached is not None
+            and cached_payload is not None
+            and not force
+            and cached.updated_at >= now - policy.stale_limit
+        ):
             return cached_payload
 
     with (
@@ -75,7 +84,12 @@ def get_or_rebuild(
         database.session_scope() as session,
     ):
         cached, cached_payload = load(session, policy.key)
-        if cached_payload is not None and not force and (cached.updated_at >= now - policy.stale_limit or not acquired):
+        if (
+            cached is not None
+            and cached_payload is not None
+            and not force
+            and (cached.updated_at >= now - policy.stale_limit or not acquired)
+        ):
             return cached_payload
         payload = builder(session, now=now.astimezone(UTC))
         if acquired:
@@ -88,8 +102,8 @@ def refresh(
     policy: SnapshotPolicy,
     now: datetime,
     builder: SnapshotBuilder,
-    database: Any = db,  # noqa: ANN401 - small DB facade used by tests and callers
-) -> tuple[bool, dict[str, Any] | None]:
+    database: _Database = db,
+) -> tuple[bool, dict[str, object] | None]:
     """Build and store a snapshot only when this caller owns the lock."""
     with (
         database.advisory_lock(policy.lock_name, timeout_seconds=2) as acquired,

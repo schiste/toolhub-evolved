@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from backend import db
+from backend import cache_json, db
 from backend import userscript_directory as directory
 from backend import v1_common as common
 from backend.models import (
@@ -232,7 +232,7 @@ def snapshot(*, force: bool = False) -> dict[str, Any]:
         return payload
 
 
-def _cached(session: Session) -> tuple[dict[str, Any], datetime] | None:
+def _cached(session: Session) -> tuple[dict[str, object], datetime] | None:
     """Return the stored roster and when it was stored, or None if there is nothing to serve.
 
     A row that will not parse is reported the same way as a missing one, since
@@ -242,11 +242,18 @@ def _cached(session: Session) -> tuple[dict[str, Any], datetime] | None:
     row = session.get(ApiCacheMeta, SNAPSHOT_KEY)
     if row is None:
         return None
-    try:
-        decoded = json.loads(row.value)
-    except json.JSONDecodeError:
+    decoded = cache_json.object_payload(row.value)
+    if decoded is None:
         return None
-    return (decoded, row.updated_at) if isinstance(decoded, dict) else None
+    results = decoded.get("results")
+    count = decoded.get("count")
+    if not isinstance(results, list) or not all(isinstance(item, dict) for item in results):
+        return None
+    if "count" in decoded and (not isinstance(count, int) or isinstance(count, bool) or count != len(results)):
+        return None
+    if not isinstance(decoded.get("generatedAt", ""), str):
+        return None
+    return decoded, row.updated_at
 
 
 def _payload(results: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
