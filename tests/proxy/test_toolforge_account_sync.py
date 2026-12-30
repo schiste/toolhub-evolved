@@ -204,3 +204,84 @@ def test_projection_refresh_joins_toolforge_before_people_reconciliation():
         'report["failurePhase"] = "identity-publication"'
     )
     assert "toolforge_account_sync.py" not in deploy
+
+
+@pytest.mark.parametrize("value", [True, {"name": "Ada"}, [None]])
+def test_toolforge_rejects_malformed_attribute_values(value):
+    with pytest.raises(toolforge_account_sync.ToolforgeAccountSyncError):
+        toolforge_account_sync._normalized({"uid": "ada", "uidNumber": "100", "cn": value})
+
+
+def _install_directory(monkeypatch, failed_search=None, code=0):
+    from types import SimpleNamespace
+
+    from backend import ldap_client
+
+    searches = []
+    connection = SimpleNamespace(result={"result": 0}, closed=False)
+
+    def paged_search(base, query, **options):
+        assert options["generator"] is True
+        stage = "groups" if base == toolforge_account_sync.TOOLFORGE_GROUP_BASE_DN else "accounts"
+        searches.append(stage)
+        attributes = group("two", "second") if stage == "groups" else account("second", "2")
+        if stage == "groups":
+            attributes["member"] = attributes["member"][0]
+        yield {"type": "searchResEntry", "attributes": attributes}
+        # The final LDAP result arrives after the nonempty page.
+        connection.result = {"result": code if stage == failed_search else 0, "message": "sensitive details"}
+
+    connection.extend = SimpleNamespace(standard=SimpleNamespace(paged_search=paged_search))
+    connection.unbind = lambda: setattr(connection, "closed", True)
+    monkeypatch.setattr(ldap_client, "Server", lambda *args, **kwargs: object())
+    monkeypatch.setattr(ldap_client, "Connection", lambda *args, **kwargs: connection)
+    return connection, searches
+
+
+@pytest.mark.parametrize(("failed_search", "code"), [("accounts", 3), ("groups", 4)])
+def test_partial_ldap_results_preserve_both_projections(monkeypatch, failed_search, code):
+    toolforge_account_sync.run(loader=lambda: [account("first", "1", tools=("one",))])
+    connection, searches = _install_directory(monkeypatch, failed_search, code)
+    with pytest.raises(toolforge_account_sync.ToolforgeAccountSyncError, match="incomplete"):
+        toolforge_account_sync.run()
+
+    assert searches == (["accounts"] if failed_search == "accounts" else ["accounts", "groups"])
+    assert connection.closed
+    with db.session_scope() as session:
+        state = session.get(ToolforgeAccountSyncState, toolforge_account_sync.STATE_KEY)
+        assert state.status == "error"
+        assert state.cycles_completed == 1
+        assert "sensitive details" not in state.last_error
+        assert {row.uid_number for row in session.query(ToolforgeAccountProjection)} == {"1"}
+        assert {(row.uid_number, row.tool_name) for row in session.query(ToolforgeMembershipProjection)} == {("1", "one")}
+
+
+def test_complete_search_publishes_accounts_and_restored_group_memberships(monkeypatch):
+    connection, searches = _install_directory(monkeypatch)
+    assert toolforge_account_sync.run() == {"status": "idle", "generation": 1, "accounts": 1, "memberships": 1}
+    assert searches == ["accounts", "groups"]
+    assert connection.closed
+    with db.session_scope() as session:
+        assert session.get(ToolforgeMembershipProjection, ("2", "two")) is not None
+
+
+def test_empty_and_superseded_generations_cannot_prune_last_good_data():
+    sync = toolforge_account_sync
+    sync.run(loader=lambda: [account("first", "1", tools=("one",))])
+    with pytest.raises(sync.ToolforgeAccountSyncError, match="no project members"):
+        sync.run(loader=lambda: [])
+    with pytest.raises(sync.ToolforgeAccountSyncError, match="generation changed"):
+        sync._replace_generation([account("second", "2")], 1)
+    with db.session_scope() as session:
+        assert session.get(ToolforgeMembershipProjection, ("1", "one")) is not None
+        assert session.get(ToolforgeAccountProjection, "2") is None
+
+
+def test_locked_cli_does_not_read_the_directory(monkeypatch, capsys):
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(toolforge_account_sync.job_runner, "database_url", lambda: "sqlite://")
+    monkeypatch.setattr(db, "advisory_lock", lambda _name: nullcontext(False))
+    monkeypatch.setattr(toolforge_account_sync, "load_ldap_rows", lambda: pytest.fail("unexpected LDAP read"))
+    assert toolforge_account_sync.main([]) == 1
+    assert '"status": "locked"' in capsys.readouterr().out

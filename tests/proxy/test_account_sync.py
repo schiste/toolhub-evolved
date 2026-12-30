@@ -261,3 +261,17 @@ def test_complete_cli_fails_when_another_worker_holds_the_sync_lock(monkeypatch,
     output = capsys.readouterr()
     assert "status=locked" in output.out
     assert "complete generation was not obtained" in output.err
+
+
+@pytest.mark.parametrize("count", [True, 1.5, None])
+def test_account_page_rejects_non_integral_counts(monkeypatch, count):
+    payload = {"results": [account(1)], "count": count}
+    monkeypatch.setattr(toolhub, "public_api_get", lambda *args, **kwargs: payload)
+    with pytest.raises(account_sync.AccountSyncError):
+        account_sync.listing_page(1, 1)
+
+
+@pytest.mark.parametrize("field, value", [("id", True), ("id", [1]), ("username", {"user": "Ada"})])
+def test_account_projection_rejects_malformed_identifiers(field, value):
+    with pytest.raises(account_sync.AccountSyncError):
+        account_sync._normalized_account({**account(1), field: value})

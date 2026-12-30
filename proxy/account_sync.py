@@ -7,7 +7,7 @@ import argparse
 import sys
 import time
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 from urllib.parse import urlencode
 
 import requests
@@ -21,6 +21,8 @@ from backend.sync import SOURCE_OFFICIAL, SYNC_OFFICIAL, clean_error
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from sqlalchemy.orm import Session
 
 STATE_KEY = "official_accounts"
 ACCOUNT_PATH = "/api/users/"
@@ -77,7 +79,7 @@ def _page_limit_error() -> AccountSyncError:
     return _account_error(f"Toolhub account sync exceeded {MAX_COMPLETE_PAGES} pages without completing")
 
 
-def _state(s: Any) -> ToolhubAccountSyncState:  # noqa: ANN401 - SQLAlchemy session
+def _state(s: Session) -> ToolhubAccountSyncState:
     row = s.get(ToolhubAccountSyncState, STATE_KEY)
     if row is None:
         row = ToolhubAccountSyncState(
@@ -113,7 +115,7 @@ def listing_url(page: int, page_size: int) -> str:
     return f"{toolhub.base_url()}{ACCOUNT_PATH}?{query}"
 
 
-def listing_page(page: int, page_size: int) -> tuple[list[dict[str, Any]], bool, int]:
+def listing_page(page: int, page_size: int) -> tuple[list[dict[str, object]], bool, int]:
     """Fetch and validate one stable-id-ordered official account page."""
     payload = toolhub.public_api_get(
         ACCOUNT_PATH,
@@ -124,8 +126,11 @@ def listing_page(page: int, page_size: int) -> tuple[list[dict[str, Any]], bool,
     raw_rows = payload.get("results")
     if not isinstance(raw_rows, list):
         raise _missing_results_error()
+    count = payload.get("count")
+    if isinstance(count, bool) or not isinstance(count, int | str):
+        raise _invalid_count_error()
     try:
-        total = int(payload.get("count"))
+        total = int(count)
     except (TypeError, ValueError) as exc:
         raise _invalid_count_error() from exc
     if total < 0 or any(not isinstance(row, dict) for row in raw_rows):
@@ -135,7 +140,7 @@ def listing_page(page: int, page_size: int) -> tuple[list[dict[str, Any]], bool,
     return raw_rows, bool(payload.get("next")), total
 
 
-def _parse_datetime(value: Any) -> datetime | None:  # noqa: ANN401 - official JSON
+def _parse_datetime(value: object) -> datetime | None:
     if not isinstance(value, str) or not value.strip():
         return None
     try:
@@ -147,7 +152,7 @@ def _parse_datetime(value: Any) -> datetime | None:  # noqa: ANN401 - official J
     return parsed
 
 
-def _wikimedia_registered(row: dict[str, Any]) -> str:
+def _wikimedia_registered(row: dict[str, object]) -> str:
     social = row.get("social_auth")
     if not isinstance(social, list):
         return ""
@@ -157,7 +162,21 @@ def _wikimedia_registered(row: dict[str, Any]) -> str:
     return ""
 
 
-def _normalized_account(row: dict[str, Any]) -> dict[str, Any]:
+class _Account(TypedDict):
+    toolhub_user_id: str
+    username: str
+    normalized_username: str
+    groups: list[str]
+    groups_search: str
+    wikimedia_global_user_id: str | None
+    wikimedia_registered_at: str
+    date_joined: datetime | None
+
+
+def _normalized_account(row: dict[str, object]) -> _Account:
+    raw_id = row.get("id")
+    if isinstance(raw_id, bool) or not isinstance(raw_id, int | str) or not isinstance(row.get("username"), str):
+        raise _invalid_account_error()
     toolhub_user_id = str(row.get("id") or "").strip()[:64]
     username = str(row.get("username") or "").strip()[:255]
     if not toolhub_user_id or not username:
@@ -212,7 +231,7 @@ def _store_page(  # noqa: C901, PLR0913, PLR0915 - explicit page transaction con
     page: int,
     page_size: int,
     generation: int,
-    rows: list[dict[str, Any]],
+    rows: list[dict[str, object]],
     *,
     has_next: bool,
     total_count: int,

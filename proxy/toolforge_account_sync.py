@@ -8,9 +8,12 @@ import json
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
 
 from sqlalchemy import delete, select
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 from backend import db, job_runner, public_identity
 from backend.models import (
@@ -49,7 +52,7 @@ STATUS_IDLE = "idle"
 STATUS_RUNNING = "running"
 STATUS_ERROR = "error"
 
-LdapLoader = Callable[[], Iterable[Mapping[str, Any]]]
+LdapLoader = Callable[[], Iterable[Mapping[str, object]]]
 
 
 class ToolforgeAccountSyncError(RuntimeError):
@@ -80,20 +83,35 @@ def _duplicate_uid_error(uid_number: str) -> ToolforgeAccountSyncError:
     return _sync_error(f"duplicate Toolforge uidNumber {uid_number}")
 
 
-def _first(value: Any) -> str:  # noqa: ANN401 - LDAP values may be scalar or list-like
+def _first(value: object) -> str:
     if isinstance(value, (list, tuple)):
-        return str(value[0]).strip() if value else ""
+        value = value[0] if value else None
+    if isinstance(value, (bool, Mapping, list, tuple)):
+        return ""
     return str(value or "").strip()
 
 
-def _values(value: Any) -> list[str]:  # noqa: ANN401 - LDAP values may be scalar or list-like
+def _values(value: object) -> list[str]:
     if isinstance(value, (list, tuple)):
         return [str(item).strip() for item in value if str(item).strip()]
     clean = str(value or "").strip()
     return [clean] if clean else []
 
 
-def _normalized(row: Mapping[str, Any]) -> tuple[dict[str, Any], list[str]]:
+class _Account(TypedDict):
+    uid_number: str
+    uid: str
+    normalized_uid: str
+    developer_username: str
+    normalized_developer_username: str
+    wikimedia_global_user_id: str | None
+    wikimedia_global_name: str
+    ldap_created_at: str
+    ssh_key_count: int
+    disabled: bool
+
+
+def _normalized(row: Mapping[str, object]) -> tuple[_Account, list[str]]:
     uid = _first(row.get("uid"))[:255]
     uid_number = _first(row.get("uidNumber"))[:64]
     developer_username = _first(row.get("cn"))[:255]
@@ -118,7 +136,7 @@ def _normalized(row: Mapping[str, Any]) -> tuple[dict[str, Any], list[str]]:
     )
 
 
-def tool_group_member_dns(groups: Iterable[Mapping[str, Any]]) -> dict[str, list[str]]:
+def tool_group_member_dns(groups: Iterable[Mapping[str, object]]) -> dict[str, list[str]]:
     """Map each person's uid to the tool group DNs naming them as a member.
 
     A tool group's ``member`` attribute is the authoritative record of who
@@ -140,22 +158,48 @@ def tool_group_member_dns(groups: Iterable[Mapping[str, Any]]) -> dict[str, list
 
 
 def with_group_memberships(
-    rows: Iterable[Mapping[str, Any]], member_dns: Mapping[str, Sequence[str]]
-) -> list[Mapping[str, Any]]:
+    rows: Iterable[Mapping[str, object]], member_dns: Mapping[str, Sequence[str]]
+) -> list[Mapping[str, object]]:
     """Restore the tool group DNs that each account's memberOf list omits."""
-    restored: list[Mapping[str, Any]] = []
+    restored: list[Mapping[str, object]] = []
     for row in rows:
         extra = member_dns.get(_first(row.get("uid")).casefold(), ())
         restored.append({**row, "memberOf": [*_values(row.get("memberOf")), *extra]} if extra else row)
     return restored
 
 
+class _PageOptions(TypedDict):
+    attributes: list[str]
+    paged_size: int
+    time_limit: int
+    generator: bool
+
+
+class _Standard(Protocol):
+    def paged_search(
+        self, base: str, query: str, /, **options: Unpack[_PageOptions]
+    ) -> Iterable[Mapping[str, object]]: ...
+
+
+class _Extensions(Protocol):
+    @property
+    def standard(self) -> _Standard: ...
+
+
+class _Connection(Protocol):
+    @property
+    def extend(self) -> _Extensions: ...
+
+    @property
+    def result(self) -> object: ...
+
+
 def _paged_entries(
-    connection: Any,  # noqa: ANN401 - ldap3 connection
+    connection: _Connection,
     base_dn: str,
     ldap_filter: str,
     attributes: list[str],
-) -> list[Mapping[str, Any]]:
+) -> list[Mapping[str, object]]:
     entries = connection.extend.standard.paged_search(
         base_dn,
         ldap_filter,
@@ -164,14 +208,28 @@ def _paged_entries(
         time_limit=LDAP_PAGE_TIME_LIMIT,
         generator=True,
     )
-    return [
-        dict(entry["attributes"])
-        for entry in entries
-        if entry.get("type") == "searchResEntry" and isinstance(entry.get("attributes"), Mapping)
-    ]
+    rows: list[Mapping[str, object]] = []
+    for entry in entries:
+        if entry.get("type") != "searchResEntry":
+            continue
+        attrs = entry.get("attributes")
+        if not isinstance(attrs, Mapping) or not attrs:
+            message = "Toolforge LDAP search entry lacked attributes"
+            raise _sync_error(message)
+        rows.append(dict(attrs))
+
+    # ldap3 can yield rows before reporting a time or size limit, even with
+    # raise_exceptions enabled. Inspect this search before the next overwrites
+    # its result. Only a complete generation can authorize pruning.
+    result = connection.result
+    code = result.get("result") if isinstance(result, Mapping) else None
+    if isinstance(code, bool) or not isinstance(code, int) or code != 0:
+        message = "Toolforge LDAP search was incomplete"
+        raise _sync_error(message)
+    return rows
 
 
-def load_ldap_rows() -> list[Mapping[str, Any]]:
+def load_ldap_rows() -> list[Mapping[str, object]]:
     """Read all Toolforge project members through LDAP's paged-search control."""
     from backend import ldap_client  # noqa: PLC0415 - defer the optional directory driver
 
@@ -206,7 +264,7 @@ def load_ldap_rows() -> list[Mapping[str, Any]]:
         connection.unbind()
 
 
-def _state(session: Any) -> ToolforgeAccountSyncState:  # noqa: ANN401 - SQLAlchemy session
+def _state(session: Session) -> ToolforgeAccountSyncState:
     state = session.get(ToolforgeAccountSyncState, STATE_KEY)
     if state is None:
         state = ToolforgeAccountSyncState(
@@ -241,15 +299,15 @@ def _mark_error(error: BaseException) -> None:
 
 
 def _replace_generation(  # noqa: C901 - transaction keeps validation, upsert, and pruning atomic
-    rows: list[Mapping[str, Any]], generation: int
+    rows: list[Mapping[str, object]], generation: int
 ) -> dict[str, int | str]:
-    normalized: dict[str, tuple[dict[str, Any], list[str]]] = {}
+    normalized: dict[str, tuple[_Account, list[str]]] = {}
     for raw in rows:
-        account, memberships = _normalized(raw)
-        uid_number = account["uid_number"]
+        parsed, memberships = _normalized(raw)
+        uid_number = parsed["uid_number"]
         if uid_number in normalized:
             raise _duplicate_uid_error(uid_number)
-        normalized[uid_number] = (account, memberships)
+        normalized[uid_number] = (parsed, memberships)
     if not normalized:
         raise _empty_generation_error()
 
