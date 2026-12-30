@@ -243,3 +243,14 @@ def test_failed_eviction_keeps_recent_marker_until_successful_retry(monkeypatch)
     clock["t"] += timedelta(seconds=api_cache.RECENT_POLL_SECONDS + 1)
     assert api_cache.maybe_poll_recent_changes(lambda: [new, old]) == 1
     assert api_cache.get(url) is None
+
+
+def test_recent_marker_preserves_zero_and_mixed_timestamp_types():
+    rows = [{}, {"id": 0, "timestamp": None}, {"id": "1", "timestamp": 123}]
+    assert api_cache._latest_marker(rows) == '{"id":"0","timestamp":""}'
+    assert api_cache._recent_marker(rows[-1]) == '{"id":"1","timestamp":"123"}'
+
+
+def test_cache_change_counts_require_a_database_cursor_result():
+    with pytest.raises(TypeError, match="cursor"):
+        api_cache._affected_rows(object())

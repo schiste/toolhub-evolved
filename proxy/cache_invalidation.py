@@ -8,7 +8,6 @@ prewarms high-traffic rows so the next user request can hit shared cache.
 """
 
 import sys
-from typing import Any
 
 import requests
 
@@ -21,7 +20,7 @@ UA = "toolhub-evolved-cache-invalidator/1.0 (https://toolhub-evolved.toolforge.o
 TIMEOUT = 10
 
 
-def fetch_recent_change_rows(session: requests.Session | None = None) -> list[dict[str, Any]]:
+def fetch_recent_change_rows(session: requests.Session | None = None) -> list[dict[str, object]]:
     """Fetch Toolhub's newest recent rows for cache invalidation only."""
     with outbound.managed_session(session) as http:
         try:

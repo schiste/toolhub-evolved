@@ -9,7 +9,7 @@ import sys
 import time
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import quote, urlencode
 
 import requests
@@ -22,6 +22,8 @@ from backend.sync import SOURCE_OFFICIAL, SYNC_OFFICIAL, clean_error
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from sqlalchemy.orm import Session
 
 STATE_KEY = "official_catalog"
 DEFAULT_PAGE_SIZE = 100
@@ -65,7 +67,7 @@ class SnapshotConsistencyError(CatalogSyncError):
 class RecentCursorLostError(CatalogSyncError):
     """The saved recent-event marker fell outside Toolhub's retained window."""
 
-    def __init__(self, message: str, *, rows: list[dict[str, Any]], latest_marker: str | None) -> None:
+    def __init__(self, message: str, *, rows: list[dict[str, object]], latest_marker: str | None) -> None:
         """Retain the observable event tail and its newest safe recovery anchor."""
         super().__init__(message)
         self.rows = rows
@@ -86,7 +88,7 @@ class RecentFeedTruncatedError(CatalogSyncError):
 class RecentScan:
     """One safe, resumable slice between two immutable recent-event markers."""
 
-    rows: list[dict[str, Any]]
+    rows: list[dict[str, object]]
     latest_marker: str | None
     boundary_marker: str | None
     page: int
@@ -132,7 +134,7 @@ def _page_limit_error() -> CatalogSyncError:
     return SnapshotConsistencyError(f"Toolhub catalog exceeded the {MAX_COMPLETE_PAGES}-page safety limit")
 
 
-def _state(s: Any) -> ToolCatalogSyncState:  # noqa: ANN401 - SQLAlchemy session
+def _state(s: Session) -> ToolCatalogSyncState:
     row = s.get(ToolCatalogSyncState, STATE_KEY)
     if row is None:
         row = ToolCatalogSyncState(key=STATE_KEY)
@@ -140,7 +142,7 @@ def _state(s: Any) -> ToolCatalogSyncState:  # noqa: ANN401 - SQLAlchemy session
     return row
 
 
-def listing_page(page: int, page_size: int) -> tuple[list[dict[str, Any]], bool, int]:
+def listing_page(page: int, page_size: int) -> tuple[list[dict[str, object]], bool, int]:
     """Fetch and validate one fresh paginated official catalog response.
 
     Catalog pages are reconciliation input, not ordinary browsing responses.
@@ -162,7 +164,7 @@ def listing_page(page: int, page_size: int) -> tuple[list[dict[str, Any]], bool,
         raise _missing_results_error()
     rows = [row for row in raw_rows if isinstance(row, dict)]
     try:
-        total_count = int(payload.get("count"))
+        total_count = int(payload.get("count", ""))
     except (TypeError, ValueError):
         raise _invalid_count_error() from None
     if total_count <= 0:
@@ -170,7 +172,7 @@ def listing_page(page: int, page_size: int) -> tuple[list[dict[str, Any]], bool,
     return rows, bool(payload.get("next")), total_count
 
 
-def recent_page(page: int = 1) -> tuple[list[dict[str, Any]], bool]:
+def recent_page(page: int = 1) -> tuple[list[dict[str, object]], bool]:
     """Fetch one validated page of official incremental catalog updates."""
     payload = toolhub.public_api_get(
         RECENT_PATH,
@@ -180,7 +182,7 @@ def recent_page(page: int = 1) -> tuple[list[dict[str, Any]], bool]:
     if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
         raise _missing_results_error()
     try:
-        total_count = int(payload.get("count"))
+        total_count = int(payload.get("count", ""))
     except (TypeError, ValueError):
         raise _invalid_count_error() from None
     # Zero is allowed where the catalog rejects it: a feed with no events yet
@@ -224,7 +226,7 @@ def _bounded_interval(value: float) -> float:
     return max(DEFAULT_MIN_INTERVAL_SECONDS, min(MAX_MIN_INTERVAL_SECONDS, value))
 
 
-def _marker(row: dict[str, Any]) -> str | None:
+def _marker(row: dict[str, object]) -> str | None:
     timestamp = row.get("timestamp")
     ident = row.get("id")
     if timestamp is None and ident is None:
@@ -236,7 +238,7 @@ def _marker(row: dict[str, Any]) -> str | None:
     )
 
 
-def _latest_marker(rows: list[dict[str, Any]]) -> str | None:
+def _latest_marker(rows: list[dict[str, object]]) -> str | None:
     for row in rows:
         marker = _marker(row)
         if marker is not None:
@@ -244,7 +246,7 @@ def _latest_marker(rows: list[dict[str, Any]]) -> str | None:
     return None
 
 
-def _guard_scan_depth(page: int, collected: list[dict[str, Any]], latest: str | None) -> None:
+def _guard_scan_depth(page: int, collected: list[dict[str, object]], latest: str | None) -> None:
     """Declare the cursor lost once the hunt has gone deeper than one can be.
 
     Raising here hands the caller the same recovery it already performs when
@@ -265,7 +267,7 @@ def _recent_rows_since(
     boundary_marker: str | None = None,
 ) -> RecentScan:
     """Read one checkpointed slice without advancing across an unproven gap."""
-    collected: list[dict[str, Any]] = []
+    collected: list[dict[str, object]] = []
     latest = scan_latest_marker
     boundary = boundary_marker
     seeking = boundary_marker
@@ -322,7 +324,7 @@ def _recent_rows_since(
     )
 
 
-def _tool_names(rows: list[dict[str, Any]]) -> list[str]:
+def _tool_names(rows: list[dict[str, object]]) -> list[str]:
     names: list[str] = []
     seen: set[str] = set()
     for row in rows:
@@ -418,7 +420,7 @@ def _prepare_recent_cursor_recovery(error: RecentCursorLostError) -> None:
         canonical_tools.discard_snapshot_stage(abandoned_snapshot_generation)
 
 
-def _store_page(page: int, page_size: int, rows: list[dict[str, Any]], *, has_next: bool, reconcile: bool) -> int:
+def _store_page(page: int, page_size: int, rows: list[dict[str, object]], *, has_next: bool, reconcile: bool) -> int:
     """Upsert one page and advance either the initial or reconciliation cursor."""
     inserted = canonical_tools.upsert_records(rows, source_url=listing_url(page, page_size), detail=False)
     next_page = page + 1 if has_next else 1
@@ -500,7 +502,7 @@ def _reason_summary(reasons: list[str]) -> str:
     return ",".join(f"{reason}:{count}" for reason, count in counted.items())
 
 
-def _recent_updates(interval: float, sleep_fn: Callable[[float], None]) -> dict[str, Any]:
+def _recent_updates(interval: float, sleep_fn: Callable[[float], None]) -> dict[str, int | str]:
     with db.session_scope() as s:
         state = _state(s)
         previous = state.recent_latest_marker
@@ -579,7 +581,7 @@ def _graph_detail_candidates(cursor: str | None, pending: list[str]) -> list[str
     ranked = sorted(
         (
             -sum(
-                not row["record"].get(field)
+                not record.get(field)
                 for field in (
                     "for_wikis",
                     "technology_used",
@@ -592,8 +594,8 @@ def _graph_detail_candidates(cursor: str | None, pending: list[str]) -> list[str
             str(row.get("toolName") or ""),
         )
         for row in rows
-        if isinstance(row.get("record"), dict)
-        and (row["record"].get("keywords") or row["record"].get("tasks"))
+        if isinstance(record := row.get("record"), dict)
+        and (record.get("keywords") or record.get("tasks"))
         and not canonical_tools.is_tool_detail_url(str(row.get("sourceUrl") or ""))
     )
     names = [name for _missing, name in ranked if name]
@@ -675,7 +677,7 @@ def _restart_snapshot() -> None:
 
 
 def _store_snapshot_page(
-    rows: list[dict[str, Any]], *, page: int, page_size: int, generation: int, expected_count: int
+    rows: list[dict[str, object]], *, page: int, page_size: int, generation: int, expected_count: int
 ) -> int:
     """Persist one validated page and its resumable cursor."""
     stored = canonical_tools.stage_snapshot_records(
@@ -899,7 +901,7 @@ def main(argv: list[str] | None = None) -> int:
     job_runner.configure(takes_lock=True)
     with db.advisory_lock("toolhub-evolved:catalog-sync") as acquired:
         if not acquired:
-            summary = {"status": "locked", "completed": False}
+            summary: dict[str, int | bool | str] = {"status": "locked", "completed": False}
         elif args.complete:
             summary = run_complete(
                 page_size=args.page_size,

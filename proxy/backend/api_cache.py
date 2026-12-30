@@ -6,10 +6,10 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from hashlib import sha256
-from typing import Any
 from urllib.parse import unquote, urlparse
 
 from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import ColumnElement
@@ -301,6 +301,13 @@ def mark_failure(url: str, error: str) -> None:
         return
 
 
+def _affected_rows(result: object) -> int:
+    if not isinstance(result, CursorResult):
+        message = "cache mutation did not return a cursor result"
+        raise TypeError(message)
+    return int(result.rowcount or 0)
+
+
 def purge_expired() -> int:
     """Delete cache rows whose stale-if-error window has fully elapsed.
 
@@ -311,7 +318,7 @@ def purge_expired() -> int:
     """
     try:
         with db.session_scope() as s:
-            return int(s.execute(delete(ApiCache).where(ApiCache.stale_until <= utcnow())).rowcount or 0)
+            return _affected_rows(s.execute(delete(ApiCache).where(ApiCache.stale_until <= utcnow())))
     except SQLAlchemyError:
         return 0
 
@@ -356,7 +363,7 @@ def _poll_is_due(last_polled_at: str | None, now: datetime) -> bool:
     return last_polled is None or now - last_polled >= timedelta(seconds=RECENT_POLL_SECONDS)
 
 
-def _recent_marker(row: dict[str, Any]) -> str | None:
+def _recent_marker(row: dict[str, object]) -> str | None:
     """Return the stable timestamp/id marker for one Toolhub recent row."""
     timestamp = row.get("timestamp")
     ident = row.get("id")
@@ -372,7 +379,7 @@ def _recent_marker(row: dict[str, Any]) -> str | None:
     )
 
 
-def _latest_marker(rows: Iterable[dict[str, Any]]) -> str | None:
+def _latest_marker(rows: Iterable[dict[str, object]]) -> str | None:
     """Return the first usable marker from a newest-first recent feed page."""
     for row in rows:
         marker = _recent_marker(row)
@@ -381,11 +388,11 @@ def _latest_marker(rows: Iterable[dict[str, Any]]) -> str | None:
     return None
 
 
-def _new_recent_rows(rows: list[dict[str, Any]], last_marker: str | None) -> list[dict[str, Any]]:
+def _new_recent_rows(rows: list[dict[str, object]], last_marker: str | None) -> list[dict[str, object]]:
     """Return rows newer than the previously recorded recent marker."""
     if last_marker is None:
         return []
-    out: list[dict[str, Any]] = []
+    out: list[dict[str, object]] = []
     for row in rows:
         if _recent_marker(row) == last_marker:
             break
@@ -393,7 +400,7 @@ def _new_recent_rows(rows: list[dict[str, Any]], last_marker: str | None) -> lis
     return out
 
 
-def _recent_content_id(row: dict[str, Any]) -> str | None:
+def _recent_content_id(row: dict[str, object]) -> str | None:
     """Return the official object id used by Toolhub recent rows."""
     content_id = row.get("content_id")
     if content_id is None:
@@ -433,7 +440,7 @@ def _delete_where(clause: ColumnElement[bool] | None) -> int:
         return 0
     try:
         with db.session_scope() as s:
-            return int(s.execute(delete(ApiCache).where(clause)).rowcount or 0)
+            return _affected_rows(s.execute(delete(ApiCache).where(clause)))
     except SQLAlchemyError:
         return 0
 
@@ -472,7 +479,7 @@ def _expire_where(clause: ColumnElement[bool]) -> int:
     """
     try:
         with db.session_scope() as s:
-            return int(s.execute(update(ApiCache).where(clause).values(expires_at=utcnow())).rowcount or 0)
+            return _affected_rows(s.execute(update(ApiCache).where(clause).values(expires_at=utcnow())))
     except SQLAlchemyError:
         return 0
 
@@ -501,7 +508,7 @@ def invalidate_url(url: str) -> int:
     return _delete_where(ApiCache.url_hash == _key(url))
 
 
-def _recent_clause(rows: Iterable[dict[str, Any]]) -> ColumnElement[bool] | None:
+def _recent_clause(rows: Iterable[dict[str, object]]) -> ColumnElement[bool] | None:
     """Identify cached official reads affected by Toolhub recent rows."""
     tool_names: set[str] = set()
     list_ids: set[str] = set()
@@ -516,12 +523,12 @@ def _recent_clause(rows: Iterable[dict[str, Any]]) -> ColumnElement[bool] | None
     return or_(*clauses) if clauses else None
 
 
-def invalidate_recent_rows(rows: Iterable[dict[str, Any]]) -> int:
+def invalidate_recent_rows(rows: Iterable[dict[str, object]]) -> int:
     """Invalidate cached official reads affected by Toolhub recent rows."""
     return _delete_where(_recent_clause(rows))
 
 
-def maybe_poll_recent_changes(fetch_recent: Callable[[], list[dict[str, Any]]]) -> int:
+def maybe_poll_recent_changes(fetch_recent: Callable[[], list[dict[str, object]]]) -> int:
     """Poll Toolhub recent changes and invalidate shared cache rows if newer rows appear."""
     now = utcnow()
     try:
@@ -546,7 +553,7 @@ def maybe_poll_recent_changes(fetch_recent: Callable[[], list[dict[str, Any]]]) 
     clause = _recent_clause(new_rows)
     try:
         with db.session_scope() as s:
-            removed = int(s.execute(delete(ApiCache).where(clause)).rowcount or 0) if clause is not None else 0
+            removed = _affected_rows(s.execute(delete(ApiCache).where(clause))) if clause is not None else 0
             _set_metadata(s, _RECENT_LATEST_MARKER_KEY, latest_marker, utcnow())
     except SQLAlchemyError:
         return 0
