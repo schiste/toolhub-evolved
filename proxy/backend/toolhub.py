@@ -6,11 +6,12 @@ The browser writes to our CSRF-protected /v1 endpoints; those endpoints use the
 per-user grant stored here to call the official Toolhub API.
 """
 
+import math
 import re
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from json import dumps
-from typing import NotRequired, TypedDict, TypeGuard
+from typing import NotRequired, TypeAlias, TypedDict, TypeGuard
 from urllib.parse import urlencode
 
 import requests
@@ -419,15 +420,36 @@ def public_api_get(
         outbound.close_response(resp)
 
 
+_JSON: TypeAlias = str | int | float | bool | list["_JSON"] | tuple["_JSON", ...] | dict[str, "_JSON"] | None
+
+
+def _is_json_value(value: object) -> TypeGuard[_JSON]:
+    if isinstance(value, dict):
+        return all(isinstance(key, str) for key in value) and all(map(_is_json_value, value.values()))
+    if isinstance(value, list | tuple):
+        return all(map(_is_json_value, value))
+    if isinstance(value, float):
+        return math.isfinite(value)
+    return isinstance(value, str | int | None)
+
+
 def request_with_token(method: str, path: str, *, access_token: str, json: object | None = None) -> tuple[object, int]:
     """Call the official Toolhub API with a supplied OAuth access token.
 
     Raises ValueError for a path that leaves /api/; callers surface that as a
     400 rather than letting a scope-escaping write reach Toolhub.
     """
+    url = f"{base_url()}{api_path(path, what='official API calls')}"
+    try:
+        if not _is_json_value(json):
+            msg = "invalid official JSON body"
+            raise ValueError(msg)
+    except RecursionError as exc:
+        msg = "official JSON nesting exceeds supported limits"
+        raise ValueError(msg) from exc
     resp = requests.request(
         method,
-        f"{base_url()}{api_path(path, what='official API calls')}",
+        url,
         headers={"Authorization": f"Bearer {access_token}", "Accept": "application/json"},
         json=json,
         timeout=REQUEST_TIMEOUT,

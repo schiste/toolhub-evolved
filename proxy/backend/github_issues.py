@@ -132,7 +132,7 @@ def publish_issue(title: str, body: str) -> PublishedIssue:
     if not token or not target:
         raise IssueNotConfiguredError
     url = f"{GITHUB_API}/repos/{target}/issues"
-    payload: dict[str, object] = {"title": title[:MAX_TITLE], "body": body[:MAX_BODY_CHARS]}
+    payload: dict[str, str | list[str]] = {"title": title[:MAX_TITLE], "body": body[:MAX_BODY_CHARS]}
     labels = _labels()
     if labels:
         payload["labels"] = labels

@@ -12,9 +12,10 @@ import secrets
 from typing import NewType
 
 import requests
-from flask import Blueprint, Response, jsonify, redirect, request, session, url_for
+from flask import Blueprint, jsonify, redirect, request, session, url_for
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
+from werkzeug.wrappers import Response
 
 from backend import authz, config, db, people_index, security, toolhub
 from backend.models import User
