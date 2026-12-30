@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "./json.js";
+import { readRelationships, readRelationshipPeople, isAccountPerson } from "./tool-records.js";
 import { hasValue } from "./util.js";
 import { localizedField, t } from "./i18n.js";
 import { USER } from "./session.js";
@@ -7,7 +9,7 @@ import { toolEditsMap, toolAnnosMap, toolNewMap } from "./store.js";
 /* Tool domain normalization is intentionally independent from network and
    cache transport. Every caller gets the same compact shape and overlay rules. */
 /** @type {Record<string, Tool>} */
-export const INDEX = {};
+export const INDEX = Object.create(null);
 const OVERLAY_META_KEYS = new Set([
 	"source",
 	"syncStatus",
@@ -30,21 +32,161 @@ const OVERLAY_META_KEYS = new Set([
 	"reviewStatus",
 	"viewerOwned"
 ]);
-const CANONICAL_TOOL_KEYS = new Set(["name", "origin"]);
+
+/** @param {unknown} value */
+function toolText(value) {
+	return typeof value === "string" ? value : null;
+}
+
+/** @param {unknown} value @returns {value is string | LocalizedUrl} */
+function isUrl(value) {
+	return (
+		typeof value === "string" ||
+		(isJsonRecord(value) &&
+			typeof value.url === "string" &&
+			(value.language === undefined || typeof value.language === "string"))
+	);
+}
+
+/** @param {unknown} value @returns {value is Tool["sponsor"][number]} */
+function isSponsor(value) {
+	return (
+		typeof value === "string" ||
+		(isJsonRecord(value) &&
+			(value.name === undefined || typeof value.name === "string") &&
+			(value.url === undefined || typeof value.url === "string"))
+	);
+}
+
+/** @param {unknown} value @returns {value is Tool["replacedBy"]} */
+function isReplacement(value) {
+	return (
+		value === null ||
+		typeof value === "string" ||
+		(isJsonRecord(value) &&
+			(value.name === undefined || typeof value.name === "string") &&
+			(value.title === undefined || typeof value.title === "string"))
+	);
+}
+
+/** @param {unknown} value @returns {value is AuthorObj} */
+function isAuthor(value) {
+	return (
+		isJsonRecord(value) &&
+		typeof value.name === "string" &&
+		[value.url, value.wikiUsername, value.developerUsername].every(
+			(item) => item === null || typeof item === "string"
+		)
+	);
+}
 
 /**
- * @param {Record<string, any>} patch
- * @returns {Record<string, any>}
+ * Local drafts already use compact field names. Apply only present, correctly
+ * typed data fields so metadata and identity never override the canonical tool.
+ * @param {Record<string, unknown>} patch
+ * @returns {Partial<Tool>}
  */
 function dataPatch(patch) {
-	return Object.fromEntries(
-		Object.entries(patch || {}).filter(([key]) => !OVERLAY_META_KEYS.has(key) && !CANONICAL_TOOL_KEYS.has(key))
-	);
+	/** @type {Partial<Tool>} */
+	const data = {};
+	for (const [key, value] of Object.entries(patch)) {
+		switch (key) {
+			case "title":
+			case "description":
+			case "url":
+			case "maintainer":
+			case "lifecycle":
+				if (typeof value === "string") data[key] = value;
+				break;
+			case "titleLanguage":
+			case "descriptionLanguage":
+			case "icon":
+			case "wikidata":
+			case "subtitle":
+			case "subtitleLanguage":
+			case "toolType":
+			case "license":
+			case "repository":
+			case "apiUrl":
+			case "botUsername":
+			case "openhubId":
+			case "privacyPolicy":
+			case "userDocs":
+			case "devDocs":
+			case "feedback":
+			case "bugtracker":
+			case "translate":
+			case "created":
+			case "modified":
+			case "toolinfoUrl":
+			case "schema":
+			case "recordLanguage":
+				if (typeof value === "string" || value === null) data[key] = value;
+				break;
+			case "deprecated":
+			case "experimental":
+				if (typeof value === "boolean") data[key] = value;
+				break;
+			case "authors":
+			case "keywords":
+			case "technologyUsed":
+			case "contentTypes":
+			case "subjectDomains":
+			case "audiences":
+			case "tasks":
+			case "forWikis":
+			case "uiLanguages":
+				if (isJsonArray(value) && value.every((item) => typeof item === "string")) data[key] = value;
+				break;
+			case "urlAlternates":
+			case "userDocsUrls":
+			case "devDocsUrls":
+			case "feedbackUrls":
+			case "privacyPolicyUrls":
+			case "bugtrackerUrls":
+			case "translateUrls":
+				if (isJsonArray(value) && value.every((item) => isUrl(item))) data[key] = value;
+				break;
+			case "replacedBy":
+				if (isReplacement(value)) data.replacedBy = value;
+				break;
+			case "sponsor":
+				if (isJsonArray(value) && value.every((item) => isSponsor(item))) data.sponsor = value;
+				break;
+			case "authorObjs":
+				if (isJsonArray(value) && value.every((item) => isAuthor(item))) data.authorObjs = value;
+				break;
+		}
+	}
+	return data;
+}
+
+/** @param {Record<string,unknown>} row */
+function syncMeta(row) {
+	return {
+		syncStatus: toolText(row.syncStatus) ?? undefined,
+		lastError: toolText(row.lastError) ?? undefined,
+		validationErrors: isJsonArray(row.validationErrors) ? row.validationErrors : undefined,
+		reviewStatus: toolText(row.reviewStatus) ?? undefined,
+		lastSyncedAt: toolText(row.lastSyncedAt) ?? undefined,
+		toolhubResponse:
+			isJsonRecord(row.toolhubResponse) || row.toolhubResponse === null ? row.toolhubResponse : undefined,
+		toolhubStatus: typeof row.toolhubStatus === "number" ? row.toolhubStatus : undefined,
+		toolhubCode:
+			typeof row.toolhubCode === "number" || typeof row.toolhubCode === "string" ? row.toolhubCode : undefined,
+		viewerOwned: typeof row.viewerOwned === "boolean" ? row.viewerOwned : undefined
+	};
+}
+
+/** @param {Record<string,unknown>} map @param {string} name */
+function toolDraftRow(map, name) {
+	const row = Object.hasOwn(map, name) ? map[name] : undefined;
+	return isJsonRecord(row) ? row : null;
 }
 
 /** @param {string} name */
 export function isNewTool(name) {
-	return Boolean(toolNewMap()[name]);
+	return Boolean(toolDraftRow(toolNewMap(), name));
 }
 
 /**
@@ -52,37 +194,37 @@ export function isNewTool(name) {
  * @returns {Tool}
  */
 export function applyToolOverlay(o) {
-	const e = toolEditsMap()[o.name];
-	if (e) {
-		Object.assign(o, dataPatch(e));
-		// `edited`/`annotated`/`status` (object) are runtime extras the static
-		// Tool interface doesn't model; cast through any for these writes.
-		/** @type {any} */ (o).edited = true;
-		/** @type {any} */ (o).editSyncStatus = e.syncStatus;
-		/** @type {any} */ (o).editLastError = e.lastError;
-		/** @type {any} */ (o).editValidationErrors = e.validationErrors;
-		/** @type {any} */ (o).editReviewStatus = e.reviewStatus;
-		/** @type {any} */ (o).editLastSyncedAt = e.lastSyncedAt;
-		/** @type {any} */ (o).editToolhubResponse = e.toolhubResponse;
-		/** @type {any} */ (o).editToolhubStatus = e.toolhubStatus;
-		/** @type {any} */ (o).editToolhubCode = e.toolhubCode;
-		/** @type {any} */ (o).editViewerOwned = e.viewerOwned;
+	const edit = toolDraftRow(toolEditsMap(), o.name);
+	if (edit) {
+		const e = syncMeta(edit);
+		Object.assign(o, dataPatch(edit));
+		o.edited = true;
+		o.editSyncStatus = e.syncStatus;
+		o.editLastError = e.lastError;
+		o.editValidationErrors = e.validationErrors;
+		o.editReviewStatus = e.reviewStatus;
+		o.editLastSyncedAt = e.lastSyncedAt;
+		o.editToolhubResponse = e.toolhubResponse;
+		o.editToolhubStatus = e.toolhubStatus;
+		o.editToolhubCode = e.toolhubCode;
+		o.editViewerOwned = e.viewerOwned;
 	}
-	const a = toolAnnosMap()[o.name];
-	if (a) {
-		Object.assign(o, dataPatch(a));
-		/** @type {any} */ (o).annotated = true;
-		/** @type {any} */ (o).annotationSyncStatus = a.syncStatus;
-		/** @type {any} */ (o).annotationLastError = a.lastError;
-		/** @type {any} */ (o).annotationValidationErrors = a.validationErrors;
-		/** @type {any} */ (o).annotationReviewStatus = a.reviewStatus;
-		/** @type {any} */ (o).annotationLastSyncedAt = a.lastSyncedAt;
-		/** @type {any} */ (o).annotationToolhubResponse = a.toolhubResponse;
-		/** @type {any} */ (o).annotationToolhubStatus = a.toolhubStatus;
-		/** @type {any} */ (o).annotationToolhubCode = a.toolhubCode;
-		/** @type {any} */ (o).annotationViewerOwned = a.viewerOwned;
+	const annotation = toolDraftRow(toolAnnosMap(), o.name);
+	if (annotation) {
+		const a = syncMeta(annotation);
+		Object.assign(o, dataPatch(annotation));
+		o.annotated = true;
+		o.annotationSyncStatus = a.syncStatus;
+		o.annotationLastError = a.lastError;
+		o.annotationValidationErrors = a.validationErrors;
+		o.annotationReviewStatus = a.reviewStatus;
+		o.annotationLastSyncedAt = a.lastSyncedAt;
+		o.annotationToolhubResponse = a.toolhubResponse;
+		o.annotationToolhubStatus = a.toolhubStatus;
+		o.annotationToolhubCode = a.toolhubCode;
+		o.annotationViewerOwned = a.viewerOwned;
 	}
-	if (e || a) o.status = /** @type {any} */ (statusOf(o)); // flags may have changed
+	if (edit || annotation) o.status = statusOf(o); // flags may have changed
 	return o;
 }
 
@@ -90,55 +232,24 @@ export function applyToolOverlay(o) {
 // database that complements the replicated catalog), then overlay edits.
 /**
  * @param {string} name
- * @param {Record<string, any>} rec
+ * @param {Record<string,unknown>} rec
  * @returns {Tool}
  */
 export function localToolBase(name, rec) {
-	// The defaults + record spread produce a structurally-complete compact tool;
-	// assert the Tool shape once here (same trust boundary as normalizeTool).
-	const o = /** @type {Tool} */ (
-		/** @type {unknown} */ (
-			Object.assign(
-				{
-					name,
-					keywords: [],
-					authors: [],
-					audiences: [],
-					tasks: [],
-					forWikis: [],
-					uiLanguages: [],
-					technologyUsed: [],
-					urlAlternates: [],
-					contentTypes: [],
-					subjectDomains: [],
-					userDocsUrls: [],
-					devDocsUrls: [],
-					feedbackUrls: [],
-					privacyPolicyUrls: [],
-					bugtrackerUrls: [],
-					translateUrls: [],
-					botUsername: null,
-					openhubId: null,
-					privacyPolicy: null,
-					toolinfoUrl: null,
-					schema: null,
-					recordLanguage: null,
-					catalogMetadata: publicCatalogMetadata(rec),
-					skillMetadata: skillMetadata(rec),
-					evolvedMetadata: rec.evolved && typeof rec.evolved === "object" ? rec.evolved : null,
-					maintainer: USER.name,
-					deprecated: false,
-					experimental: false,
-					lifecycle: "",
-					origin: "api"
-				},
-				rec
-			)
-		)
-	);
-	o.name = name;
-	o.weeklyViews = 0;
-	/** @type {any} */ (o).viewerOwned = rec.viewerOwned;
+	const o = {
+		...baseTool({ name, origin: toolText(rec.origin) || "api" }),
+		maintainer: USER.name,
+		catalogMetadata: publicCatalogMetadata(rec),
+		skillMetadata: skillMetadata(rec),
+		evolvedMetadata: isJsonRecord(rec.evolved) ? rec.evolved : null,
+		...dataPatch(rec),
+		...syncMeta(rec),
+		source: toolText(rec.source) ?? undefined,
+		syncLabel: toolText(rec.syncLabel) ?? undefined,
+		officialName: toolText(rec.officialName) ?? undefined,
+		officialId: typeof rec.officialId === "number" ? rec.officialId : undefined,
+		visibility: toolText(rec.visibility) ?? undefined
+	};
 	o.status = statusOf(o);
 	INDEX[name] = o;
 	return applyToolOverlay(o);
@@ -150,7 +261,7 @@ export function localToolBase(name, rec) {
  * @returns {Tool | null}
  */
 export function newToolBase(name) {
-	const rec = toolNewMap()[name];
+	const rec = toolDraftRow(toolNewMap(), name);
 	return rec ? localToolBase(name, rec) : null;
 }
 
@@ -176,37 +287,29 @@ export function statusOf(t) {
 
 /** @param {unknown} v */
 export function firstUrl(v) {
-	if (!v) return null;
-	if (typeof v === "string") return v;
-	if (typeof v === "object" && !Array.isArray(v)) {
-		const candidate = /** @type {{ url?: unknown }} */ (v).url;
-		return typeof candidate === "string" ? candidate : null;
-	}
-	if (Array.isArray(v) && v.length > 0) {
-		const x = v[0];
-		return x && typeof x === "object" ? x.url : x;
-	}
-	return null;
+	const first = isJsonArray(v) ? v[0] : v;
+	return isJsonRecord(first) ? toolText(first.url) : toolText(first) || null;
 }
 
-/**
- * Choose the first of core/annotation that has a value, else the fallback.
- * @template T
- * @param {unknown} core
- * @param {unknown} annotation
- * @param {T} fallback
- * @returns {T}
+/** Choose the first field with a value.
+ * @param {unknown} core @param {unknown} annotation @param {unknown} fallback
  */
 export function pick(core, annotation, fallback) {
-	if (hasValue(core)) return /** @type {T} */ (core);
-	if (hasValue(annotation)) return /** @type {T} */ (annotation);
-	return fallback;
+	return hasValue(core) ? core : hasValue(annotation) ? annotation : fallback;
 }
 
-/** @param {unknown} core @param {unknown} annotation @returns {any[]} */
+/** @param {unknown} core @param {unknown} annotation */
 function listValue(core, annotation) {
-	const value = /** @type {unknown} */ (pick(core, annotation, []));
-	return Array.isArray(value) ? value : hasValue(value) ? [value] : [];
+	const value = pick(core, annotation, []);
+	return isJsonArray(value) ? value : [value];
+}
+/** @param {unknown} core @param {unknown} annotation */
+function strings(core, annotation) {
+	return listValue(core, annotation).filter((item) => typeof item === "string");
+}
+/** @param {unknown} core @param {unknown} annotation */
+function urls(core, annotation) {
+	return listValue(core, annotation).filter((item) => isUrl(item));
 }
 
 const NON_CATALOG_KEYS = new Set([
@@ -224,25 +327,23 @@ const NON_CATALOG_KEYS = new Set([
 	...OVERLAY_META_KEYS
 ]);
 
-/** @param {any} record */
+/** @param {Record<string,unknown>} record */
 function publicCatalogMetadata(record) {
-	if (!record || typeof record !== "object") return {};
 	return Object.fromEntries(Object.entries(record).filter(([key]) => !NON_CATALOG_KEYS.has(key)));
 }
 
-/** @param {any} record */
+/** @param {Record<string,unknown>} record */
 function skillMetadata(record) {
-	if (!record || typeof record !== "object") return null;
 	const evolved = record.evolved;
 	const value = hasValue(record.skill)
 		? record.skill
 		: hasValue(record.skills)
 			? record.skills
-			: evolved && typeof evolved === "object"
+			: isJsonRecord(evolved)
 				? evolved.skill
 				: null;
-	if (Array.isArray(value)) return value.filter((item) => item && typeof item === "object");
-	return value && typeof value === "object" ? value : null;
+	if (isJsonArray(value)) return value.filter(isJsonRecord);
+	return isJsonRecord(value) ? value : null;
 }
 
 /* Called lazily so a locale catalog installed at boot is picked up. */
@@ -252,125 +353,152 @@ function unknownMaintainer() {
 
 /**
  * Raw author records from the upstream API are heterogeneous (string | object | null).
- * @param {any} a
+ * @param {unknown} a
  */
 function normalizeAuthorObj(a) {
 	if (!a) return null;
 	if (typeof a === "string") return a ? { name: a, url: null, wikiUsername: null, developerUsername: null } : null;
-	const name = a.name || "";
+	if (!isJsonRecord(a)) return null;
+	const name = toolText(a.name);
 	if (!name) return null;
 	return {
 		name,
-		url: a.url || null,
-		wikiUsername: a.wiki_username || null,
-		developerUsername: a.developer_username || null
+		url: toolText(a.url) || null,
+		wikiUsername: toolText(a.wiki_username) || null,
+		developerUsername: toolText(a.developer_username) || null
 	};
 }
 
-/**
- * Normalize a raw upstream tool record into the compact `Tool` shape.
- * @param {any} t
- * @returns {Tool}
- */
-export function normalizeTool(t) {
-	const ann = t.annotations && typeof t.annotations === "object" ? t.annotations : {};
-	const ra = t.author;
-	const titleField = localizedField(t.title, t._language);
-	const descriptionField = localizedField(t.description, t._language);
-	const subtitleField = localizedField(pick(t.subtitle, ann.subtitle, null), t._language);
-	const authors = Array.isArray(ra)
-		? ra.map((a) => (a && a.name) || (typeof a === "string" ? a : null)).filter(Boolean)
-		: typeof ra === "string" && ra
-			? [ra]
-			: [];
-	const authorObjs = /** @type {AuthorObj[]} */ (
-		Array.isArray(ra)
-			? ra.map((author) => normalizeAuthorObj(author)).filter(Boolean)
-			: [normalizeAuthorObj(ra)].filter(Boolean)
+/** @param {unknown} value @returns {value is {name:string,evolved:{artifact_id:string}}} */
+function isRelatedArtifact(value) {
+	return (
+		isJsonRecord(value) &&
+		typeof value.name === "string" &&
+		isJsonRecord(value.evolved) &&
+		typeof value.evolved.artifact_id === "string"
 	);
-	const deprecated = Boolean(t.deprecated || ann.deprecated);
-	const experimental = Boolean(t.experimental || ann.experimental);
+}
+
+/** @param {unknown} value @param {unknown} language */
+function localizedText(value, language) {
+	const field = localizedField(value, language);
+	return { value: toolText(field.value), lang: field.lang };
+}
+
+/** @param {unknown} row @returns {row is Record<string,unknown>&{name:string}} */
+function namedTool(row) {
+	return isJsonRecord(row) && typeof row.name === "string" && row.name.length > 0;
+}
+
+/** @param {Record<string,unknown>&{name:string}} t @returns {Tool} */
+function baseTool(t) {
+	const ann = isJsonRecord(t.annotations) ? t.annotations : {};
+	const titleField = localizedText(t.title, t._language);
+	const descriptionField = localizedText(t.description, t._language);
+	const subtitleField = localizedText(pick(t.subtitle, ann.subtitle, null), t._language);
+	const authorObjs = (isJsonArray(t.author) ? t.author : [t.author])
+		.map((item) => normalizeAuthorObj(item))
+		.filter((author) => author !== null);
+	const authors = isJsonRecord(t.author) ? [] : authorObjs.map((author) => author.name);
+	const creator = isJsonRecord(t.created_by) ? toolText(t.created_by.username) : null;
+	const replacement = pick(t.replaced_by, ann.replaced_by, null);
+	const deprecated = t.deprecated === true || ann.deprecated === true;
+	const experimental = t.experimental === true || ann.experimental === true;
+	const userDocsUrls = urls(t.user_docs_url, ann.user_docs_url);
+	const devDocsUrls = urls(t.developer_docs_url, ann.developer_docs_url);
+	const translateUrls = urls(t.translate_url, ann.translate_url);
+	const feedbackUrls = urls(t.feedback_url, ann.feedback_url);
+	const bugtrackerUrls = urls(t.bugtracker_url, ann.bugtracker_url);
+	const privacyPolicyUrls = urls(t.privacy_policy_url, ann.privacy_policy_url);
 	const lifecycle = typeof t._lifecycle === "string" ? t._lifecycle : "";
-	/** @type {Tool} */
-	const o = {
+	return {
 		name: t.name,
 		title: titleField.value || t.name,
 		titleLanguage: titleField.value ? titleField.lang : null,
 		description: descriptionField.value || "",
 		descriptionLanguage: descriptionField.value ? descriptionField.lang : null,
-		url: pick(t.url, ann.url, ""),
-		icon: pick(t.icon, ann.icon, null),
-		keywords: listValue(t.keywords, ann.keywords),
-		maintainer: authors[0] || (t.created_by && t.created_by.username) || unknownMaintainer(),
+		url: toolText(pick(t.url, ann.url, "")) ?? "",
+		icon: toolText(pick(t.icon, ann.icon, null)),
+		keywords: strings(t.keywords, ann.keywords),
+		maintainer: authors[0] || creator || unknownMaintainer(),
 		authors,
 		authorObjs,
-		wikidata: pick(t.wikidata_qid, ann.wikidata_qid, null),
+		wikidata: toolText(pick(t.wikidata_qid, ann.wikidata_qid, null)),
 		subtitle: subtitleField.value || null,
 		subtitleLanguage: subtitleField.value ? subtitleField.lang : null,
-		sponsor: listValue(t.sponsor, ann.sponsor),
-		replacedBy: pick(t.replaced_by, ann.replaced_by, null),
-		toolType: pick(t.tool_type, ann.tool_type, null),
-		license: pick(t.license, ann.license, null),
-		repository: pick(t.repository, ann.repository, null),
+		sponsor: listValue(t.sponsor, ann.sponsor).filter((item) => isSponsor(item)),
+		replacedBy: isReplacement(replacement) ? replacement : null,
+		toolType: toolText(pick(t.tool_type, ann.tool_type, null)),
+		license: toolText(pick(t.license, ann.license, null)),
+		repository: toolText(pick(t.repository, ann.repository, null)),
 		apiUrl: firstUrl(pick(t.api_url, ann.api_url, null)),
-		urlAlternates: listValue(t.url_alternates, ann.url_alternates),
-		botUsername: pick(t.bot_username, ann.bot_username, null),
-		openhubId: pick(t.openhub_id, ann.openhub_id, null),
-		privacyPolicy: firstUrl(pick(t.privacy_policy_url, ann.privacy_policy_url, [])),
-		technologyUsed: listValue(t.technology_used, ann.technology_used),
-		contentTypes: listValue(t.content_types, ann.content_types),
-		subjectDomains: listValue(t.subject_domains, ann.subject_domains),
-		audiences: listValue(t.audiences, ann.audiences),
-		tasks: listValue(t.tasks, ann.tasks),
-		forWikis: listValue(t.for_wikis, ann.for_wikis),
-		uiLanguages: listValue(t.available_ui_languages, ann.available_ui_languages),
-		userDocsUrls: listValue(t.user_docs_url, ann.user_docs_url),
-		userDocs: firstUrl(listValue(t.user_docs_url, ann.user_docs_url)),
-		devDocsUrls: listValue(t.developer_docs_url, ann.developer_docs_url),
-		devDocs: firstUrl(listValue(t.developer_docs_url, ann.developer_docs_url)),
-		feedbackUrls: listValue(t.feedback_url, ann.feedback_url),
-		feedback: firstUrl(listValue(t.feedback_url, ann.feedback_url)),
-		privacyPolicyUrls: listValue(t.privacy_policy_url, ann.privacy_policy_url),
-		bugtrackerUrls: listValue(t.bugtracker_url, ann.bugtracker_url),
-		bugtracker: firstUrl(listValue(t.bugtracker_url, ann.bugtracker_url)),
-		translateUrls: listValue(t.translate_url, ann.translate_url),
-		translate: firstUrl(listValue(t.translate_url, ann.translate_url)),
+		urlAlternates: urls(t.url_alternates, ann.url_alternates),
+		botUsername: toolText(pick(t.bot_username, ann.bot_username, null)),
+		openhubId: toolText(pick(t.openhub_id, ann.openhub_id, null)),
+		privacyPolicy: firstUrl(privacyPolicyUrls),
+		technologyUsed: strings(t.technology_used, ann.technology_used),
+		contentTypes: strings(t.content_types, ann.content_types),
+		subjectDomains: strings(t.subject_domains, ann.subject_domains),
+		audiences: strings(t.audiences, ann.audiences),
+		tasks: strings(t.tasks, ann.tasks),
+		forWikis: strings(t.for_wikis, ann.for_wikis),
+		uiLanguages: strings(t.available_ui_languages, ann.available_ui_languages),
+		userDocsUrls,
+		userDocs: firstUrl(userDocsUrls),
+		devDocsUrls,
+		devDocs: firstUrl(devDocsUrls),
+		feedbackUrls,
+		feedback: firstUrl(feedbackUrls),
+		privacyPolicyUrls,
+		bugtrackerUrls,
+		bugtracker: firstUrl(bugtrackerUrls),
+		translateUrls,
+		translate: firstUrl(translateUrls),
 		deprecated,
 		experimental,
 		lifecycle,
-		created: t.created_date || t.created || null,
-		modified: t.modified_date || t.modified || null,
-		origin: t.origin || "crawler",
+		created: toolText(t.created_date) || toolText(t.created) || null,
+		modified: toolText(t.modified_date) || toolText(t.modified) || null,
+		origin: toolText(t.origin) || "crawler",
 		toolinfoUrl: firstUrl(pick(t.toolinfo_url, ann.toolinfo_url, null)),
-		schema: t._schema || null,
-		recordLanguage: t._language || null,
+		schema: toolText(t._schema) || null,
+		recordLanguage: toolText(t._language) || null,
 		catalogMetadata: publicCatalogMetadata(t),
 		skillMetadata: skillMetadata(t),
-		relatedArtifacts: t.related_artifacts,
-		evolvedMetadata: t.evolved && typeof t.evolved === "object" ? t.evolved : null,
-		catalogProjection: t._catalogProjection || null,
-		cachedIconUrl: t._cachedIconUrl || null,
-		accountRelationships: Array.isArray(t.accountRelationships) ? t.accountRelationships : [],
-		accountPerson: t.accountPerson && typeof t.accountPerson.id === "string" ? { ...t.accountPerson } : undefined,
-		relationshipPeople: Array.isArray(t.relationshipPeople) ? t.relationshipPeople : [],
+		relatedArtifacts: isJsonArray(t.related_artifacts)
+			? t.related_artifacts.filter((item) => isRelatedArtifact(item))
+			: undefined,
+		evolvedMetadata: isJsonRecord(t.evolved) ? t.evolved : null,
+		catalogProjection: isJsonRecord(t._catalogProjection) ? t._catalogProjection : null,
+		cachedIconUrl: toolText(t._cachedIconUrl) || null,
+		accountRelationships: readRelationships(t.accountRelationships),
+		accountPerson: isAccountPerson(t.accountPerson) ? { ...t.accountPerson } : undefined,
+		relationshipPeople: readRelationshipPeople(t.relationshipPeople),
 		weeklyViews: 0,
 		status: statusOf({ deprecated, experimental, lifecycle })
 	};
-	applyToolOverlay(o);
+}
+
+/** @param {unknown} row @returns {Tool} */
+export function normalizeTool(row) {
+	if (!namedTool(row)) throw new TypeError("Invalid tool identity");
+	const o = applyToolOverlay(baseTool(row));
 	INDEX[o.name] = o;
 	return o;
 }
 
 /**
- * @param {any} l
+ * @param {Record<string,unknown>} l
  * @returns {ToolList}
  */
 export function normalizeList(l) {
-	const tools = /** @type {any[]} */ (l.tools || []).map((tool) => normalizeTool(tool));
+	const tools = isJsonArray(l.tools)
+		? l.tools.filter((item) => namedTool(item)).map((item) => normalizeTool(item))
+		: [];
 	return {
-		id: l.id,
-		title: l.title || t("api.untitledList", "Untitled list"),
-		description: l.description || "",
+		id: typeof l.id === "number" ? l.id : (toolText(l.id) ?? ""),
+		title: toolText(l.title) || t("api.untitledList", "Untitled list"),
+		description: toolText(l.description) || "",
 		toolCount: tools.length,
 		tools,
 		featured: Boolean(l.featured)

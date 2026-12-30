@@ -8,7 +8,7 @@ import { syncBadge } from "../molecules/sync-status.js";
 
 /** @param {ToolList} l */
 export function listCardData(l) {
-	/** @type {{ id: string, title: string, description: string, toolCount: number, local: boolean, syncStatus: string, lastError?: string, reviewStatus?: string, validationErrors?: unknown[] }} */
+	/** @type {{ id: ToolList["id"], title: string, description: string, toolCount: number, local: boolean, syncStatus: string, lastError?: string, reviewStatus?: string, validationErrors?: unknown[] }} */
 	const out = {
 		id: l.id,
 		title: l.title || t("listCard.untitledList", "Untitled list"),
@@ -23,14 +23,14 @@ export function listCardData(l) {
 	return out;
 }
 /**
- * @param {{ id: string; title: string; description: string; toolCount: number; local?: boolean; syncStatus?: string; lastError?: string; reviewStatus?: string; validationErrors?: any[] }} l
+ * @param {{ id: ToolList["id"]; title: string; description: string; toolCount: number; local?: boolean; syncStatus?: string; lastError?: string; reviewStatus?: string; validationErrors?: unknown[] }} l
  * @returns {string}
  */
 export function listCard(l) {
 	const count = t("listCard.toolCount", "$1 {{PLURAL:$2|tool|tools}}", fmt(l.toolCount), l.toolCount);
 	const status = l.local ? syncBadge(l) : "";
 	return `
-	<a class="lcard" href="${listHref(l.id)}" aria-label="${t("listCard.linkLabel", "$1 list, $2", esc(l.title), esc(count))}">
+	<a class="lcard" href="${listHref(String(l.id))}" aria-label="${t("listCard.linkLabel", "$1 list, $2", esc(l.title), esc(count))}">
 		${avatar(l.title)}
 		<div class="lcard__body">
 			<div class="lcard__title"${dirAttrs(l.title)}>${esc(l.title)} <span class="lcard__count">${esc(count)}</span>${status ? ` ${status}` : ""}</div>

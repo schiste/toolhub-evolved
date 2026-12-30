@@ -25,9 +25,10 @@ interface AuthorVerificationBadge {
 }
 
 /** One canonical relationship between the signed-in person and a tool. */
+type AccountToolRole = "author" | "maintainer" | "record_owner" | "catalog_actor";
 interface AccountToolRelationship {
-	requestedRelationship?: "author" | "maintainer";
-	type?: "author" | "maintainer";
+	requestedRelationship?: AccountToolRole;
+	type?: AccountToolRole;
 	verificationStatus?: string;
 	isVerified?: boolean;
 	status?: string;
@@ -131,8 +132,8 @@ interface Tool {
 	wikidata: string | null;
 	subtitle: string | null;
 	subtitleLanguage: string | null;
-	sponsor: string[];
-	replacedBy: string | null;
+	sponsor: Array<string | { name?: string; url?: string }>;
+	replacedBy: string | { name?: string; title?: string } | null;
 	toolType: string | null;
 	license: string | null;
 	repository: string | null;
@@ -177,17 +178,18 @@ interface Tool {
 	/** Public canonical fields retained for forward-compatible renderers. */
 	catalogMetadata: Record<string, unknown>;
 	skillMetadata: Record<string, unknown> | Array<Record<string, unknown>> | null;
-	relatedArtifacts?: CatalogSkillArtifact[];
+	relatedArtifacts?: Array<{ name: string; evolved: { artifact_id: string } }>;
 	evolvedMetadata: Record<string, unknown> | null;
-	catalogProjection?: Record<string, any> | null;
+	catalogProjection?: Record<string, unknown> | null;
 	cachedIconUrl?: string | null;
-	canonicalRecord?: Record<string, any>;
+	canonicalRecord?: Record<string, unknown>;
 	weeklyViews: number;
 	// statusOf() returns one of four fixed level/label pairs (see ToolStatus).
 	status: ToolStatus;
 	// Attached later by signals.js / Lane-B overlay — optional so freshly
 	// normalized records and enriched ones both type-check.
 	endorsement?: { count: number; lists: unknown[] };
+	evolvedSummary?: Record<string, unknown>;
 	edited?: boolean;
 	annotated?: boolean;
 	source?: string;
@@ -236,7 +238,7 @@ interface Tool {
 
 /** A normalized curated-list record. */
 interface ToolList {
-	id: string;
+	id: string | number;
 	title: string;
 	description: string;
 	toolCount: number;
