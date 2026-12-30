@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 
 from backend import identity_graph, people_index, public_identity
 from backend.lifecycle import InvalidStateTransitionError
@@ -324,6 +324,19 @@ def _require_open(row: AccountLinkChallenge, now: datetime) -> None:
 def _open_challenge(
     session: Session, user: User, challenge_id: str, *, lock: bool
 ) -> tuple[AccountLinkChallenge, datetime]:
+    if lock:
+        # A matching write acquires the row before refresh even on SQLite, which
+        # ignores FOR UPDATE. Do not hold this lock across the external proof.
+        session.execute(
+            update(AccountLinkChallenge)
+            .where(
+                AccountLinkChallenge.id == challenge_id,
+                AccountLinkChallenge.user_id == user.id,
+                AccountLinkChallenge.provider == identity_graph.PROVIDER_TOOLFORGE,
+            )
+            .values(id=AccountLinkChallenge.id)
+            .execution_options(synchronize_session=False)
+        )
     row = session.get(AccountLinkChallenge, challenge_id, populate_existing=lock, with_for_update=lock)
     if row is None or row.user_id != user.id or row.provider != identity_graph.PROVIDER_TOOLFORGE:
         raise _error(ERROR_CHALLENGE_NOT_FOUND)
@@ -349,6 +362,7 @@ def complete_toolforge_challenge(  # noqa: PLR0913 - injected proof providers ke
     key = _clean(challenge_id, 64)
     row, _ = _open_challenge(session, user, key, lock=False)
     if hashlib.sha256(challenge.encode()).hexdigest() != row.challenge_hash:
+        row, _ = _open_challenge(session, user, key, lock=True)
         row.attempts += 1
         row.last_error = "challenge_mismatch"
         raise _error(ERROR_CHALLENGE_MISMATCH)
@@ -360,7 +374,7 @@ def complete_toolforge_challenge(  # noqa: PLR0913 - injected proof providers ke
         row.attempts += 1
         row.last_error = "signature_invalid"
         raise _error(ERROR_SIGNATURE_INVALID)
-    account = session.get(ToolforgeAccountProjection, row.external_id)
+    account = session.get(ToolforgeAccountProjection, row.external_id, populate_existing=True, with_for_update=True)
     if account is None or account.disabled:
         raise _error(ERROR_ACCOUNT_UNAVAILABLE)
     person = _person_for_user(session, user)

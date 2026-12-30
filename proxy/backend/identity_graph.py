@@ -102,10 +102,13 @@ def _binding(
     row = binding_index.get(key) if binding_index is not None else None
     if row is None and binding_index is None:
         row = session.execute(
-            select(PersonAccountBinding).where(
+            select(PersonAccountBinding)
+            .where(
                 PersonAccountBinding.provider == provider,
                 PersonAccountBinding.external_id == external_id,
             )
+            .execution_options(populate_existing=True)
+            .with_for_update()
         ).scalar_one_or_none()
     if row is None:
         row = PersonAccountBinding(provider=provider, external_id=external_id)

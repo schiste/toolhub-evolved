@@ -545,3 +545,39 @@ def test_toolforge_rechecks_open_proof_after_external_verification(mutation, val
         assert row.attempts == account_linking.MAX_ATTEMPTS
         assert row.last_error is None
         assert session.query(PersonAccountBinding).filter_by(provider="toolforge").count() == 0
+
+
+def test_concurrent_mismatches_consume_the_attempt_budget(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    db.configure(f"sqlite:///{tmp_path / 'challenges.db'}", concurrency=10)
+    db.init_schema()
+    uid = seed()
+    with db.session_scope() as session:
+        started = account_linking.start_toolforge_challenge(session, session.get(User, uid), "alice-dev")
+        challenge_id = str(started["challengeId"])
+
+    start = Barrier(10, timeout=30)
+
+    def mismatch(_: int) -> str:
+        with db.session_scope() as session:
+            user = session.get(User, uid)
+            assert user is not None
+            # Retain the stale row each request read before any attempt is recorded.
+            initial = session.get(AccountLinkChallenge, challenge_id)
+            assert initial is not None and initial.attempts == 0
+            start.wait()
+            with pytest.raises(account_linking.AccountLinkError) as error:
+                account_linking.complete_toolforge_challenge(
+                    session, user, challenge_id=challenge_id, challenge="wrong", signature="unused"
+                )
+            return str(error.value)
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        results = list(pool.map(mismatch, range(10)))
+    assert results.count(account_linking.ERROR_CHALLENGE_MISMATCH) == account_linking.MAX_ATTEMPTS
+    assert results.count(account_linking.ERROR_TOO_MANY_ATTEMPTS) == 10 - account_linking.MAX_ATTEMPTS
+    with db.session_scope() as session:
+        row = session.get(AccountLinkChallenge, challenge_id)
+        assert row is not None and row.attempts == account_linking.MAX_ATTEMPTS
