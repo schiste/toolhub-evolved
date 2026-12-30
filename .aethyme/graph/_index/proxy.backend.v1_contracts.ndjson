@@ -1,2 +1,3 @@
 {"module":"proxy.backend.v1_contracts","symbol":"VISIBILITY_PRIVATE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:auvmt5ld3gwfey7bapjo2gsyxq","file":"proxy/backend/v1_contracts.py"}
 {"module":"proxy.backend.v1_contracts","symbol":"VISIBILITY_PUBLIC","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:dmzlyq3u3yp7of7guyawp4e3eq","file":"proxy/backend/v1_contracts.py"}
+{"module":"proxy.backend.v1_contracts","symbol":"sync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4rhyruxrvisetsjammabpjfjea","file":"proxy/backend/v1_contracts.py"}
