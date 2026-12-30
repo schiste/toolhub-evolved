@@ -2,7 +2,7 @@
 import { isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { readChangelog } from "../lib/core/deployments.js";
-import { t } from "../lib/core/i18n.js";
+import { formats, t } from "../lib/core/i18n.js";
 import { releaseNotesHTML } from "../lib/molecules/release-notes.js";
 
 /* Split out of organisms.css; the router preloads it alongside this module. */
@@ -11,9 +11,7 @@ export const STYLESHEET = "/styles/changelog.css";
 /** @param {string | undefined} value */
 function dateLabel(value) {
 	const date = new Date(value || "");
-	return Number.isNaN(date.getTime())
-		? t("changelog.unknownDate", "Date unavailable")
-		: new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+	return Number.isNaN(date.getTime()) ? t("changelog.unknownDate", "Date unavailable") : formats.release.format(date);
 }
 
 export async function viewChangelog() {

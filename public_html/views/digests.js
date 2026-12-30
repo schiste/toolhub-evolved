@@ -11,7 +11,7 @@ import {
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { backendErrorMessage } from "../lib/core/api.js";
 import { esc, safeUrl } from "../lib/core/dom.js";
-import { t } from "../lib/core/i18n.js";
+import { formats, t } from "../lib/core/i18n.js";
 import { serverSession, signedIn } from "../lib/core/session.js";
 
 export const STYLESHEET = "/styles/digests.css";
@@ -32,7 +32,7 @@ function dateLabel(value) {
 	const date = new Date(value || "");
 	return Number.isNaN(date.getTime())
 		? t("digests.dateUnavailable", "Date unavailable")
-		: new Intl.DateTimeFormat(undefined, { dateStyle: "long", timeZone: "UTC" }).format(date);
+		: formats.edition.format(date);
 }
 
 /** @param {unknown} value @returns {value is Cadence} */

@@ -2,7 +2,7 @@
 
 import { $, $$, esc, wrapTabFocus } from "../core/dom.js";
 import { readNotices } from "../core/deployments.js";
-import { t } from "../core/i18n.js";
+import { formats, t } from "../core/i18n.js";
 import { releaseNotesHTML } from "../molecules/release-notes.js";
 import {
 	clearWhatsNewCollapsed,
@@ -42,7 +42,7 @@ function dateLabel(value) {
 	if (!value) return t("whatsNew.unknownDate", "Date unavailable");
 	const date = new Date(value);
 	if (Number.isNaN(date.getTime())) return t("whatsNew.unknownDate", "Date unavailable");
-	return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+	return formats.dateTime.format(date);
 }
 
 /** @param {Deployment} deployment */
