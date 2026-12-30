@@ -61,6 +61,32 @@
 				"/crawler-history": {
 					"api": "/v1/catalog/crawler/runs/?page_size=12",
 					"module": "views/crawler.js"
+				},
+				"/lists": {
+					"api": "/v1/catalog/lists/?page_size=30",
+					"module": "views/lists.js"
+				},
+				"/published-lists": {
+					"api": "/v1/catalog/lists/?page_size=30",
+					"module": "views/lists.js"
+				},
+				"/changelog": {
+					"api": "/data/deployments.json",
+					"module": "views/changelog.js",
+					"css": "/styles/changelog.css"
+				},
+				"/userscripts": {
+					"api": "/v1/userscripts/wikis/",
+					"module": "views/userscripts.js",
+					"css": "/styles/userscripts.css"
+				},
+				"/audit-logs": {
+					"api": "/v1/catalog/auditlogs/?page_size=25",
+					"module": "views/audit.js"
+				},
+				"/api-docs": {
+					"api": "/v1/catalog/",
+					"module": "views/static.js"
 				}
 			}
 		</script>

@@ -26,7 +26,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 ## Wave 4 — Latency, CPU and memory
 
 - [x] #2 Memory leaks and resource cleanup (Yellow)
-- [ ] #3 Data fetching and sequential I/O (Yellow)
+- [x] #3 Data fetching and sequential I/O (Yellow)
 - [ ] #6 Over-fetching and payload size (Green)
 - [ ] #10 CPU hot spots and render thrashing (Yellow)
 - [ ] #15 Cache invalidation, stampedes and memory bounds (Yellow)
@@ -1313,3 +1313,10 @@ No change to paced revision, identity, gadget or registry requests, validated re
 - A shared requested-key relation keeps database matching and original caller spellings. Explicit-id summaries for 30 people fell from 240 reads to eight, with 16 for 251 people. Account matching for 100 labels went from 100 to one. Legacy claim resolution for 251 inputs took four reads instead of 253 before the ordered linking stage. Ties use ascending user id. Pending binding conflicts fell from 252 reads to one, still raising on duplicate pending rows and deferring unchanged timestamps.
 - Earliest digest capture now comes from the same horizon read. Wiki collisions and shared probe targets use batches of up to 400 names, retaining source protection, current-value rechecks and isolated per-tool invalidation failures. Review preserved public visibility filters, event thresholds, transactional order and response fields.
 - Integrated runs passed 147 cases and another overlapping 109 cases after adding legacy coverage. Two existing LDAP deprecation warnings remain. Shared loader and crawler coverage reached 100% in the focused run. All five type groups, lint, formatting, duplication checks, spelling and secret scan passed. Database tests used SQLite including case-insensitive fixtures and dialect compilation for MySQL and MariaDB. Live server plans and timings remain unmeasured.
+
+#### Phases B–D — Browser scheduling
+
+- The original code triggered two browser read checks, four view checks and six missing public route hints. The three integrated checks passed in 1.19, 0.49 and 0.21 seconds respectively. Concurrent development runs reached 2.87 seconds. Negative tests exercise wrapped lookups, leaf fetches, dependency ordering and missing hints. The browser loop lint found five intentional waits. Narrow inline explanations document stream order, retry and backoff, cursor dependency and owner request pacing.
+- Four workers now resolve distinct tool names and restore input order, including independent copies for duplicate names. A failed detail read releases its unused private projection. Generation changes prevent new queued work under another identity. Distinct cold names still need both detail and projection reads under existing API contracts. The selection preserves related artifacts and partial failures.
+- The first failed section starts a shared home fallback. Live data retains priority. Featured and recent summaries share one 250 ms window. API docs start catalog discovery with the client module and the legacy members route starts its existing stylesheet before dispatch settles. Six fixed public routes start reads in the shell. Tests prove early dispatch, single consumption across aliases, overlap before release, cancellation and no additional reads with complete seeds.
+- The integrated run passed 167 focused and 1,725 total unit tests (95.03% lines, 84.19% branches), the strict shell policy check, 45 build tests, 42 source and 16 packed browser tests. Linked 34 production modules. Types, lint, dependency, spelling, formatting, duplicate and size checks passed. Diff review preserved route paths, wire data, stale result checks and mutation ordering.

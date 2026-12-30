@@ -10,6 +10,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { missingHints } from "../../tools/check-route-io.mjs";
 import { routeHints, shellScript } from "./route-shell.mjs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, test, vi } from "vitest";
@@ -57,6 +58,7 @@ test("every hinted route asks for exactly the url the shell started", async () =
 	assert.ok(Object.keys(hints).length > 0, "the hint table is empty, so no route gets a head start");
 
 	for (const [routePath, hint] of Object.entries(hints)) {
+		clearApiCache();
 		const asked = await urlsRequestedBy(routePath);
 		assert.ok(
 			asked.some((url) => url === hint.api || url.endsWith(hint.api)),
@@ -79,12 +81,12 @@ test("every hinted route names a view module that exists", () => {
 });
 
 // Exercise the shipped inline script before the module claims its response.
-function startShellRead(fetcher) {
+function startShellRead(fetcher, pathname = "/recent") {
 	const selector = "script:not([src]):not([type])";
 	const shell = { addEventListener: vi.fn() };
 	runInNewContext(shellScript(selector), {
 		window: shell,
-		location: { pathname: "/recent" },
+		location: { pathname },
 		document: {
 			getElementById: () => ({ textContent: JSON.stringify(routeHints()) }),
 			createElement: () => ({}),
@@ -165,4 +167,26 @@ test("shell script selection respects tag case and excludes external code", () =
 		),
 		"example()"
 	);
+});
+
+test("fixed public hints start before dispatch and are claimed once across aliases", async () => {
+	const hints = routeHints();
+	assert.deepEqual(missingHints(hints), []);
+	assert.deepEqual(missingHints({ ...hints, "/lists": { api: "/wrong" } }), ["/lists"]);
+	for (const route of missingHints({})) {
+		clearApiCache();
+		const url = hints[route].api;
+		const start = vi.fn(async () => Response.json({ results: [], deployments: [], wikis: [] }));
+		try {
+			const pending = startShellRead(start, route);
+			assert.ok(pending.has(url), route);
+			assert.equal(start.mock.calls.length, 1);
+			const asked = await urlsRequestedBy(route);
+			assert.equal(pending.size, 0, route);
+			assert.ok(!asked.includes(url), route);
+		} finally {
+			clearApiCache();
+			vi.unstubAllGlobals();
+		}
+	}
 });
