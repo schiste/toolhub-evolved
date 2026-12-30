@@ -99,7 +99,9 @@ def subscriber(session: Session, uid: int | None) -> User | None:
 
 def get_or_create_subscription(session: Session, uid: int | None, settings: SubscriptionSettings) -> DigestSubscription:
     subscription = session.execute(
-        select(DigestSubscription).where(
+        select(DigestSubscription)
+        .with_for_update()
+        .where(
             DigestSubscription.user_id == uid,
             DigestSubscription.channel == settings.channel,
             DigestSubscription.cadence == settings.cadence,
@@ -120,4 +122,4 @@ def get_or_create_subscription(session: Session, uid: int | None, settings: Subs
 
 
 def get_subscription(session: Session, subscription_id: int) -> DigestSubscription | None:
-    return session.get(DigestSubscription, subscription_id)
+    return session.get(DigestSubscription, subscription_id, with_for_update=True)

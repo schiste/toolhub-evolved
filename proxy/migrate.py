@@ -35,6 +35,7 @@ from backend import (
     catalog_projection,
     config,
     db,
+    digest_opt_in,
     digests,
     identity_graph,
     inference_enrichment,
@@ -583,14 +584,9 @@ def _confirm_legacy_email_subscriptions() -> int:
     confirmation email that is no longer part of the flow.
     """
     with db.session_scope() as s:
-        rows = list(s.execute(select(DigestSubscription).where(DigestSubscription.confirmed_at.is_(None))).scalars())
+        pending = select(DigestSubscription).where(DigestSubscription.confirmed_at.is_(None)).with_for_update()
         now = utcnow()
-        for row in rows:
-            row.confirmed_at = now
-            row.active = True
-            row.last_error = None
-            row.updated_at = now
-        return len(rows)
+        return sum(digest_opt_in.confirm_pending(row, now) for row in s.execute(pending).scalars())
 
 
 def _retire_out_of_scope_digest_editions() -> int:

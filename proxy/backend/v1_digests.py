@@ -11,7 +11,7 @@ from xml.sax.saxutils import escape, quoteattr
 
 from flask import Blueprint, Response, jsonify, request
 
-from backend import db, digest_repository, identity_graph
+from backend import db, digest_opt_in, digest_repository, identity_graph
 from backend.digest_delivery import public_base_url, read_subscription_token
 from backend.digest_health import status_counts
 from backend.digests import CADENCES, DEFAULT_LANGUAGE, LIFTWING_AUTHOR, WEBSITE_VISIBLE_STATUSES
@@ -283,15 +283,12 @@ def subscriptions_post() -> tuple[Response, int]:  # noqa: PLR0911 - each upstre
     with db.session_scope() as session:
         subscription = digest_repository.get_or_create_subscription(session, uid, settings)
         subscription.wiki_username = identity.username
-        subscription.updated_at = now
-        subscription.last_error = None
         # Both channels activate on subscribe. Wikimedia OAuth already proved
         # who is asking, the CentralAuth check above proved the account exists
         # on the destination wiki, and MediaWiki only relays emailuser to an
         # address its owner has already confirmed on-wiki. A second opt-in
         # would confirm a strict subset of what those two already establish.
-        subscription.confirmed_at = now
-        subscription.active = True
+        digest_opt_in.subscribe(subscription, now)
         session.flush()
         payload = _subscription_payload(subscription)
     return jsonify({"subscription": payload}), 201
@@ -309,12 +306,9 @@ def _apply_token(action: str) -> _DigestResponse:
         if row is None or row.user_id != user_id:
             return jsonify({"error": "subscription not found"}), HTTP_NOT_FOUND
         if action == "confirm":
-            row.active = True
-            row.confirmed_at = row.confirmed_at or utcnow()
-            row.last_error = None
+            digest_opt_in.confirm_pending(row, utcnow())
         else:
-            row.active = False
-        row.updated_at = utcnow()
+            digest_opt_in.unsubscribe(row, utcnow())
         return jsonify({"subscription": _subscription_payload(row)})
 
 
@@ -336,8 +330,7 @@ def subscriptions_delete(subscription_id: int) -> _DigestResponse:
         row = digest_repository.get_subscription(session, subscription_id)
         if row is None or row.user_id != uid:
             return jsonify({"error": "subscription not found"}), HTTP_NOT_FOUND
-        row.active = False
-        row.updated_at = utcnow()
+        digest_opt_in.unsubscribe(row, utcnow())
         return jsonify({"subscription": _subscription_payload(row)})
 
 
