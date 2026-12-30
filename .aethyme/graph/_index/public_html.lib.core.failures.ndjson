@@ -1,0 +1,6 @@
+{"module":"public_html.lib.core.failures","symbol":"CustomEvent","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zhqp5unps7t7nhojgpwwj64zgu","file":"public_html/lib/core/failures.js"}
+{"module":"public_html.lib.core.failures","symbol":"actionHandler","kind":"function","node_id":"function:schiste/toolhub-evolved:uziotqiuzlsbajj4bhhy4tcnf4","file":"public_html/lib/core/failures.js"}
+{"module":"public_html.lib.core.failures","symbol":"reportFailure","kind":"function","node_id":"function:schiste/toolhub-evolved:p26kpbs4cauzjpnvsnn6t2zmbu","file":"public_html/lib/core/failures.js"}
+{"module":"public_html.lib.core.failures","symbol":"runTask","kind":"function","node_id":"function:schiste/toolhub-evolved:yl6d4wj4s3xjul7sqzq52wem3i","file":"public_html/lib/core/failures.js"}
+{"module":"public_html.lib.core.failures","symbol":"task.catch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mkvq4jfunpr4ozq3rpav74edpm","file":"public_html/lib/core/failures.js"}
+{"module":"public_html.lib.core.failures","symbol":"window.dispatchEvent","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:o67nywjvtwalq5hpi3q2brpium","file":"public_html/lib/core/failures.js"}
