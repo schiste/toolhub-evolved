@@ -14,12 +14,13 @@ exit code the job guard counts failures from.
 import sys
 
 import requests
-from sqlalchemy import and_, false, func, literal, select, union_all, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.orm import Session
 
 from backend import db, job_runner, json_boundary, outbound
 from backend.author_claims import SignedToolinfoProvider
 from backend.models import CrawlerRun, CrawlerUrl, ToolRecord, User, utcnow
+from backend.requested_keys import requested_keys
 from backend.sync import REVIEW_APPROVED, SOURCE_LOCAL, SYNC_ERROR, SYNC_EVOLVED_REAL
 from backend.toolinfo_discovery import normalize_record
 
@@ -114,15 +115,11 @@ def _store_feed(
     if not accepted:
         return
     names = list(dict.fromkeys(name for name, _ in accepted))
-    # Seed with the real column so MariaDB compares both incoming and stored
-    # names using the table collation. The feed cap bounds the parameter count.
-    requested = union_all(
-        select(ToolRecord.tool_name.label("name"), literal(-1).label("pos")).where(false()),
-        *(select(literal(name), literal(pos)) for pos, name in enumerate(names)),
-    ).subquery()
-    first = func.min(requested.c.pos).over(partition_by=requested.c.name)
+    # Match incoming and stored names under the same database collation.
+    requested = requested_keys(ToolRecord.tool_name, names).subquery()
+    first = func.min(requested.c.position).over(partition_by=requested.c.name)
     lookup = (
-        select(requested.c.pos, first, ToolRecord)
+        select(requested.c.position, first, ToolRecord)
         .select_from(requested)
         .outerjoin(ToolRecord, and_(ToolRecord.user_id == owner_id, ToolRecord.tool_name == requested.c.name))
     )

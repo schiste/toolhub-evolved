@@ -1135,7 +1135,7 @@ def test_owner_cache_database_failures_do_not_break_the_recent_page(app, monkeyp
 
     monkeypatch.setattr(recent_owners.db, "session_scope", broken_session_scope)
     # Every path degrades to "no cache" rather than raising into the request.
-    assert recent_owners._cached_owner("t") is None
+    assert recent_owners._cached_owners(["t"]) == {}
     recent_owners._store_owner("t", "Ada")
     recent_owners._mark_failure("t", "boom")
     assert recent_owners.purge_expired() == 0
@@ -1155,7 +1155,7 @@ def test_fully_expired_owner_row_is_treated_as_a_miss(client):
                 stale_until=now - timedelta(days=1),
             )
         )
-    assert recent_owners._cached_owner("ancient") is None  # too old to serve, even as stale
+    assert recent_owners._cached_owners(["ancient"]) == {}  # too old to serve, even as stale
 
 
 def test_mark_failure_ignores_a_tool_with_no_cached_row(client):

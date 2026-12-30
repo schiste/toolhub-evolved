@@ -9,7 +9,7 @@ from typing import TypedDict
 from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
 
-from backend import canonical_tools, db
+from backend import canonical_tools, db, requested_keys
 from backend.cache_writes import store
 from backend.failure_reporting import report_failure
 from backend.models import ToolOwnerCache, utcnow
@@ -81,21 +81,21 @@ def _row_payload(row: ToolOwnerCache, *, stale: bool = False) -> OwnerResult:
     return OwnerResult(row.tool_name, row.owner or "", row.source or "toolhub_detail", cached=True, stale=stale)
 
 
-def _cached_owner(tool_name: str) -> OwnerResult | None:
+def _cached_owners(names: list[str]) -> dict[str, OwnerResult]:
+    if not names:
+        return {}
     now = utcnow()
     try:
         with db.session_scope() as s:
-            row = s.get(ToolOwnerCache, tool_name)
-            if row is None:
-                return None
-            if row.expires_at > now:
-                return _row_payload(row)
-            if row.stale_until > now:
-                return _row_payload(row, stale=True)
+            rows = requested_keys.load_tools(s, ToolOwnerCache, names)
+            return {
+                name: _row_payload(row, stale=row.expires_at <= now)
+                for name, row in rows.items()
+                if row.expires_at > now or row.stale_until > now
+            }
     except SQLAlchemyError:
         report_failure("recent_owners.cached_owner")
-        return None
-    return None
+        return {}
 
 
 def _store_owner(tool_name: str, owner: str, *, source: str = "local_catalog", error: str | None = None) -> None:
@@ -130,8 +130,7 @@ def _mark_failure(tool_name: str, error: str) -> None:
         return
 
 
-def _owner_failure(tool_name: str, error: str) -> OwnerResult:
-    cached = _cached_owner(tool_name)
+def _owner_failure(tool_name: str, error: str, cached: OwnerResult | None) -> OwnerResult:
     if cached is not None:
         _mark_failure(tool_name, error)
         return cached
@@ -139,18 +138,32 @@ def _owner_failure(tool_name: str, error: str) -> OwnerResult:
     return OwnerResult(tool_name, "", "local_catalog_error", cached=False)
 
 
-def _fetch_owner(tool_name: str) -> OwnerResult:
+def _fetch_owners(names: list[str]) -> dict[str, OwnerResult]:
+    if not names:
+        return {}
     try:
-        cached = canonical_tools.tools_by_name([tool_name]).get(tool_name)
-        tool = cached.get("record") if cached else None
-        if not isinstance(tool, dict):
-            return _owner_failure(tool_name, "tool is absent from the local catalog replica")
-        owner = owner_from_tool_record(tool)
-        _store_owner(tool_name, owner)
-        return OwnerResult(tool_name, owner, "local_catalog", cached=True)
+        records = canonical_tools.tools_by_name(names)
+        labels = {
+            name: owner_from_tool_record(record)
+            for name in names
+            if isinstance(record := records.get(name, {}).get("record"), dict)
+        }
+        error = "tool is absent from the local catalog replica"
     except Exception:  # noqa: BLE001 - owner enrichment must never break Recent.
         report_failure("recent_owners.fetch_owner")
-        return _owner_failure(tool_name, "local catalog read failed")
+        labels = {}
+        error = "local catalog read failed"
+
+    # Another worker may have refreshed a missing owner since our first read.
+    fallback = _cached_owners([name for name in names if name not in labels])
+    results = {}
+    for name in names:
+        if name in labels:
+            _store_owner(name, labels[name])
+            results[name] = OwnerResult(name, labels[name], "local_catalog", cached=True)
+        else:
+            results[name] = _owner_failure(name, error, fallback.get(name))
+    return results
 
 
 def purge_expired() -> int:
@@ -186,7 +199,7 @@ class _OwnerResults(TypedDict):
 def resolve_owners(tool_names: Sequence[object], *, fetch_budget: int | None = None) -> _OwnerResults:
     """Resolve owner labels for a bounded set of recent-change tool names.
 
-    `fetch_budget` caps how many names may be resolved by going upstream in one
+    `fetch_budget` caps how many names may be resolved from the local catalog in one
     call; None means unlimited. Names beyond the budget come back with an empty
     owner and source SOURCE_DEFERRED, and are deliberately *not* written to the
     owner cache — a deferred name is unknown, not known-empty, so callers must
@@ -195,17 +208,12 @@ def resolve_owners(tool_names: Sequence[object], *, fetch_budget: int | None = N
     names = clean_tool_names(tool_names)
     owners: dict[str, str] = {}
     meta: dict[str, _OwnerMetadata] = {}
-    remaining = fetch_budget
+    fresh = {name: row for name, row in _cached_owners(names).items() if not row.stale}
+    missing = [name for name in names if name not in fresh]
+    selected = missing if fetch_budget is None else missing[: max(0, fetch_budget)]
+    resolved = fresh | _fetch_owners(selected)
     for name in names:
-        cached = _cached_owner(name)
-        if cached is not None and not cached.stale:
-            result = cached
-        elif remaining is None or remaining > 0:
-            result = _fetch_owner(name)
-            if remaining is not None:
-                remaining -= 1
-        else:
-            result = OwnerResult(name, "", SOURCE_DEFERRED, cached=False)
+        result = resolved.get(name) or OwnerResult(name, "", SOURCE_DEFERRED, cached=False)
         owners[name] = result.owner
         meta[name] = {"source": result.source, "cached": result.cached, "stale": result.stale}
     return {"count": len(names), "owners": owners, "meta": meta}
