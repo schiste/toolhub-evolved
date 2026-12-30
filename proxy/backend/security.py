@@ -11,8 +11,7 @@ from typing import ParamSpec, TypeVar
 
 from flask import Response, g, jsonify, request, session
 
-from backend import db
-from backend.models import User
+from backend import db, login_repository
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
@@ -54,7 +53,7 @@ def _session_epoch_current(uid: int) -> bool:
     if cached is not None:
         return bool(cached)
     with db.session_scope() as s:
-        user = s.get(User, uid)
+        user = login_repository.session_user(s, uid)
         ok = user is not None and session.get("epoch") == user.session_epoch
     g._session_epoch_ok = ok  # noqa: SLF001 — flask.g is the documented request-scoped namespace
     return ok

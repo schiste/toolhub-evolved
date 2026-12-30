@@ -14,12 +14,10 @@ from urllib.parse import quote, unquote
 
 import requests
 from flask import Blueprint, jsonify, redirect, request, session, url_for
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from werkzeug.wrappers import Response
 
-from backend import authz, config, db, people_index, security, toolhub
-from backend.models import User
+from backend import config, db, login_repository, people_index, security, toolhub
 
 oauth_bp = Blueprint("oauth", __name__)
 
@@ -144,18 +142,7 @@ def oauth_dev_login() -> Response:
         return resp
     toolhub_user_id, username = _clean_dev_identity()
     with db.session_scope() as s:
-        user = s.execute(select(User).where(User.wm_sub == toolhub_user_id)).scalar_one_or_none()
-        if user is None:
-            user = User(
-                wm_sub=toolhub_user_id,
-                username=username,
-                role=authz.role_for_login(toolhub_user_id, username),
-            )
-            s.add(user)
-            s.flush()
-        else:
-            user.username = username
-            user.role = authz.role_for_login(toolhub_user_id, username, user.role)
+        user = login_repository.store_login(s, toolhub_user_id, username)
         people_index.link_user(s, user)
         uid, epoch = user.id, user.session_epoch or 0
     toolhub.revoke_local_grant(uid)
@@ -224,20 +211,9 @@ def _persist_login(
 
     def persist() -> tuple[int, int]:
         with db.session_scope() as s:
-            user = s.execute(select(User).where(User.wm_sub == toolhub_user_id)).scalar_one_or_none()
-            if user is None:
-                user = User(
-                    wm_sub=toolhub_user_id,
-                    username=username,
-                    wikimedia_global_user_id=wikimedia_global_user_id or None,
-                    role=authz.role_for_login(toolhub_user_id, username),
-                )
-                s.add(user)
-                s.flush()
-            else:
-                user.username = username
-                user.wikimedia_global_user_id = wikimedia_global_user_id or user.wikimedia_global_user_id
-                user.role = authz.role_for_login(toolhub_user_id, username, user.role)
+            user = login_repository.store_login(
+                s, toolhub_user_id, username, wikimedia_global_user_id=wikimedia_global_user_id
+            )
             toolhub.store_grant(s, user.id, token_payload)
             return user.id, user.session_epoch or 0
 
@@ -323,8 +299,6 @@ def oauth_logout() -> Response:
         toolhub.revoke_local_grant(uid)
         # Strand every cookie already issued to this user, not just this browser's.
         with db.session_scope() as s:
-            user = s.get(User, uid)
-            if user is not None:
-                user.session_epoch = (user.session_epoch or 0) + 1
+            login_repository.invalidate_sessions(s, uid)
     session.clear()
     return redirect("/")
