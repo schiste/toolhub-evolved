@@ -4,6 +4,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Backend manifest","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3f3ycm52xurynmxqpe6fdu4r4e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Backend service settings","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aqsrb2jvjg62qkkjgygrtnasaq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser and production build","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:zrsxnqhr5m7v34q3rcftygospu","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Browser decoding, session sync and graph messages","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:s7u2yu3zlva44o4ksolkbc5zbm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fiy35mzqgvr3pdnpdisxohl6ji","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser forwarding exports · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5odxixgrc6coakwmzvxrdc46oi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Checked browser indexing","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:oh3maxjusdw4a5ebmsnjdgcse4","file":"AUDIT_LEDGER.md"}
