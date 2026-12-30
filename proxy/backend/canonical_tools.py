@@ -19,7 +19,7 @@ from urllib.parse import unquote, urlparse
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 
-from backend import catalog_facets, db, json_boundary
+from backend import catalog_facets, db, json_boundary, reconciliation_queue
 from backend.api_cache import DETAIL_FRESH_SECONDS, SEARCH_FRESH_SECONDS, STALE_IF_ERROR_SECONDS
 from backend.models import (
     ApiCacheMeta,
@@ -458,9 +458,7 @@ def _queue_reconciliation(changed_names: list[str], *, enabled: bool) -> None:
     """
     if not enabled or not changed_names:
         return
-    from backend.people_reconcile import enqueue_tool_names  # noqa: PLC0415 - avoid backend startup cycles.
-
-    enqueue_tool_names(changed_names, reason="canonical_fetch")
+    reconciliation_queue.enqueue_tool_names(changed_names, reason="canonical_fetch")
 
 
 def _next_record(row: CanonicalToolCache, record: dict[str, object], *, detail: bool) -> tuple[dict[str, object], bool]:

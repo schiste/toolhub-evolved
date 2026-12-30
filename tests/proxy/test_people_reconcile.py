@@ -17,6 +17,7 @@ from backend import (  # noqa: E402
     people_index,
     people_policy,
     people_reconcile,
+    reconciliation_queue,
     sync,
     wikimedia_user_reconciliation,
 )
@@ -990,7 +991,7 @@ def test_enqueue_supports_mysql_and_portable_database_dialects(monkeypatch):
             return "mysql-upsert"
 
     mysql_statement = MysqlStatement()
-    monkeypatch.setattr(people_reconcile, "mysql_insert", lambda _model: mysql_statement)
+    monkeypatch.setattr(reconciliation_queue, "mysql_insert", lambda _model: mysql_statement)
 
     class MysqlSession:
         @staticmethod
