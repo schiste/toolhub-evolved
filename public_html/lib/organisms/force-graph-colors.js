@@ -1,5 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+/** @import { FGData,FGNode } from "./force-graph-model.js" */
+/**
+ * @typedef {object} FGOpts
+ * @property {number} [height]
+ * @property {string[]} [palette]
+ * @property {string} [neutral]
+ * @property {boolean} [fitHalo]
+ * @property {(id: string) => void} [onSelect]
+ * @property {(community: number | string) => string | null | undefined} [communityColor]
+ */
+
+/**
+ * @typedef {object} FGColors
+ * @property {string} border
+ * @property {string} center
+ * @property {string} fit
+ * @property {string} labelBg
+ * @property {string} labelText
+ * @property {Map<string | number, string>} communityMap
+ * @property {Map<string | number, string>} groupMap
+ * @property {((community: number | string) => string | null | undefined) | null} communityColor
+ * @property {string} other
+ * @property {string} score
+ * @property {string} surface
+ * @property {string[]} palette
+ */
+
 const COMMUNITY_PALETTE = [
 	"--wmf-blue-aaa",
 	"--wmf-green-aaa",
@@ -11,17 +38,12 @@ const COMMUNITY_PALETTE = [
 	"--wmf-orange-light"
 ];
 const FALLBACK_COLORS = {
-	// Stryker disable next-line StringLiteral: only used as a buildColors fallback feeding ctx.strokeStyle (canvas) — no observable effect.
 	border: "ButtonBorder",
 	center: "LinkText", // observable via communityColors (empty-palette fallback)
-	// Stryker disable next-line StringLiteral: buildColors-only fallback feeding canvas label fills — no observable effect.
 	labelBg: "Canvas",
-	// Stryker disable next-line StringLiteral: buildColors-only fallback feeding canvas label text (ctx.strokeStyle) — no observable effect.
 	labelText: "CanvasText",
 	neutral: "GrayText", // observable via communityColors (neutral fallback)
-	// Stryker disable next-line StringLiteral: buildColors-only fallback feeding ctx.fillStyle (canvas) — no observable effect.
 	score: "Highlight",
-	// Stryker disable next-line StringLiteral: buildColors-only fallback feeding the canvas background fill — no observable effect.
 	surface: "Canvas"
 };
 
@@ -63,10 +85,11 @@ export function communityColors(communityMeta, opts = {}) {
 	);
 	const neutral =
 		opts.neutral || cssVar(styles, "--color-text-muted", cssVar(styles, "--color-border", FALLBACK_COLORS.neutral));
+	/** @type {Map<string|number,string>} */
 	const colors = new Map();
 	for (const [index, community] of (communityMeta || []).entries()) {
 		if (!community) continue;
-		const color = palette.length > 0 ? palette[index % palette.length] : FALLBACK_COLORS.center;
+		const color = palette[index % palette.length] ?? FALLBACK_COLORS.center;
 		colors.set(community.id, color);
 		colors.set(String(community.id), color);
 	}
@@ -75,11 +98,10 @@ export function communityColors(communityMeta, opts = {}) {
 }
 
 /**
- * @param {any} node
- * @param {any} colors
+ * @param {Pick<FGNode,"group"|"community"|"center"|"score">} node
+ * @param {FGColors} colors
  * @returns {string}
  */
-// Stryker disable all: colorForNode's return value is only ever assigned to ctx.fillStyle (a canvas draw); it has no observable, assertable effect on the DOM/handle, so every mutant here is equivalent (per the canvas-draw exclusion).
 export function colorForNode(node, colors) {
 	if (node.center) return colors.center;
 	const group = node.group ?? node.community;
@@ -89,26 +111,22 @@ export function colorForNode(node, colors) {
 			if (custom) return custom;
 		}
 		const colorMap = (node.group !== null && node.group !== undefined && colors.groupMap) || colors.communityMap;
-		if (colorMap.has(group)) {
-			return /** @type {string} */ (colorMap.get(group));
-		}
-		if (colorMap.has(String(group))) {
-			return /** @type {string} */ (colorMap.get(String(group)));
-		}
+		const mapped = colorMap.get(group) ?? colorMap.get(String(group));
+		if (mapped !== undefined) return mapped;
 		const index = Number(group);
-		if (Number.isFinite(index)) return colors.palette[index % colors.palette.length];
+		if (Number.isFinite(index)) {
+			return colors.palette[index % colors.palette.length] ?? colors.palette[0] ?? FALLBACK_COLORS.center;
+		}
 	}
 	if (node.score !== null && node.score !== undefined) return colors.score;
-	return colors.palette[0];
+	return colors.palette[0] ?? FALLBACK_COLORS.center;
 }
-// Stryker restore all
 
 /**
- * @param {any} data
- * @param {any} opts
- * @returns {any}
+ * @param {FGData} data
+ * @param {FGOpts} opts
+ * @returns {FGColors}
  */
-// Stryker disable all: buildColors only feeds the colour object consumed by colorForNode/drawNode/drawEdge/draw — every field ends up as a ctx fill/stroke style (canvas draw) with no observable effect. (communityColors itself is covered directly via its export.)
 export function buildColors(data, opts) {
 	const styles = rootStyles();
 	const palette = (opts.palette && opts.palette.length > 0 ? opts.palette : paletteFromTokens(styles)).filter(
@@ -130,4 +148,3 @@ export function buildColors(data, opts) {
 		palette: palette.length > 0 ? palette : [FALLBACK_COLORS.center]
 	};
 }
-// Stryker restore all

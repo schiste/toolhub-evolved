@@ -28,33 +28,8 @@ function layoutPositions(value, count) {
 	return true;
 }
 
-/**
- * @typedef {object} FGOpts
- * @property {number} [height]
- * @property {string[]} [palette]
- * @property {string} [neutral]
- * @property {boolean} [fitHalo]
- * @property {(id: string) => void} [onSelect]
- * @property {(community: number | string) => string | null | undefined} [communityColor]
- */
-
+/** @import { FGOpts } from "./force-graph-colors.js" */
 /** @import { FGData, FGNode, FGResolvedEdge } from "./force-graph-model.js" */
-
-/**
- * @typedef {object} FGColors
- * @property {string} border
- * @property {string} center
- * @property {string} fit
- * @property {string} labelBg
- * @property {string} labelText
- * @property {Map<string | number, string>} communityMap
- * @property {Map<string | number, string>} groupMap
- * @property {((community: number | string) => string | null | undefined) | null} communityColor
- * @property {string} other
- * @property {string} score
- * @property {string} surface
- * @property {string[]} palette
- */
 
 /**
  * @param {HTMLElement} container

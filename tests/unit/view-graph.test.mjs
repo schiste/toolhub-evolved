@@ -277,3 +277,40 @@ test("the map skeleton is exactly as tall as the map that replaces it", () => {
 	assert.ok(rendered, "no height passed to forceGraph");
 	assert.equal(styled[1], rendered[1]);
 });
+
+test("invalid graph payloads cannot replace a working map", async () => {
+	const initial = {
+		nodes: [{ id: "a", title: "A", projects: ["Commons"], group: 0, groupValues: [0, "other"] }, { id: "b" }],
+		edges: [{ source: "a", target: "b", weight: 0.4 }],
+		communityMeta: [{ id: 0, label: "Tools", size: 2 }],
+		groupBy: "similarity",
+		layout: "force",
+		truncated: 2
+	};
+	api.backendGetJson.mockResolvedValueOnce(initial);
+	forceGraphMod.communityColors.mockReturnValue(new Map([["other", "#ccc"]]));
+	const handle = { stop: vi.fn() };
+	forceGraphMod.forceGraph.mockReturnValue(handle);
+	const view = await viewGraph();
+	document.body.innerHTML = view.html;
+	view.mount();
+	await vi.waitFor(() => assert.equal(forceGraphMod.forceGraph.mock.calls.length, 1));
+	const select = document.querySelector('[data-graph-option="groupBy"]');
+	for (const patch of [
+		{ nodes: [{ id: "a", languages: [null] }] },
+		{ nodes: [{ id: "a", groupValues: [{}] }] },
+		{ nodes: [{ id: "a", index: 3 }] },
+		{ nodes: [{ id: "a" }, { id: "a" }] },
+		{ edges: [{ source: "a", target: "b", weight: "1" }] },
+		{ edges: [{ source: "a", target: 42 }] },
+		{ communityMeta: [null] },
+		{ groupingMeta: [{ id: "project", covered: 0, total: 1, enabled: "false" }] },
+		{ layout: "unknown" }
+	]) {
+		api.backendGetJson.mockResolvedValueOnce({ ...initial, ...patch });
+		select.dispatchEvent(new Event("change", { bubbles: true }));
+		await vi.waitFor(() => assert.equal(document.querySelector(".graph").hasAttribute("aria-busy"), false));
+		assert.equal(handle.stop.mock.calls.length, 0);
+		assert.equal(forceGraphMod.forceGraph.mock.calls.length, 1);
+	}
+});

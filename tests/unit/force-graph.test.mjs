@@ -773,3 +773,30 @@ test("a DOM mutation that leaves the canvas attached does NOT stop the graph", (
 		assert.equal(tip.textContent, "Node One");
 	});
 });
+
+test("graph colors fall back to a real color for unknown numeric groups", async () => {
+	const { buildColors, colorForNode } = await import("../../public_html/lib/organisms/force-graph-colors.js");
+	const colors = buildColors({}, { palette: ["red", "green"] });
+	assert.equal(colorForNode({ group: -1 }, colors), "red");
+	assert.equal(colorForNode({ group: 1.5 }, colors), "red");
+	assert.equal(colorForNode({ group: 3 }, colors), "green");
+});
+
+test("graph colors honor custom, group, community and score precedence", async () => {
+	const { buildColors, colorForNode } = await import("../../public_html/lib/organisms/force-graph-colors.js");
+	const colors = buildColors(
+		{ communityMeta: [{ id: "A" }], groupMeta: [{ id: "B" }, { id: 1 }] },
+		{ palette: ["red", "green"], communityColor: (id) => (id === "custom" ? "blue" : null) }
+	);
+	assert.equal(colors.border, "ButtonBorder");
+	assert.equal(colors.center, "LinkText");
+	assert.equal(colors.labelBg, "Canvas");
+	assert.equal(colors.labelText, "CanvasText");
+	assert.equal(colors.surface, "Canvas");
+	assert.equal(colorForNode({ center: true, group: "custom" }, colors), "LinkText");
+	assert.equal(colorForNode({ group: "custom" }, colors), "blue");
+	assert.equal(colorForNode({ community: "A", score: 1 }, colors), "red");
+	assert.equal(colorForNode({ group: "1", community: "A" }, colors), "green");
+	assert.equal(colorForNode({ score: 0 }, colors), "Highlight");
+	assert.equal(colorForNode({}, colors), "red");
+});
