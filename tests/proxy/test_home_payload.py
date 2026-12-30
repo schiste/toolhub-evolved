@@ -96,7 +96,8 @@ def test_featured_lists_filter_before_limit_and_compact_tools():
 def test_recent_tools_requests_the_modified_ordering(monkeypatch):
     captured = {}
 
-    def fake(params):
+    def fake(params, *, results_only):
+        assert results_only is True
         captured["params"] = params
         return {"results": [{"name": "Recent"}]}
 

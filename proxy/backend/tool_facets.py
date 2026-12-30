@@ -163,16 +163,15 @@ def tools_matching_facets(
     matched_by_tool: dict[str, list[dict[str, object]]] = {name: [] for name in names_in_order}
 
     rows = s.execute(
-        select(CatalogFacetValue).where(CatalogFacetValue.tool_name.in_(names_in_order), matched_condition)
-    ).scalars()
-    for row in rows:
-        matched_by_tool[row.tool_name].append(
-            {
-                "facet": row.field,
-                "value": row.value,
-                "confidence": row.confidence_basis_points / 10000.0,
-            }
-        )
+        select(
+            CatalogFacetValue.tool_name,
+            CatalogFacetValue.field,
+            CatalogFacetValue.value,
+            CatalogFacetValue.confidence_basis_points,
+        ).where(CatalogFacetValue.tool_name.in_(names_in_order), matched_condition)
+    )
+    for name, field_name, value, confidence in rows:
+        matched_by_tool[name].append({"facet": field_name, "value": value, "confidence": confidence / 10000.0})
 
     return [
         FacetMatch(

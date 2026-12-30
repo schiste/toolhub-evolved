@@ -110,7 +110,8 @@ def _recent_tools() -> list[dict[str, object]]:
             "page_size": RECENT_TOOL_COUNT,
             "include_facets": "false",
             "view": "card",
-        }
+        },
+        results_only=True,
     )
     return _results(payload)
 

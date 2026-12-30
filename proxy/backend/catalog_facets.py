@@ -146,23 +146,27 @@ class _FacetSection(TypedDict):
 
 def _aggregate_rows(session: Session, filtered: Select[CanonicalToolCache]) -> Iterable[_FacetRow]:
     names = filtered.with_only_columns(CanonicalToolCache.tool_name).order_by(None).subquery()
-    rows = session.execute(
+    counts = (
         select(
             CatalogFacetValue.field,
             CatalogFacetValue.value,
-            func.max(CatalogFacetValue.label),
-            func.count(distinct(CatalogFacetValue.tool_name)),
+            func.max(CatalogFacetValue.label).label("label"),
+            func.count(distinct(CatalogFacetValue.tool_name)).label("tools"),
         )
         .join(names, names.c.tool_name == CatalogFacetValue.tool_name)
         .where(CatalogFacetValue.field.in_(FACET_FIELDS.values()))
         .group_by(CatalogFacetValue.field, CatalogFacetValue.value)
-        .order_by(
-            CatalogFacetValue.field,
-            func.count(distinct(CatalogFacetValue.tool_name)).desc(),
-            CatalogFacetValue.value.asc(),
-        )
+        .subquery()
     )
-    return ((field, value, label, count) for field, value, label, count in rows)
+    # Each facet gets its own quota. Preserve the existing value tie-break.
+    position = func.row_number().over(partition_by=counts.c.field, order_by=(counts.c.tools.desc(), counts.c.value))
+    ranked = select(counts, position.label("position")).subquery()
+    rows: Iterable[_FacetRow] = session.execute(
+        select(ranked.c.field, ranked.c.value, ranked.c.label, ranked.c.tools)
+        .where(ranked.c.position <= FACET_BUCKET_LIMIT)
+        .order_by(ranked.c.field, ranked.c.position)
+    )
+    return rows
 
 
 def payload_from_rows(rows: Iterable[_FacetRow]) -> dict[str, dict[str, _FacetSection]]:
