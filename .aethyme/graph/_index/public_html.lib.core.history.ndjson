@@ -1,0 +1,8 @@
+{"module":"public_html.lib.core.history","symbol":"Array.isArray","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:525yl7m74gbqlhf7r5byrwem6u","file":"public_html/lib/core/history.js"}
+{"module":"public_html.lib.core.history","symbol":"apiGet","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:l3gjivxjejhn3manizm3kivq7q","file":"public_html/lib/core/history.js"}
+{"module":"public_html.lib.core.history","symbol":"apiGet","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vi6ewszl2ebc2mn42jultkj3tm","file":"public_html/lib/core/history.js"}
+{"module":"public_html.lib.core.history","symbol":"apiGet","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xj2efmuecskjruzjcyfnfjsnum","file":"public_html/lib/core/history.js"}
+{"module":"public_html.lib.core.history","symbol":"data.results.filter","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tjtsjlnjk647wkzjyboaajpfn4","file":"public_html/lib/core/history.js"}
+{"module":"public_html.lib.core.history","symbol":"isJsonRecord","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:irqjvleqzfimj624umkxxjgtmi","file":"public_html/lib/core/history.js"}
+{"module":"public_html.lib.core.history","symbol":"recentAudit","kind":"function","node_id":"function:schiste/toolhub-evolved:totuq46wckbxukcex6bhncnjsq","file":"public_html/lib/core/history.js"}
+{"module":"public_html.lib.core.history","symbol":"recentCrawls","kind":"function","node_id":"function:schiste/toolhub-evolved:qtol67nulenhz5jhdvpbmwesj4","file":"public_html/lib/core/history.js"}
