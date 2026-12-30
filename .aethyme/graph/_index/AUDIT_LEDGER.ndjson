@@ -1,4 +1,5 @@
 {"module":"AUDIT_LEDGER","symbol":"Additional Python callers to verify","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6fzqauqja2ui4p3yvb4cfacvye","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Audit #1 — Lifecycle transitions","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q2yfoiqefzzz67j6zf2r3eeydm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #12 — Redundant defensive checks","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a76gv7lbgjvvnbmmhsf6ktt2nu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #14 — Architectural layer boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:75wj54yeo6k2sxwp3bai7ylkxa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #4 disposition","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:unevhlbx7jx3szmlfz727fqaxy","file":"AUDIT_LEDGER.md"}
@@ -25,9 +26,13 @@
 {"module":"AUDIT_LEDGER","symbol":"Job settings and log privacy","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ypitrbs2q3q3l4756cxvwdh4iu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Normalization gates and verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:lxbnu7cbd72hwbugaio5pazkj4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and target interfaces at 6f50bc4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2i5hjmyzdobrwcfs34wej34niy","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and transition design at c338a25","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:iufekrt7tncfym65nqdqiarlsu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase B and C progress · Python constants","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cqvjplnx27dmscnaeu6esflwuu","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase B — Worker gate","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cvj6cyb2sajqusm67y2uukhmla","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase C — Backend transitions","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:jc7n3lgkghvejslw43qn4ibm5u","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D · Python constants and CI prerequisite","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5toy2zrpau2ar5qahdkh36tqxi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D — Backend controller verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:jfov5nb6cmqsvksusduzzdusha","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase D — Backend verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6txgewpfaajjp6qpndp6qxqdqu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D — Browser verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xj7f4x2alkemmcpocmg5jlybvi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B and C — Browser boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xse4wyxe75mmqgljd2liuplq4m","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–C — Backend controller and policy boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dqvy2pb4q7hh2ybvebug7i3v5y","file":"AUDIT_LEDGER.md"}
