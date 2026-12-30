@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import tempfile
+from contextlib import ExitStack
 from datetime import timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -158,14 +158,14 @@ def _store_file(body: bytes, suffix: str) -> tuple[str, str]:
     if not target.exists():
         # No writer may reopen another writer's temporary inode once that
         # inode has been renamed into the public, content-addressed cache.
-        descriptor, filename = tempfile.mkstemp(dir=target_dir, prefix=f".{digest}.", suffix=".tmp")
-        temporary = Path(filename)
-        try:
-            with os.fdopen(descriptor, "wb") as stream:
+        with ExitStack() as cleanup:
+            with tempfile.NamedTemporaryFile(
+                dir=target_dir, prefix=f".{digest}.", suffix=".tmp", delete=False
+            ) as stream:
+                temporary = Path(stream.name)
+                cleanup.callback(temporary.unlink, missing_ok=True)
                 stream.write(body)
             temporary.replace(target)
-        finally:
-            temporary.unlink(missing_ok=True)
     return digest, str(target)
 
 
@@ -209,11 +209,15 @@ def _record_asset_error(name: str, url: str, source: str, message: str) -> dict[
         row = _current_asset(s, name, url, source)
         if row is None:
             return {"toolName": name, "status": "skipped"}
-        row.status = "error"
-        row.attempts = (row.attempts or 0) + 1
-        row.next_attempt_at = utcnow() + timedelta(hours=min(24, 2 ** min(row.attempts, 4)))
-        row.last_error = message
-    return {"toolName": name, "status": "error", "error": message}
+        return _asset_failure(row, message)
+
+
+def _asset_failure(row: ToolAssetCache, message: str) -> dict[str, object]:
+    row.status = "error"
+    row.attempts = (row.attempts or 0) + 1
+    row.next_attempt_at = utcnow() + timedelta(hours=min(24, 2 ** min(row.attempts, 4)))
+    row.last_error = message
+    return {"toolName": row.tool_name, "status": "error", "error": message}
 
 
 def refresh_tool(tool_name: str, *, session: requests.Session | None = None) -> dict[str, object]:
@@ -231,13 +235,24 @@ def refresh_tool(tool_name: str, *, session: requests.Session | None = None) -> 
     try:
         with outbound.managed_session(session) as http:
             response, suffix = _fetch_icon(http, url)
-        digest, path = _store_file(response.body, suffix)
     except (requests.RequestException, OSError, ValueError) as exc:
         return _record_asset_error(name, url, source, str(exc)[:1000])
+    return _publish_icon(name, url, source, response, suffix)
+
+
+def _publish_icon(
+    name: str, url: str, source: str, response: outbound.BoundedResponse, suffix: str
+) -> dict[str, object]:
     with db.session_scope() as s:
         row = _current_asset(s, name, url, source)
         if row is None:
             return {"toolName": name, "status": "skipped"}
+        # Fetch outside the transaction. Only publish the bounded icon after
+        # confirming the source is still current under the projection lock.
+        try:
+            digest, path = _store_file(response.body, suffix)
+        except (OSError, ValueError) as exc:
+            return _asset_failure(row, str(exc)[:1000])
         row.content_type = response.content_type
         row.size_bytes = len(response.body)
         row.sha256 = digest

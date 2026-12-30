@@ -345,7 +345,9 @@ def _stream_asset(root: Path, path: str, fd: int) -> Response:
     info = os.fstat(fd)
     tag = f"{info.st_mtime}-{info.st_size}-{adler32(os.fsencode(root / path))}"
     with ExitStack() as outgoing:
-        stream = outgoing.enter_context(os.fdopen(os.dup(fd), "rb"))
+        # Request the duplicate only inside the stream constructor. The opener
+        # ignores the label and never reopens a user-controlled path.
+        stream = outgoing.enter_context(open("pinned-asset", "rb", opener=lambda _name, _flags: os.dup(fd)))
         response = send_file(
             stream, download_name=Path(path).name, etag=tag, last_modified=info.st_mtime, conditional=False
         )

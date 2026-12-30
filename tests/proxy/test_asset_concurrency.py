@@ -78,6 +78,7 @@ def test_superseded_download_cannot_overwrite_current_asset(monkeypatch, fails):
 
     monkeypatch.setattr(tool_assets, "_fetch_icon", fetch)
     assert tool_assets.refresh_tool("alpha")["status"] == "skipped"
+    assert not list(tool_assets.cache_dir().glob("*.png"))
     with db.session_scope() as session:
         row = session.get(ToolAssetCache, "alpha")
         assert (row.source_url, row.status, row.sha256, row.attempts) == (NEW_ICON, "ready", "current", 0)
@@ -114,3 +115,19 @@ def test_new_source_between_empty_read_and_settlement_is_skipped(monkeypatch):
     assert tool_assets.refresh_tool("alpha")["status"] == "skipped"
     with db.session_scope() as session:
         assert session.get(ToolAssetCache, "alpha") is None
+
+
+def test_storage_failure_leaves_retryable_row(monkeypatch):
+    def fail(_body, _suffix):
+        raise OSError("no space")
+
+    response = outbound.BoundedResponse(
+        body=b"image", url=ICON, content_type="image/png", etag=None, last_modified=None
+    )
+    monkeypatch.setattr(tool_assets, "_fetch_icon", lambda *_args: (response, ".png"))
+    monkeypatch.setattr(tool_assets, "_store_file", fail)
+    assert tool_assets.refresh_tool("alpha") == {"toolName": "alpha", "status": "error", "error": "no space"}
+    with db.session_scope() as session:
+        row = session.get(ToolAssetCache, "alpha")
+        assert row.attempts == 1 and row.next_attempt_at is not None
+        assert row.cached_path == ""

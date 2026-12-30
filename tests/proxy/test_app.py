@@ -1105,14 +1105,13 @@ def test_static_file_ranges_and_conditional_requests_close_streams(client, tmp_p
     monkeypatch.setattr(proxy_app, "_static_root", lambda: tmp_path)
     (tmp_path / "app.js").write_bytes(b"abcdefgh")
     streams = []
-    fdopen = os.fdopen
+    send = proxy_app.send_file
 
-    def track(*args, **kwargs):
-        stream = fdopen(*args, **kwargs)
+    def track(stream, **kwargs):
         streams.append(stream)
-        return stream
+        return send(stream, **kwargs)
 
-    monkeypatch.setattr(os, "fdopen", track)
+    monkeypatch.setattr(proxy_app, "send_file", track)
     with client.get("/app.js", headers={"Range": "bytes=2-4"}) as partial:
         assert partial.status_code == 206
         assert partial.data == b"cde"
