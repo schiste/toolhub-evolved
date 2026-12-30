@@ -1,5 +1,6 @@
 {"module":"tests.unit.view-lists.test","symbol":"BAKE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:vb6xvf77rccqaebr5vyp5vgfyi","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"MouseEvent","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mavtyn36mczqbdw3o433hjf3me","file":"tests/unit/view-lists.test.mjs"}
+{"module":"tests.unit.view-lists.test","symbol":"Promise.resolve","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7sihcr2snphk2x3ixpqmtol5b4","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"RAW_LIST","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:yf7tei2w7j55wcha4tryze57we","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"S","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:scgpb7wjokcxvymvxjod4qdcfu","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"SCRATCH","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:qr6e7bkc46e7ghhwsnp6qu65ii","file":"tests/unit/view-lists.test.mjs"}
@@ -19,6 +20,8 @@
 {"module":"tests.unit.view-lists.test","symbol":"h.demoListNew.mockReturnValue","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wcjn24jplv7qmfpqmyv3mltyz4","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"legacyToolCardSnapshot","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:oxjyi37dfh5jcbokb4bclm45ea","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"legacyToolCardSnapshot","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wqd2o4t3tzhk2ktm3cdg5sv3oe","file":"tests/unit/view-lists.test.mjs"}
+{"module":"tests.unit.view-lists.test","symbol":"list race: only the newest search or clear can change the results","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:eqqfbk5baqsttqsstxbqtabsrq","file":"tests/unit/view-lists.test.mjs"}
+{"module":"tests.unit.view-lists.test","symbol":"list race: retry owns the list until completion and cannot redirect a new editor","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:ff3folhtov2nxvchglo2cho4xe","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"lists","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:vqgplrjmsycwrxlvtordaxbeii","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"lists.viewListEdit","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:h4cexbpc3jpktwn5dzsdd4jvgm","file":"tests/unit/view-lists.test.mjs"}
 {"module":"tests.unit.view-lists.test","symbol":"localFallbackResponse","kind":"function","node_id":"function:schiste/toolhub-evolved:aidm72wk6bzql4fwgiwxyf6j44","file":"tests/unit/view-lists.test.mjs"}
