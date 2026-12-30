@@ -352,6 +352,8 @@ test("owner edit submits bounded changes and keeps a saved revision when refresh
 			}
 		}
 	});
+	const refreshFailure = vi.fn();
+	window.addEventListener("toolhub:operation-failed", refreshFailure, { once: true });
 	h.backendGetJson.mockRejectedValueOnce(new Error("refresh offline"));
 	submit(form);
 	await tick();
@@ -365,6 +367,7 @@ test("owner edit submits bounded changes and keeps a saved revision when refresh
 	assert.deepEqual(body.patch.user_docs_url, [{ url: "https://example.org/owner-docs", language: "en" }]);
 	assert.equal(body.rationale, "Add the source documentation that was missing.");
 	assert.match(editor.textContent, /Saved for moderation/);
+	assert.deepEqual(refreshFailure.mock.calls[0][0].detail, { operation: "refresh-owner-edit", visible: false });
 	assert.match(editor.textContent, /Updated title/);
 	assert.match(editor.textContent, /Pending moderation/);
 });

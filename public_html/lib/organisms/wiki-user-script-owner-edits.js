@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "../core/failures.js";
 import { ownedWikiScripts, ownerEditContext, proposeOwnerEdit } from "../core/owner-edits-api.js";
 import { isJsonArray, isJsonRecord, parseJson } from "../core/json.js";
 import { esc, safeHttpUrl } from "../core/dom.js";
@@ -139,8 +140,10 @@ function parseEditorValue(name, text) {
 		let value;
 		try {
 			value = parseJson(text);
-		} catch {
-			throw new Error(t("wikiUserScripts.invalidLinksJson", "Documentation links must be valid JSON."));
+		} catch (cause) {
+			throw new Error(t("wikiUserScripts.invalidLinksJson", "Documentation links must be valid JSON."), {
+				cause
+			});
 		}
 		if (
 			!isJsonArray(value) ||
@@ -442,6 +445,7 @@ export function wikiUserScriptOwnerEditsWorkspace() {
 							refreshed = await ownerEditContext(toolName);
 						} catch {
 							// The proposal is already saved; keep the returned revision if refresh fails.
+							reportFailure("refresh-owner-edit");
 						}
 						const prior = record(activeContext);
 						const refreshedContext = record(refreshed);

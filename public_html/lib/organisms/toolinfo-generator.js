@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // cspell:ignore openhub
+import { actionHandler } from "../core/failures.js";
 import { isJsonArray, isJsonRecord } from "../core/json.js";
 import { $, $$, esc } from "../core/dom.js";
 import { t } from "../core/i18n.js";
@@ -382,13 +383,17 @@ function mountForm(root, entry, identity) {
 		remove.closest("[data-toolinfo-author]")?.remove();
 		refresh();
 	});
-	form.querySelector("[data-toolinfo-copy]")?.addEventListener("click", async () => {
-		const { record, errors } = refresh();
-		if (errors.length > 0) return;
-		await navigator.clipboard.writeText(toolinfoJson(record));
-		const result = form.querySelector("[data-toolinfo-result]");
-		if (result) result.textContent = t("toolinfoGenerator.copied", "toolinfo.json copied.");
-	});
+	form.querySelector("[data-toolinfo-copy]")?.addEventListener(
+		"click",
+		actionHandler("copy-toolinfo", async () => {
+			const { record, errors } = refresh();
+			if (errors.length > 0) return;
+			const result = form.querySelector("[data-toolinfo-result]");
+			if (result) result.textContent = "";
+			await navigator.clipboard.writeText(toolinfoJson(record));
+			if (result) result.textContent = t("toolinfoGenerator.copied", "toolinfo.json copied.");
+		})
+	);
 	form.querySelector("[data-toolinfo-download]")?.addEventListener("click", () => {
 		const { record, errors } = refresh();
 		if (errors.length > 0) return;

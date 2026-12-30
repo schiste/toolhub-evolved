@@ -77,6 +77,15 @@ test("workspace renders every core field, prefills identity, validates, copies, 
 	await Promise.resolve();
 	assert.match(writeText.mock.calls[0][0], /"wiki_username": "AdaWiki"/);
 
+	assert.match(document.querySelector("[data-toolinfo-result]").textContent, /copied/);
+	const failure = vi.fn();
+	window.addEventListener("toolhub:operation-failed", failure, { once: true });
+	writeText.mockRejectedValueOnce(new Error("private clipboard reason"));
+	document.querySelector("[data-toolinfo-copy]").click();
+	await vi.waitFor(() => assert.equal(failure.mock.calls.length, 1));
+	assert.deepEqual(failure.mock.calls[0][0].detail, { operation: "copy-toolinfo", visible: true });
+	assert.equal(document.querySelector("[data-toolinfo-result]").textContent, "");
+
 	const description = document.querySelector('[data-toolinfo-field="description"]');
 	description.value = "";
 	description.dispatchEvent(new Event("input", { bubbles: true }));
