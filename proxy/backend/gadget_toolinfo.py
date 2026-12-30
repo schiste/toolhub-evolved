@@ -31,20 +31,14 @@ of a sentence it only carries.
 from __future__ import annotations
 
 import re
-from datetime import timedelta
-from typing import TYPE_CHECKING, NotRequired, TypedDict
+from typing import TYPE_CHECKING, NotRequired
 
-from sqlalchemy import select
-
-from backend import canonical_tools, db, gadget_inventory, wiki_replica, wiki_sources
+from backend import gadget_inventory, wiki_replica, wiki_sources, wiki_tool_store
 from backend.inference_contracts import gadget_url
-from backend.models import CanonicalToolCache, utcnow
-from backend.sync import SOURCE_WIKI_GADGET, SYNC_EVOLVED_REAL
+from backend.sync import SOURCE_WIKI_GADGET
 from backend.wikimedia_urls import without_format_marks
 
 if TYPE_CHECKING:
-    from datetime import datetime
-
     from sqlalchemy.orm import Session
 
     from backend.models import WikiGadget
@@ -101,12 +95,11 @@ def _languages(pages: list[str]) -> list[str]:
     return [language for suffix, language in LANGUAGE_BY_SUFFIX if any(page.endswith(suffix) for page in folded)]
 
 
-class _ToolInfo(TypedDict):
+class _ToolInfo(wiki_tool_store.WikiRecord):
     """Published catalogue fields transcribed from this wiki."""
 
     name: str
     title: str
-    url: str
     tool_type: str
     for_wikis: list[str]
     created_date: NotRequired[str]
@@ -196,16 +189,6 @@ def toolinfo_record(gadget: WikiGadget) -> _ToolInfo:
     return record
 
 
-def _describe(row: CanonicalToolCache, record: _ToolInfo, now: datetime) -> None:
-    row.record = dict(record)
-    row.source_url = record["url"][: canonical_tools.MAX_SOURCE_URL]
-    row.source = SOURCE_WIKI_GADGET
-    row.sync_status = SYNC_EVOLVED_REAL
-    row.fetched_at = now
-    row.expires_at = now + timedelta(seconds=FRESH_SECONDS)
-    row.stale_until = now + timedelta(seconds=STALE_SECONDS)
-
-
 def _wanted(gadgets: list[WikiGadget], counts: dict[str, int]) -> dict[str, _ToolInfo]:
     """Return the record each catalogue name should hold, counting what is left out."""
     wanted: dict[str, _ToolInfo] = {}
@@ -229,46 +212,8 @@ def _wanted(gadgets: list[WikiGadget], counts: dict[str, int]) -> dict[str, _Too
     return wanted
 
 
-def _write(
-    session: Session, wiki: str, gadgets: list[WikiGadget], now: datetime
-) -> tuple[dict[str, int], list[str], list[str]]:
-    counts = dict.fromkeys(COUNT_FIELDS, 0)
-    written: list[str] = []
-    wanted = _wanted(gadgets, counts)
-    prefix = canonical_tools.escape_like(wiki_prefix(wiki))
-    ours = {
-        row.tool_name: row
-        for row in session.execute(
-            select(CanonicalToolCache).where(
-                CanonicalToolCache.source == SOURCE_WIKI_GADGET,
-                CanonicalToolCache.tool_name.like(f"{prefix}%", escape="\\"),
-            )
-        ).scalars()
-    }
-    for name, record in wanted.items():
-        row = ours.get(name) or session.get(CanonicalToolCache, name)
-        if row is not None and row.source != SOURCE_WIKI_GADGET:
-            # Something else already owns this name. Whatever it is, it was not
-            # synthesized from a wiki, and overwriting a real catalogue record
-            # with a guess about a name collision is not a trade worth making.
-            counts["conflicted"] += 1
-            continue
-        if row is None:
-            row = CanonicalToolCache(tool_name=name)
-            session.add(row)
-        elif row.record == record:
-            counts["unchanged"] += 1
-            continue
-        _describe(row, record, now)
-        written.append(name)
-        counts["written"] += 1
-    retired = sorted(name for name in ours if name not in wanted)
-    for name in retired:
-        # The gadget is gone from the wiki that declared it, so the only thing
-        # that ever asserted this tool exists has stopped saying so.
-        session.delete(ours[name])
-        counts["retired"] += 1
-    return counts, retired, written
+def _records(session: Session, wiki: str, counts: dict[str, int]) -> dict[str, _ToolInfo]:
+    return _wanted(gadget_inventory.live(session, wiki), counts)
 
 
 def synchronize(wiki: str) -> dict[str, str | int]:
@@ -278,26 +223,11 @@ def synchronize(wiki: str) -> dict[str, str | int]:
     in this lane; this rebuilds records from what it stored, so re-deciding what
     counts as a tool costs nothing and never depends on a wiki being reachable.
     """
-    from backend import api_cache, catalog_facets, catalog_projection  # noqa: PLC0415 - avoid backend startup cycles.
-    from backend.people_reconcile import enqueue_tool_names_in_session  # noqa: PLC0415
-
-    now = utcnow()
-    with db.session_scope() as session:
-        counts, retired, written = _write(session, wiki, gadget_inventory.live(session, wiki), now)
-        if retired:
-            enqueue_tool_names_in_session(session, retired, reason="gadget_retired")
-        if counts["written"] or retired:
-            catalog_facets.mark_dirty(session)
-    for name in retired:
-        api_cache.invalidate_tool(name)
-    if written:
-        # The projection is what every read surface actually serves, and
-        # nothing else will tell it this record moved: `refresh_candidates`
-        # notices a version bump, an error, or a newer analysis report, and a
-        # census writes none of those. Left unsent, a licence or a title the
-        # census stored sits in the canonical row indefinitely -- which is how
-        # 41,826 rows came to be newer than the projection reporting on them.
-        # Bounded by construction: `_write` skips a row whose record is
-        # unchanged, so a steady-state pass sends nothing at all.
-        catalog_projection.refresh_tool_names(written)
-    return {"wiki": wiki, **counts}
+    source = wiki_tool_store.WikiSource(
+        source=SOURCE_WIKI_GADGET,
+        prefix=wiki_prefix(wiki),
+        retirement_reason="gadget_retired",
+        fresh_seconds=FRESH_SECONDS,
+        stale_seconds=STALE_SECONDS,
+    )
+    return wiki_tool_store.synchronize(wiki, source, COUNT_FIELDS, _records)
