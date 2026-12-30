@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc, textAttrs } from "../lib/core/dom.js";
+import { isAccountPerson } from "../lib/core/tool-records.js";
 import { t, tWithElements, updatedTimeTag } from "../lib/core/i18n.js";
 import {
 	apiGet,
@@ -305,14 +307,16 @@ async function ownToolsForHome() {
 	seedEvolvedSummaries(data.summaries || {});
 	const tools = [];
 	const seen = new Set();
-	const person =
-		data.person && typeof data.person.id === "string" && typeof data.person.displayName === "string"
-			? data.person
-			: data.personId
-				? { id: String(data.personId), displayName: String(data.username || "") }
-				: undefined;
-	for (const item of [...(data.verified || []), ...(data.possible || [])]) {
-		if (!item?.tool) continue;
+	const person = isAccountPerson(data.person)
+		? data.person
+		: data.personId
+			? { id: String(data.personId), displayName: String(data.username || "") }
+			: undefined;
+	for (const item of [
+		...(isJsonArray(data.verified) ? data.verified : []),
+		...(isJsonArray(data.possible) ? data.possible : [])
+	]) {
+		if (!isJsonRecord(item) || !isJsonRecord(item.tool)) continue;
 		const tool = normalizeTool(item.tool);
 		tool.accountRelationships = Array.isArray(item.relationships) ? item.relationships : [];
 		tool.accountPerson = person;
@@ -469,12 +473,15 @@ export async function viewFeaturedTools() {
  * @returns {Promise<HomeModel | null>}
  */
 async function composedHomeModel() {
+	/** @type {Record<string,unknown>|null} */
 	const data = await backendGetJson("/v1/home/");
-	if (!data || !Array.isArray(data.lists)) return null;
+	if (!data || !isJsonArray(data.lists)) return null;
 	/** @type {ToolList[]} */
-	const lists = data.lists.map((/** @type {any} */ list) => normalizeList(list));
+	const lists = data.lists.filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
 	/** @type {Tool[]} */
-	const recentTools = (data.recentTools || []).map((/** @type {any} */ tool) => normalizeTool(tool));
+	const recentTools = (isJsonArray(data.recentTools) ? data.recentTools : [])
+		.filter((tool) => isJsonRecord(tool))
+		.map((tool) => normalizeTool(tool));
 	const featured = dedupeTools(lists.flatMap((l) => l.tools || []));
 	if (featured.length === 0 && recentTools.length === 0) return null;
 	// Seed before attaching, so neither call needs the network.
@@ -536,7 +543,7 @@ async function homeSectionsModel(state) {
 	/** @type {Tool[]} */
 	let featured;
 	if (filtered) {
-		featured = (filteredToolsData.results || []).map((/** @type {any} */ tool) => normalizeTool(tool));
+		featured = (filteredToolsData?.results || []).map((/** @type {any} */ tool) => normalizeTool(tool));
 		if (featured.length === 0 && fallbackTools.length > 0) {
 			featured = fallbackTools.filter((tool) => toolMatchesIntent(tool, state));
 		}
@@ -598,7 +605,7 @@ export async function viewHome() {
 	const [home, initialModel] = composed
 		? [{ replica: composed.replica }, composed]
 		: await Promise.all([
-				apiGet("/ui/home/").catch(() => ({})),
+				apiGet("/ui/home/").catch(() => ({ replica: undefined })),
 				authenticated
 					? Promise.resolve(
 							/** @type {HomeModel} */ ({

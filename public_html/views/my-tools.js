@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord } from "../lib/core/json.js";
 import { esc, safeHttpUrl, textAttrs } from "../lib/core/dom.js";
 import { backendGetJson, normalizeTool } from "../lib/core/api.js";
 import { relationshipLabel } from "../lib/core/claims.js";
@@ -69,7 +70,7 @@ function strongestAuthorClaimBadge(claims, verified) {
 	return { label: t("accountTools.unverifiedAuthorName", "Unverified author name"), className: "review-pending" };
 }
 
-/** @param {any[]} items @param {boolean} verified @param {Record<string, ToolinfoSource>} [sourcesByTool] */
+/** @param {unknown} items @param {boolean} verified @param {Record<string, ToolinfoSource>} [sourcesByTool] */
 function resolvedTools(items, verified, sourcesByTool = {}) {
 	return (Array.isArray(items) ? items : [])
 		.map((item) => {
@@ -273,7 +274,21 @@ function toolsTable(tools, generatorKeys = new Map(), actions = "") {
 async function myTools() {
 	const data = await backendGetJson("/v1/me/tools/");
 	if (!data) throw new Error("resolver unavailable");
-	const sourcesByTool = data.toolinfoSources && typeof data.toolinfoSources === "object" ? data.toolinfoSources : {};
+	/** @type {Record<string,ToolinfoSource>} */
+	const sourcesByTool = Object.create(null);
+	if (isJsonRecord(data.toolinfoSources)) {
+		for (const [name, source] of Object.entries(data.toolinfoSources)) {
+			if (!isJsonRecord(source) || typeof source.sourceUrl !== "string") continue;
+			sourcesByTool[name] = {
+				toolName: name,
+				sourceUrl: source.sourceUrl,
+				sourceLabel: typeof source.sourceLabel === "string" ? source.sourceLabel : "",
+				sourceKind: typeof source.sourceKind === "string" ? source.sourceKind : "",
+				lastFetchedAt: typeof source.lastFetchedAt === "string" ? source.lastFetchedAt : undefined,
+				itemCount: typeof source.itemCount === "number" ? source.itemCount : undefined
+			};
+		}
+	}
 	const tools = /** @type {Tool[]} */ ([]);
 	const seen = new Set();
 	for (const tool of resolvedTools(data.verified, true, sourcesByTool)) {

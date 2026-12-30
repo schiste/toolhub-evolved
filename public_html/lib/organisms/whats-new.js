@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord, isJsonArray } from "../core/json.js";
 import { $, $$, esc, wrapTabFocus } from "../core/dom.js";
 import { backendGetJson } from "../core/api.js";
 import { t } from "../core/i18n.js";
@@ -16,6 +17,21 @@ import {
 const ROOT_ID = "whats-new";
 const BODY_ID = "whats-new-body";
 
+/** @param {unknown} item @returns {item is Deployment} */
+function isDeployment(item) {
+	if (!isJsonRecord(item)) return false;
+	const marketing = item.marketing;
+	return (
+		[item.id, item.releaseId, item.title, item.sha, item.releasedAt, item.deployedAt].every(
+			(value) => value === undefined || typeof value === "string"
+		) &&
+		(marketing === undefined ||
+			(isJsonRecord(marketing) &&
+				[marketing.user, marketing.technical].every(
+					(value) => value === undefined || typeof value === "string"
+				)))
+	);
+}
 /** @type {{ deployments?: Deployment[] } | null} */
 let releaseData = null;
 /** @type {HTMLElement | null} */
@@ -165,7 +181,12 @@ export async function initWhatsNew() {
 		if (event.key === "Escape") closeWhatsNew();
 		else trapTab(event);
 	});
-	releaseData = await backendGetJson("/data/deployments.json");
+	/** @type {Record<string,unknown>|null} */
+	const data = await backendGetJson("/data/deployments.json");
+	releaseData =
+		data && isJsonArray(data.deployments)
+			? { deployments: data.deployments.filter((item) => isDeployment(item)) }
+			: null;
 	if (!releaseData) return;
 	const hasRelease = Boolean(latestDeployment());
 	const section = location.pathname.split("/")[1];
