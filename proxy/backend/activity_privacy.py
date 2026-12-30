@@ -9,6 +9,8 @@ import re
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from backend import json_boundary
+
 if TYPE_CHECKING:
     from collections.abc import Container
 
@@ -144,11 +146,8 @@ def public_activity_rows(rows: object, published: Container[str] | None = None) 
 
 
 def _filtered_json(payload: bytes, keys: tuple[str, ...]) -> bytes:
-    try:
-        data = json.loads(payload)
-    except (TypeError, ValueError):
-        return payload
-    if not isinstance(data, dict):
+    data = json_boundary.redaction_object(payload)
+    if data is None:
         return payload
     changed = False
     for key in keys:
