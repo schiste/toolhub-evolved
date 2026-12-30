@@ -21,11 +21,10 @@ from backend.sync import (
     clean_review_status,
     public_owner_proof,
 )
+from backend.timestamps import iso
 from backend.v1_contracts import VISIBILITY_PRIVATE, VISIBILITY_PUBLIC
 
 if TYPE_CHECKING:
-    from datetime import datetime
-
     from backend.models import (
         CatalogCuration,
         CrawlerUrl,
@@ -34,11 +33,6 @@ if TYPE_CHECKING:
         ToolAuthorKey,
         ToolList,
     )
-
-
-def iso(dt: datetime | None) -> str:
-    """Naive-UTC column value → ISO-8601 with the Z suffix the SPA emits."""
-    return dt.isoformat(timespec="seconds") + "Z" if dt else ""
 
 
 def media_payload(row: ToolMedia) -> dict:

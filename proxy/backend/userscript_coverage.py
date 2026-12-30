@@ -25,7 +25,6 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from backend import cache_json, db
 from backend import userscript_directory as directory
-from backend import v1_common as common
 from backend.models import (
     ApiCacheMeta,
     UserScriptCensusState,
@@ -33,6 +32,7 @@ from backend.models import (
     UserScriptPage,
     utcnow,
 )
+from backend.timestamps import iso
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -127,12 +127,12 @@ def coverage_row(
         "wiki": wiki,
         "pages": pages,
         "sweepsCompleted": int(state.sweeps_completed) if state else 0,
-        "sweptAt": common.iso(state.last_started_at) if state else "",
+        "sweptAt": iso(state.last_started_at) if state else "",
         "currentTo": (state.changes_cursor or "") if state else "",
-        "checkedAt": common.iso(state.last_success_at) if state else "",
+        "checkedAt": iso(state.last_success_at) if state else "",
         "enumerated": bool(state.enumeration_complete) if state else True,
         "enumeratedBy": (state.enumeration_source or "") if state else "",
-        "computedAt": common.iso(computed),
+        "computedAt": iso(computed),
         "active": counts.get(directory.TIER_ACTIVE, 0),
         "archive": counts.get(directory.TIER_ARCHIVE, 0),
     }
@@ -282,7 +282,7 @@ def _payload(results: list[CoverageRow], now: datetime) -> dict[str, object]:
     return {
         "count": len(results),
         "results": results,
-        "generatedAt": common.iso(now.replace(tzinfo=None)),
+        "generatedAt": iso(now.replace(tzinfo=None)),
     }
 
 

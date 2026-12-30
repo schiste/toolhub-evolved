@@ -29,6 +29,9 @@ SYNC_LOCAL_FALLBACK = "local_fallback"
 SYNC_EVOLVED_REAL = "evolved_real"
 SYNC_ERROR = "sync_error"
 
+VISIBILITY_PRIVATE = "private"
+VISIBILITY_PUBLIC = "public"
+
 REVIEW_OPEN = "open"
 REVIEW_PENDING = "pending"
 REVIEW_APPROVED = "approved"
