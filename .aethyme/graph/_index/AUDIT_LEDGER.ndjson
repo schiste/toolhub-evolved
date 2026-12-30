@@ -27,6 +27,8 @@
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and target interfaces at 6f50bc4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2i5hjmyzdobrwcfs34wej34niy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase B and C progress · Python constants","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cqvjplnx27dmscnaeu6esflwuu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D · Python constants and CI prerequisite","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5toy2zrpau2ar5qahdkh36tqxi","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase D — Backend controller verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:jfov5nb6cmqsvksusduzzdusha","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B–C — Backend controller and policy boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dqvy2pb4q7hh2ybvebug7i3v5y","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Backend import cycles","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a7y2ap2us3yc75s6lkjonh3ewe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Private Python helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q6ytkb4xk2jrzgdmavsjmcqtgm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Provider responses and replica records","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:22lwgir3xkuqbad6vdniffi52e","file":"AUDIT_LEDGER.md"}
