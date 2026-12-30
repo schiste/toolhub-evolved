@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
+import { isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
-import { backendGetJson } from "../lib/core/api.js";
+import { readChangelog } from "../lib/core/deployments.js";
 import { t } from "../lib/core/i18n.js";
 import { releaseNotesHTML } from "../lib/molecules/release-notes.js";
 
@@ -17,12 +17,7 @@ function dateLabel(value) {
 }
 
 export async function viewChangelog() {
-	const data = await backendGetJson("/data/deployments.json");
-	const deployments = isJsonArray(data?.deployments)
-		? data.deployments
-				.filter((row) => isJsonRecord(row))
-				.filter((row) => row.sha === null || row.sha === undefined || typeof row.sha === "string")
-		: [];
+	const deployments = await readChangelog();
 	const rows = deployments
 		.map((deployment) => {
 			const sha = typeof deployment.sha === "string" ? deployment.sha : "";
