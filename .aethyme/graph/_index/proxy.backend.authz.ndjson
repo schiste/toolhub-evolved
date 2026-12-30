@@ -7,7 +7,6 @@
 {"module":"proxy.backend.authz","symbol":"ACTION_TOOLHUB_WRITE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:jygnpuyygl6iiovchmlk5bgz3u","file":"proxy/backend/authz.py"}
 {"module":"proxy.backend.authz","symbol":"ADMIN_PERMISSIONS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:g2tmz2dm7p44ydqxx3kewgkcse","file":"proxy/backend/authz.py"}
 {"module":"proxy.backend.authz","symbol":"ADMIN_USERS_ENV","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:dpmbe5ofwoqpjvvssky23m6eiu","file":"proxy/backend/authz.py"}
-{"module":"proxy.backend.authz","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:smxfeartn4uncseqhujnenwls4","file":"proxy/backend/authz.py"}
 {"module":"proxy.backend.authz","symbol":"BASELINE_PERMISSIONS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:7ddb5yfdskhqibwoha6zelzsum","file":"proxy/backend/authz.py"}
 {"module":"proxy.backend.authz","symbol":"OWNED_ACTIONS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:rthxzanngtvuxns4jhy3hbxovm","file":"proxy/backend/authz.py"}
 {"module":"proxy.backend.authz","symbol":"REVIEWER_PERMISSIONS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ywnph74ouppvh5mngovtm4iopq","file":"proxy/backend/authz.py"}

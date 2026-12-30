@@ -1,4 +1,3 @@
-{"module":"proxy.backend.catalog_validation","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:332jcmcyyp2ifphzaiqqrkhzjq","file":"proxy/backend/catalog_validation.py"}
 {"module":"proxy.backend.catalog_validation","symbol":"CALLER","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:psqgob53tebigepnr3jd2xoo7u","file":"proxy/backend/catalog_validation.py"}
 {"module":"proxy.backend.catalog_validation","symbol":"CatalogToolProjection","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7nbypddxaimem3obzvwqtgch2e","file":"proxy/backend/catalog_validation.py"}
 {"module":"proxy.backend.catalog_validation","symbol":"DEFAULT_BUDGET","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:3n4ioufggh2nor3yutficuiada","file":"proxy/backend/catalog_validation.py"}

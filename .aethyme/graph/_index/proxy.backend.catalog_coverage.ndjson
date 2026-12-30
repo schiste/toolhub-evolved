@@ -1,4 +1,3 @@
-{"module":"proxy.backend.catalog_coverage","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rocnqyshkv4py7ur4elsfhnhrm","file":"proxy/backend/catalog_coverage.py"}
 {"module":"proxy.backend.catalog_coverage","symbol":"BUCKETS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:rv7suqdl2ecs6lvyen3e3zb5jy","file":"proxy/backend/catalog_coverage.py"}
 {"module":"proxy.backend.catalog_coverage","symbol":"BUCKET_AI","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:wnknde2uzbcx62pngvx7dcrkam","file":"proxy/backend/catalog_coverage.py"}
 {"module":"proxy.backend.catalog_coverage","symbol":"BUCKET_BY_SOURCE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:mek7lmym2eilgmw7dv3s6zp554","file":"proxy/backend/catalog_coverage.py"}
@@ -33,7 +32,9 @@
 {"module":"proxy.backend.catalog_coverage","symbol":"SOURCE_WIKI_TALK","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fvag7ryy6f2fkmnqc5mmbc6cge","file":"proxy/backend/catalog_coverage.py"}
 {"module":"proxy.backend.catalog_coverage","symbol":"STATUS_READY","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:sjcevt37qydti3kzpklsdohsbe","file":"proxy/backend/catalog_coverage.py"}
 {"module":"proxy.backend.catalog_coverage","symbol":"TYPE_CHECKING","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4oi4jz2wri3xvceauf2dboh5lu","file":"proxy/backend/catalog_coverage.py"}
+{"module":"proxy.backend.catalog_coverage","symbol":"TypedDict","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2vkxfgk6smxg7mvwtkgjaar4qi","file":"proxy/backend/catalog_coverage.py"}
 {"module":"proxy.backend.catalog_coverage","symbol":"UTC","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lcyyccm47xokcn4wb26kr5n4zu","file":"proxy/backend/catalog_coverage.py"}
+{"module":"proxy.backend.catalog_coverage","symbol":"_FieldCoverage","kind":"class","node_id":"class:schiste/toolhub-evolved:au7jtp22yncsjl6rko3ibr4hzi","file":"proxy/backend/catalog_coverage.py"}
 {"module":"proxy.backend.catalog_coverage","symbol":"_FieldTally","kind":"class","node_id":"class:schiste/toolhub-evolved:roxqw4f3hoiicoh7q5znqw7xhu","file":"proxy/backend/catalog_coverage.py"}
 {"module":"proxy.backend.catalog_coverage","symbol":"_FieldTally","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ktvbmqq3e667pf5cx7tdmoaphy","file":"proxy/backend/catalog_coverage.py"}
 {"module":"proxy.backend.catalog_coverage","symbol":"__init__","kind":"method","node_id":"method:schiste/toolhub-evolved:d3hb4abpsxovgpt4iglh7al27q","file":"proxy/backend/catalog_coverage.py"}
