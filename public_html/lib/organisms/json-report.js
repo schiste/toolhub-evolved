@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord } from "../core/json.js";
 import { backendGetJson } from "../core/api.js";
 
 /**
@@ -17,7 +18,7 @@ import { backendGetJson } from "../core/api.js";
  * @param {object} options
  * @param {string} options.name kebab-case view name, e.g. "workers"
  * @param {string} options.endpoint backend path passed to backendGetJson
- * @param {(payload: any) => string} options.render markup for a loaded document
+ * @param {(payload: Record<string,unknown>) => string} options.render markup for a loaded document
  * @param {() => string} options.renderLoading markup shown while fetching
  * @param {() => string} options.renderError markup shown when the fetch fails
  * @returns {() => void} a mount function for the view object
@@ -34,7 +35,7 @@ export function mountJsonReport({ name, endpoint, render, renderLoading, renderE
 				const payload = await backendGetJson(endpoint);
 				// The route may have changed while the request was in flight.
 				if (!target.isConnected) return;
-				target.innerHTML = render(payload);
+				target.innerHTML = isJsonRecord(payload) ? render(payload) : renderError();
 			} catch {
 				if (!target.isConnected) return;
 				target.innerHTML = renderError();

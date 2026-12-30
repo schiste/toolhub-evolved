@@ -79,3 +79,11 @@ test("mounting against a missing root is a no-op rather than a crash", async () 
 
 	assert.equal(h.backendGetJson.mock.calls.length, 0);
 });
+
+test("non-object report responses take the retry path", async () => {
+	h.backendGetJson.mockResolvedValue(["unexpected"]);
+	mount()();
+	await flush();
+	assert.ok(root().querySelector("[data-report-retry]"));
+	assert.equal(root().hasAttribute("aria-busy"), false);
+});

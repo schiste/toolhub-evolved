@@ -53,7 +53,8 @@ const FINDING_GROUPS = [
 	["warnings", () => t("sourceAnalysis.warnings", "Warnings")]
 ];
 
-/** @type {Map<number, any>} */
+/** @typedef {Record<string,unknown>} AnalysisRecord */
+/** @type {Map<number, AnalysisRecord>} */
 let reportCache = new Map();
 export const SOURCE_ANALYSIS_REPORT_CACHE_MAX = 20;
 
@@ -67,13 +68,23 @@ export function sourceAnalysisContextSampleJson() {
 
 /** @param {unknown} rows */
 function arrayRows(rows) {
-	return Array.isArray(rows) ? rows : [];
+	return isJsonArray(rows) ? rows.filter((row) => isJsonRecord(row)) : [];
+}
+
+/** @param {unknown} value */
+function reportTextList(value) {
+	return isJsonArray(value) ? value.filter((text) => typeof text === "string") : [];
+}
+
+/** @param {unknown} value */
+function reportFields(value) {
+	return isJsonRecord(value) ? value : {};
 }
 
 /** @param {unknown} report */
 function reportBody(report) {
-	const record = report && typeof report === "object" ? /** @type {Record<string, any>} */ (report) : {};
-	return record.report && typeof record.report === "object" ? record.report : record;
+	const record = reportFields(report);
+	return isJsonRecord(record.report) ? record.report : record;
 }
 
 /** @param {unknown} value */
@@ -158,11 +169,11 @@ function categoryBadge(category) {
 	)}</span>`;
 }
 
-/** @param {any} item */
+/** @param {AnalysisRecord} item */
 function findingItem(item) {
 	const category = String(item.category || "detected");
-	const reasons = arrayRows(item.reasons);
-	const sourceClasses = arrayRows(item.sourceClasses).slice(0, 3).join(", ");
+	const reasons = reportTextList(item.reasons);
+	const sourceClasses = reportTextList(item.sourceClasses).slice(0, 3).join(", ");
 	return `<li class="source-analysis__finding source-analysis__finding--${esc(category)}">
 		<div class="source-analysis__finding-head">
 			<strong>${esc(item.label || item.value)}</strong>
@@ -178,7 +189,7 @@ function findingItem(item) {
 }
 
 /**
- * @param {Record<string, any>} data
+ * @param {Record<string,unknown>} data
  * @param {string} key
  */
 function findingsGroup(data, key) {
@@ -195,22 +206,18 @@ function findingsGroup(data, key) {
 	</section>`;
 }
 
-/** @param {any} data */
+/** @param {AnalysisRecord} data */
 function fullSuggestionPatch(data) {
-	const suggestions = data.suggestions && typeof data.suggestions === "object" ? data.suggestions : {};
-	const toolinfoPatch =
-		suggestions.toolinfoPatch && typeof suggestions.toolinfoPatch === "object" ? suggestions.toolinfoPatch : {};
-	const evolved =
-		suggestions.evolvedMetadata && typeof suggestions.evolvedMetadata === "object"
-			? suggestions.evolvedMetadata
-			: {};
+	const suggestions = reportFields(data.suggestions);
+	const toolinfoPatch = reportFields(suggestions.toolinfoPatch);
+	const evolved = reportFields(suggestions.evolvedMetadata);
 	return {
 		...toolinfoPatch,
 		x_toolhub_evolved_source_analysis: evolved
 	};
 }
 
-/** @param {any} data */
+/** @param {AnalysisRecord} data */
 function suggestionBlock(data) {
 	const patch = fullSuggestionPatch(data);
 	const hasValues = Object.values(patch).some((value) => {
@@ -266,10 +273,10 @@ function gradeClass(value) {
 	return "sync-error";
 }
 
-/** @param {any} signal */
+/** @param {AnalysisRecord} signal */
 function assessmentSignal(signal) {
 	const status = String(signal.status || "neutral");
-	const evidence = signal.evidence || {};
+	const evidence = reportFields(signal.evidence);
 	const detail = signal.detail ? `<span>${esc(signal.detail)}</span>` : "";
 	const evidenceText = evidence.path
 		? `<code>${esc(evidence.path)}${Number(evidence.line) > 0 ? `:${esc(evidence.line)}` : ""}</code>`
@@ -306,8 +313,8 @@ function assessmentsBlock(rows) {
 							: ""
 					}
 					${
-						arrayRows(item.recommendations).length > 0
-							? `<p class="source-analysis__assessment-recommendation">${esc(arrayRows(item.recommendations).join(" "))}</p>`
+						reportTextList(item.recommendations).length > 0
+							? `<p class="source-analysis__assessment-recommendation">${esc(reportTextList(item.recommendations).join(" "))}</p>`
 							: ""
 					}
 				</article>`
@@ -332,9 +339,9 @@ function replacementLink(raw) {
 	return `<p>${t("sourceAnalysis.replacedBy", "Replaced by")} ${linked}</p>`;
 }
 
-/** @param {any} data */
+/** @param {AnalysisRecord} data */
 function healthCoreBlock(data) {
-	const core = data.healthCore && typeof data.healthCore === "object" ? data.healthCore : {};
+	const core = reportFields(data.healthCore);
 	const dimensions = arrayRows(core.dimensions);
 	if (dimensions.length === 0) return "";
 	return `<section class="source-analysis__assessments" aria-label="${t("sourceAnalysis.healthCore", "Health core")}">
@@ -382,16 +389,14 @@ function sourceClassRows(rows) {
 		.join("");
 }
 
-/** @param {any} data */
+/** @param {AnalysisRecord} data */
 function repositoryContextBlock(data) {
-	const context = data.repositoryContext && typeof data.repositoryContext === "object" ? data.repositoryContext : {};
-	const repository = context.repository && typeof context.repository === "object" ? context.repository : {};
-	const inventory = context.inventory && typeof context.inventory === "object" ? context.inventory : {};
-	const maintenance = context.maintenance && typeof context.maintenance === "object" ? context.maintenance : {};
-	const maintainerActivity =
-		context.maintainerActivity && typeof context.maintainerActivity === "object" ? context.maintainerActivity : {};
-	const dependencySources =
-		context.dependencySources && typeof context.dependencySources === "object" ? context.dependencySources : {};
+	const context = reportFields(data.repositoryContext);
+	const repository = reportFields(context.repository);
+	const inventory = reportFields(context.inventory);
+	const maintenance = reportFields(context.maintenance);
+	const maintainerActivity = reportFields(context.maintainerActivity);
+	const dependencySources = reportFields(context.dependencySources);
 	const sections = [
 		[t("sourceAnalysis.contextSourceClasses", "Source classes"), sourceClassRows(inventory.bySourceClass)],
 		[t("sourceAnalysis.contextDocs", "Docs"), contextRows(context.documentation)],
@@ -450,7 +455,7 @@ function repositoryContextBlock(data) {
 				dependencySources.count
 					? `<div>
 						<strong>${t("sourceAnalysis.contextDependencies", "Dependency evidence")}</strong>
-						<p>${esc(String(dependencySources.count))} ${esc(arrayRows(dependencySources.ecosystems).join(", "))}</p>
+						<p>${esc(String(dependencySources.count))} ${esc(reportTextList(dependencySources.ecosystems).join(", "))}</p>
 					</div>`
 					: ""
 			}
@@ -466,7 +471,21 @@ function repositoryContextBlock(data) {
 	</details>`;
 }
 
-/** @param {any} report */
+/** Reports can also be unsaved previews without an id.
+ * @param {unknown} value @returns {value is AnalysisRecord}
+ */
+function isReport(value) {
+	if (!isJsonRecord(value)) return false;
+	const id = value.id;
+	if (id === null || id === undefined) return true;
+	return (
+		(typeof id === "number" || (typeof id === "string" && /^\d+$/.test(id))) &&
+		Number.isSafeInteger(Number(id)) &&
+		Number(id) > 0
+	);
+}
+
+/** @param {AnalysisRecord} report */
 function reportActions(report) {
 	if (!report.id) return "";
 	const id = esc(report.id);
@@ -485,11 +504,11 @@ function reportActions(report) {
 	</div>`;
 }
 
-/** @param {any} report */
+/** @param {AnalysisRecord} report */
 function reportCard(report) {
 	const data = reportBody(report);
 	const title = report.toolName || data.toolName || t("sourceAnalysis.untitledReport", "Source analysis");
-	const summary = data.summary || {};
+	const summary = reportFields(data.summary);
 	const counts = [
 		[t("sourceAnalysis.files", "Files"), data.filesAnalyzed || summary.filesAnalyzed || 0],
 		[t("sourceAnalysis.projects", "Projects"), summary.projectCount || 0],
@@ -509,7 +528,7 @@ function reportCard(report) {
 			<div>
 				<h3>${esc(title)}</h3>
 				<p>${esc(report.sourceLabel || data.sourceLabel || t("sourceAnalysis.manualSource", "Manual source bundle"))}</p>
-				${report.createdAt ? `<p class="recent-table__muted">${timeTag(report.createdAt)}</p>` : ""}
+				${typeof report.createdAt === "string" && report.createdAt ? `<p class="recent-table__muted">${timeTag(report.createdAt)}</p>` : ""}
 			</div>
 			<div class="source-analysis__report-state">
 				${reviewBadge(report.reviewStatus)}
@@ -529,7 +548,7 @@ function reportCard(report) {
 	</article>`;
 }
 
-/** @param {any[]} reports */
+/** @param {AnalysisRecord[]} reports */
 function rememberReports(reports) {
 	reportCache = new Map(
 		reports
@@ -539,7 +558,7 @@ function rememberReports(reports) {
 	);
 }
 
-/** @param {any[]} reports */
+/** @param {AnalysisRecord[]} reports */
 function reportsList(reports) {
 	const visible = reports.slice(0, SOURCE_ANALYSIS_REPORT_CACHE_MAX);
 	rememberReports(visible);
@@ -560,7 +579,7 @@ async function loadReports() {
 	if (!list) return;
 	try {
 		const data = await backendGetJson("/v1/source-analysis/?limit=5");
-		list.innerHTML = reportsList(arrayRows(data?.results));
+		list.innerHTML = reportsList(arrayRows(data?.results).filter((row) => isReport(row)));
 	} catch (error) {
 		list.innerHTML = `<p class="empty">${esc(backendErrorExplanation(error))}</p>`;
 	}
@@ -596,7 +615,7 @@ async function submitAnalysis(event) {
 		const repositoryContext = repositoryContextJson(
 			/** @type {HTMLTextAreaElement | null} */ ($("#source-analysis-context-json"))?.value
 		);
-		/** @type {Record<string, any>} */
+		/** @type {Record<string,unknown>} */
 		const payload = {
 			toolName: /** @type {HTMLInputElement | null} */ ($("#source-analysis-tool"))?.value.trim() || "",
 			sourceLabel: /** @type {HTMLInputElement | null} */ ($("#source-analysis-label"))?.value.trim() || "",
@@ -609,6 +628,9 @@ async function submitAnalysis(event) {
 			...payload
 		});
 		const report = result?.sourceAnalysis;
+		if (report !== null && report !== undefined && !isReport(report)) {
+			throw new TypeError("Invalid source analysis report");
+		}
 		if (report) {
 			rememberReports([report, ...reportCache.values()]);
 			const current = $("[data-source-analysis-current]");

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { $, $$, $input, esc } from "../core/dom.js";
 import { backendErrorExplanation } from "../core/api.js";
+import { isJsonRecord } from "../core/json.js";
 import { diagnosticContext, pageDiagnostics } from "../core/diagnostics.js";
 import { t } from "../core/i18n.js";
 import { signedIn } from "../core/session.js";
@@ -10,18 +11,17 @@ import { icon } from "../atoms/icon.js";
 /**
  * A report being drafted: the form values plus the page context captured when
  * the user moved to review.
- * @typedef {{ title: string, description: string, includeConsole: boolean, context: Record<string, any>, clientId: string }} IssueDraft
+ * @typedef {{ title: string, description: string, includeConsole: boolean, context: ReturnType<typeof contextSnapshot>, clientId: string }} IssueDraft
  */
 
-/** @type {(() => Record<string, any>) | null} */
+/** @type {(() => Record<string,unknown>) | null} */
 let contextProvider = null;
 /** @type {HTMLElement | null} */
 let lastFocus = null;
-/** @type {{ title: string, description: string, context: Record<string, any>, clientId: string } | null} */
 /** @type {IssueDraft | null} */
 let draft = null;
 
-/** @param {() => Record<string, any>} provider */
+/** @param {() => Record<string,unknown>} provider */
 export function setIssueContext(provider) {
 	contextProvider = typeof provider === "function" ? provider : null;
 }
@@ -56,7 +56,7 @@ function contextSnapshot(includeConsole = true) {
 		diagnostics.errors = [];
 	}
 	const custom = contextProvider?.();
-	return custom && typeof custom === "object" ? { ...diagnostics, custom: diagnosticContext(custom) } : diagnostics;
+	return isJsonRecord(custom) ? { ...diagnostics, custom: diagnosticContext(custom) } : diagnostics;
 }
 
 /** @param {HTMLElement} target @param {string} selector @param {string} text */

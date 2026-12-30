@@ -345,3 +345,13 @@ test("a javascript: scheme in replaced_by is never emitted as a link target", as
 	assert.ok(!link.getAttribute("href").startsWith("javascript:"));
 	assert.equal(link.getAttribute("href"), "/tools/javascript%3Aalert(1)");
 });
+
+test("malformed analysis rows do not hide valid reports", async () => {
+	h.backendGetJson.mockResolvedValue({ results: [null, { id: [7] }, sourceReport()] });
+	const workspace = sourceAnalysisWorkspace();
+	document.body.innerHTML = workspace.html;
+	workspace.mount();
+	await tick();
+	assert.ok(document.body.innerHTML.includes("ada-tool"));
+	assert.equal(document.querySelectorAll("[data-source-analysis-report]").length, 1);
+});
