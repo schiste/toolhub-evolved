@@ -167,7 +167,7 @@ def _ingest_items(  # noqa: PLR0913, PLR0917 - signed-toolinfo evidence needs th
     if affected_names:
         from backend.people_reconcile import enqueue_tool_names  # noqa: PLC0415 - avoid crawler startup cycles.
 
-        enqueue_tool_names(affected_names, reason="toolinfo_ingestion")
+        enqueue_tool_names(sorted(affected_names), reason="toolinfo_ingestion")
 
 
 def run_crawl() -> CrawlerRun:

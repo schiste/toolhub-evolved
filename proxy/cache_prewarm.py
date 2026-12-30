@@ -306,8 +306,10 @@ def prewarm_recent_owners() -> tuple[int, int]:
     if not names:
         return 0, 0
     payload = recent_owners.resolve_owners(names)
-    meta = payload.get("meta") if isinstance(payload, dict) else {}
-    cached = sum(1 for item in meta.values() if isinstance(item, dict) and item.get("cached"))
+    meta = payload.get("meta") if isinstance(payload, dict) else None
+    if not isinstance(meta, dict):
+        return len(names), 0
+    cached = sum(1 for item in meta.values() if isinstance(item, dict) and item.get("cached") is True)
     return len(names), cached
 
 

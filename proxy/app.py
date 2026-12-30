@@ -18,6 +18,7 @@ from time import perf_counter
 from urllib.parse import quote, urlencode
 
 from flask import Flask, Response, abort, g, redirect, request, send_from_directory
+from werkzeug.wrappers import Response as WerkzeugResponse
 
 import backend
 from backend import activity_privacy, api_cache, observability, security
@@ -273,14 +274,14 @@ def legacy_api_health() -> Response:
 
 
 @app.get("/api/schema/", strict_slashes=False)
-def legacy_api_schema() -> Response:
+def legacy_api_schema() -> WerkzeugResponse:
     """Send old local schema links to the Evolved catalog contract."""
     return redirect("/v1/catalog/schema/", code=308)
 
 
 @app.route("/api/", defaults={"path": ""}, methods=_PROXY_METHODS)
 @app.route("/api/<path:path>", methods=_PROXY_METHODS)
-def api_proxy(path: str) -> Response:
+def api_proxy(path: str) -> WerkzeugResponse:
     """Serve a persisted Toolhub response without upstream request-time I/O."""
     rejected = _rejected_proxy_request(path)
     if rejected is not None:
@@ -355,7 +356,7 @@ def _send_static(root: Path, path: str) -> Response:
 
 @app.route("/", defaults={"path": ""})
 @app.route("/<path:path>")
-def static_files(path: str) -> Response:
+def static_files(path: str) -> WerkzeugResponse:
     """Serve a static file if it exists, else index.html (clean-routed SPA).
 
     The production dist build stamps JS/CSS URLs with ?v=<build>, so those

@@ -265,3 +265,11 @@ def test_main_configures_db_runs_once_and_prints(monkeypatch, capsys, tmp_path):
         in capsys.readouterr().out
     )
     assert os.environ["TOOLHUB_DB_URL"].endswith("cache.sqlite3")
+
+
+@pytest.mark.parametrize("payload", [{}, {"meta": None}, {"meta": {"demo": {"cached": "false"}}}])
+def test_owner_prewarm_does_not_count_missing_or_malformed_cache_metadata(monkeypatch, payload):
+    monkeypatch.setattr(cache_prewarm, "_recent_tool_names", lambda _rows: ["demo"])
+    monkeypatch.setattr(cache_prewarm, "_recent_rows_from_cache", lambda: [])
+    monkeypatch.setattr(cache_prewarm.recent_owners, "resolve_owners", lambda _names: payload)
+    assert cache_prewarm.prewarm_recent_owners() == (1, 0)
