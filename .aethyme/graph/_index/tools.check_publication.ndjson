@@ -1,0 +1,10 @@
+{"module":"tools.check_publication","symbol":"Iterator","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:efjgmegvgk4fhatt2wbuwilega","file":"tools/check_publication.py"}
+{"module":"tools.check_publication","symbol":"Path","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:c7pwfjuk3daxe4wz3yti2f4hly","file":"tools/check_publication.py"}
+{"module":"tools.check_publication","symbol":"any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6amwg4gsg3fdzeko4oazyvdjoq","file":"tools/check_publication.py"}
+{"module":"tools.check_publication","symbol":"ast","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bjuyq27w2v5lmfd4j7sryo4kry","file":"tools/check_publication.py"}
+{"module":"tools.check_publication","symbol":"ast.walk","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p7mzbvwguepx3wojqr7pzrjw6i","file":"tools/check_publication.py"}
+{"module":"tools.check_publication","symbol":"getattr","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3t6g3hidafqgpl4ora5qfyjldu","file":"tools/check_publication.py"}
+{"module":"tools.check_publication","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wueozyskq5r7qacc7ov4um2k4m","file":"tools/check_publication.py"}
+{"module":"tools.check_publication","symbol":"name.startswith","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ny4ivr3drvroqowriil3zfu2ni","file":"tools/check_publication.py"}
+{"module":"tools.check_publication","symbol":"publication_violations","kind":"function","node_id":"function:schiste/toolhub-evolved:rkfinpxbqtu2alvvj5zxkxtqeu","file":"tools/check_publication.py"}
+{"module":"tools.check_publication","symbol":"sorted","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cfwwbiiv4lfpvxwmh4mqsattoe","file":"tools/check_publication.py"}

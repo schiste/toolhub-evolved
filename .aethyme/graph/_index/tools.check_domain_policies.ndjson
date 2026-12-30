@@ -1,0 +1,13 @@
+{"module":"tools.check_domain_policies","symbol":"CANDIDATE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:lwm2qqad6ir2s6w2ffofcdrqsm","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"CANDIDATE.match","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:n4yqps2yzivkfoqmj7jqyp3zeq","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"CANDIDATE.search","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:42hebcsz5qemeelqedyyka4dfu","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"Path","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:uqjvt7xl2kcvbuhoiujnyxgqau","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"ast","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4e4iercozflrnkntpa247j2x7q","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"ast.parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7tq7be7ojnyrvzkuf2lvr7wxhe","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"ast.walk","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lk66cnnbabadwdugxctnzuruny","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4nforatbxeuf5aizw24oyg2rwy","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"node.name.lstrip","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vozrqj63l44rlypals6e4nlxzi","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"path.read_text","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gzfdn5uozy4weg7xykwuiksanu","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"path.stem.startswith","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4ldujunimf7raa5xpaghhgyrbu","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"re","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:owyxyapoegixa7inkebzemw6qu","file":"tools/check_domain_policies.py"}
+{"module":"tools.check_domain_policies","symbol":"violations","kind":"function","node_id":"function:schiste/toolhub-evolved:lq5cjuyfwzl5skpxz5syj6z5za","file":"tools/check_domain_policies.py"}

@@ -1,0 +1,12 @@
+{"module":"tools.check_wiki_policies","symbol":"Iterator","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ljs3y23rxacezakopmomuaiwvm","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"Path","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wnz4msra5sulgyuc6lhpb6z5gu","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nhcfj3sspbxq65wrmm52b7bmna","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"ast","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:sv7pbrk6ol7thlwynn6wskv5bi","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"ast.parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p7mnebln5253y7i5zlrp5dutwy","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"ast.unparse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:af7injoi25rzkitvf4v5pl5tui","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"ast.walk","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:iiumyijbvc4cpweeoiwx26m2ri","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"isinstance","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7qugm74kxcerenyuhieftminq4","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"list","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3v33nhghcnlmc4k2zciqubgw2m","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"path.read_text","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rhmvonoi7pdggmolsr7usygeia","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"path.stem.endswith","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ug2gzsozv4ifbkvh7huy2bq4a4","file":"tools/check_wiki_policies.py"}
+{"module":"tools.check_wiki_policies","symbol":"wiki_violations","kind":"function","node_id":"function:schiste/toolhub-evolved:zsoxfx2nnkzfybmff5axv4656u","file":"tools/check_wiki_policies.py"}
