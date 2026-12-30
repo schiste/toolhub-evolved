@@ -704,3 +704,92 @@ test("viewMyTools distinguishes falsy rejections from empty results", async () =
 	assert.match(result.html, /Tools could not be loaded/);
 	assert.doesNotMatch(result.html, /No maintained tools found/);
 });
+
+test("late profile reads and saves preserve edits and exclude a second submission", async () => {
+	const profile = Promise.withResolvers();
+	h.backendGetJson.mockImplementation((path) => (path === "/v1/me/profile/" ? profile.promise : Promise.resolve({})));
+	const save = Promise.withResolvers();
+	h.serverWrite.mockReturnValue(save.promise);
+	const view = viewAccountSettings();
+	document.body.innerHTML = view.html;
+	view.mount();
+	await tick();
+	const form = document.querySelector("[data-profile-form]");
+	const bio = form.elements.namedItem("bio");
+	bio.value = "draft";
+	bio.dispatchEvent(new Event("input", { bubbles: true }));
+	profile.resolve({ profile: { bio: "old", location: "London" } });
+	await tick();
+	assert.equal(form.elements.namedItem("location").value, "London");
+	assert.equal(bio.value, "draft");
+	form.dispatchEvent(new Event("submit"));
+	form.dispatchEvent(new Event("submit"));
+	bio.value = "newer";
+	bio.dispatchEvent(new Event("input", { bubbles: true }));
+	save.resolve({ profile: { bio: "draft" } });
+	await tick();
+	assert.equal(h.serverWrite.mock.calls.length, 1);
+	assert.equal(bio.value, "newer");
+});
+
+test.each(["remount", "session"])("an export cannot cross a %s change", async (change) => {
+	const pending = Promise.withResolvers();
+	h.backendGetJson.mockResolvedValue({}).mockReturnValueOnce(pending.promise);
+	const view = viewAccountSettings();
+	document.body.innerHTML = view.html;
+	view.mount();
+	document.querySelector("[data-export]").click();
+	document.querySelector("[data-export]").click();
+	if (change === "session") setServerUser("Grace");
+	else document.body.innerHTML = view.html;
+	pending.resolve({ private: "private export" });
+	await tick();
+	assert.equal(document.querySelector("[data-export-json]").value, "");
+	assert.equal(h.backendGetJson.mock.calls.filter(([url]) => url === "/v1/user/export/").length, 1);
+});
+
+test("registration refresh wins over the initial key read without erasing a new key", async () => {
+	const initial = Promise.withResolvers();
+	const save = Promise.withResolvers();
+	h.backendGetJson.mockReturnValueOnce(initial.promise).mockResolvedValue({ keys: [{ keyId: "new" }] });
+	h.serverWrite.mockReturnValue(save.promise);
+	const view = viewDeveloperSettings();
+	document.body.innerHTML = view.html;
+	view.mount();
+	const form = document.querySelector("[data-author-key-form]");
+	const id = document.querySelector("#author-key-id");
+	id.value = "new";
+	form.dispatchEvent(new Event("submit"));
+	form.dispatchEvent(new Event("submit"));
+	id.value = "another";
+	id.dispatchEvent(new Event("input", { bubbles: true }));
+	save.resolve({});
+	await tick();
+	initial.resolve({ keys: [{ keyId: "old" }] });
+	await tick();
+	assert.equal(h.serverWrite.mock.calls.length, 1);
+	assert.equal(document.querySelector("[data-sign-key]").value, "new");
+	assert.equal(id.value, "another");
+});
+
+test("signing cannot populate a preview after the underlying text changes", async () => {
+	const signing = Promise.withResolvers();
+	h.backendGetJson.mockResolvedValue({ keys: [{ keyId: "new" }] });
+	h.serverWrite.mockReturnValue(signing.promise);
+	const view = viewDeveloperSettings();
+	document.body.innerHTML = view.html;
+	view.mount();
+	await tick();
+	const source = document.querySelector("#signature-toolinfo");
+	source.value = '{"name":"first"}';
+	const form = document.querySelector("[data-signing-form]");
+	form.dispatchEvent(new Event("submit"));
+	form.dispatchEvent(new Event("submit"));
+	source.value = '{"name":"next"}';
+	source.dispatchEvent(new Event("input", { bubbles: true }));
+	signing.resolve({ canonicalPayload: "first" });
+	await tick();
+	assert.equal(h.serverWrite.mock.calls.length, 1);
+	assert.equal(document.querySelector("[data-signature-output]").hidden, true);
+	assert.equal(document.querySelector("#signature-canonical").value, "");
+});

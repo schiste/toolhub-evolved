@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { actionHandler } from "../lib/core/failures.js";
+import { serverSession } from "../lib/core/session.js";
+import { exclusiveAction } from "../lib/core/failures.js";
 import { authorKeys, registerAuthorKey, revokeAuthorKey, toolinfoSigningPayload } from "../lib/core/author-key-api.js";
 import { isJsonArray, isJsonRecord, parseJson } from "../lib/core/json.js";
 import { $, $input, esc } from "../lib/core/dom.js";
@@ -194,8 +195,15 @@ export function viewDeveloperSettings() {
 			})}`
 	});
 	function mount() {
+		const root = $("[data-developer-result]");
+		if (!root) return;
+		const owner = serverSession();
+		const current = () => root.isConnected && serverSession() === owner;
+		let revision = 0;
 		async function loadKeys() {
+			const request = ++revision;
 			const data = await authorKeys();
+			if (!current() || request !== revision) return;
 			if (!data) throw new Error(t("developerSettings.keysUnavailable", "Unable to load public keys."));
 			const keys = data.keys === undefined ? [] : data.keys;
 			if (!isJsonArray(keys) || !keys.every((key) => isAuthorKey(key))) {
@@ -204,99 +212,139 @@ export function viewDeveloperSettings() {
 			renderAuthorKeys(keys);
 		}
 		loadKeys().catch((error) => {
+			if (!current() || revision !== 1) return;
 			renderAuthorKeys([]);
 			setDeveloperResult(backendErrorExplanation(error), "err");
 		});
 		$("[data-author-key-form]")?.addEventListener(
 			"submit",
-			actionHandler("register-author-key", async (event) => {
-				event.preventDefault();
-				setDeveloperResult(t("developerSettings.registeringKey", "Registering key..."));
-				try {
-					await registerAuthorKey(
-						$input("#author-key-id")?.value.trim() || "",
-						textAreaValue("author-public-key")
-					);
-					/** @type {HTMLFormElement | null} */ ($("[data-author-key-form]"))?.reset();
-					await loadKeys();
-					setDeveloperResult(t("developerSettings.keyRegistered", "Public key registered."), "ok");
-				} catch (error) {
-					setDeveloperResult(
-						t(
-							"developerSettings.keyRegisterFailed",
-							"Key registration failed: $1",
-							backendErrorExplanation(error)
-						),
-						"err"
-					);
-				}
-			})
+			exclusiveAction(
+				"register-author-key",
+				async (event) => {
+					event.preventDefault();
+					if (!current()) return;
+					setDeveloperResult(t("developerSettings.registeringKey", "Registering key..."));
+					try {
+						const keyId = $input("#author-key-id")?.value.trim() || "";
+						const key = textAreaValue("author-public-key");
+						await registerAuthorKey(keyId, key);
+						if (!current()) return;
+						if (
+							$input("#author-key-id")?.value.trim() === keyId &&
+							textAreaValue("author-public-key") === key
+						) {
+							/** @type {HTMLFormElement | null} */ ($("[data-author-key-form]"))?.reset();
+						}
+						await loadKeys();
+						if (!current()) return;
+						setDeveloperResult(t("developerSettings.keyRegistered", "Public key registered."), "ok");
+					} catch (error) {
+						if (!current()) return;
+						setDeveloperResult(
+							t(
+								"developerSettings.keyRegisterFailed",
+								"Key registration failed: $1",
+								backendErrorExplanation(error)
+							),
+							"err"
+						);
+					}
+				},
+				root
+			)
 		);
 		$("[data-author-keys-list]")?.addEventListener(
 			"click",
-			actionHandler("revoke-author-key", async (event) => {
-				const target =
-					event.target instanceof HTMLElement ? event.target.closest("[data-author-key-revoke]") : null;
-				const keyId = target?.getAttribute("data-author-key-revoke") || "";
-				if (!keyId) return;
-				setDeveloperResult(t("developerSettings.revokingKey", "Revoking key..."));
-				try {
-					await revokeAuthorKey(keyId);
-					await loadKeys();
-					setDeveloperResult(t("developerSettings.keyRevokedOk", "Public key revoked."), "ok");
-				} catch (error) {
-					setDeveloperResult(
-						t(
-							"developerSettings.keyRevokeFailed",
-							"Key revocation failed: $1",
-							backendErrorExplanation(error)
-						),
-						"err"
-					);
-				}
-			})
+			exclusiveAction(
+				"revoke-author-key",
+				async (event) => {
+					const target =
+						event.target instanceof HTMLElement ? event.target.closest("[data-author-key-revoke]") : null;
+					const keyId = target?.getAttribute("data-author-key-revoke") || "";
+					if (!keyId || !current()) return;
+					setDeveloperResult(t("developerSettings.revokingKey", "Revoking key..."));
+					try {
+						await revokeAuthorKey(keyId);
+						if (!current()) return;
+						await loadKeys();
+						if (!current()) return;
+						setDeveloperResult(t("developerSettings.keyRevokedOk", "Public key revoked."), "ok");
+					} catch (error) {
+						if (!current()) return;
+						setDeveloperResult(
+							t(
+								"developerSettings.keyRevokeFailed",
+								"Key revocation failed: $1",
+								backendErrorExplanation(error)
+							),
+							"err"
+						);
+					}
+				},
+				root
+			)
 		);
+		$("[data-signing-form]")?.addEventListener("input", () => {
+			if (!current()) return;
+			const output = $("[data-signature-output]");
+			if (output) output.hidden = true;
+		});
 		$("[data-signing-form]")?.addEventListener(
 			"submit",
-			actionHandler("sign-toolinfo", async (event) => {
-				event.preventDefault();
-				const keyId = /** @type {HTMLSelectElement | null} */ ($("[data-sign-key]"))?.value || "";
-				let toolinfo;
-				try {
-					const input = parseJson(textAreaValue("signature-toolinfo"));
-					const record = typeof input === "string" ? parseJson(input) : input;
-					if (!isJsonRecord(record) || typeof record.name !== "string" || !record.name.trim()) {
-						throw new TypeError("Expected a named toolinfo object");
+			exclusiveAction(
+				"sign-toolinfo",
+				async (event) => {
+					event.preventDefault();
+					if (!current()) return;
+					const key = /** @type {HTMLSelectElement | null} */ ($("[data-sign-key]"));
+					const keyId = key?.value || "";
+					const source = textAreaValue("signature-toolinfo");
+					const unchanged = () =>
+						source === textAreaValue("signature-toolinfo") && (key?.value || "") === keyId;
+					let toolinfo;
+					try {
+						const input = parseJson(source);
+						const record = typeof input === "string" ? parseJson(input) : input;
+						if (!isJsonRecord(record) || typeof record.name !== "string" || !record.name.trim()) {
+							throw new TypeError("Expected a named toolinfo object");
+						}
+						toolinfo = typeof input === "string" ? input : record;
+					} catch {
+						setDeveloperResult(
+							t("developerSettings.invalidToolinfoJson", "Toolinfo must be valid JSON."),
+							"err"
+						);
+						return;
 					}
-					toolinfo = typeof input === "string" ? input : record;
-				} catch {
-					setDeveloperResult(
-						t("developerSettings.invalidToolinfoJson", "Toolinfo must be valid JSON."),
-						"err"
-					);
-					return;
-				}
-				setDeveloperResult(t("developerSettings.buildingPayload", "Building canonical payload..."));
-				try {
-					const data = await toolinfoSigningPayload(keyId, toolinfo);
-					setTextAreaValue("signature-canonical", data.canonicalPayload);
-					setTextAreaValue("signature-canonical-base64", data.canonicalPayloadBase64);
-					setTextAreaValue("signature-metadata", JSON.stringify(data.signatureMetadata, null, 2));
-					setTextAreaValue("signature-preview", JSON.stringify(data.signedToolinfoPreview, null, 2));
-					const output = $("[data-signature-output]");
-					if (output) output.hidden = false;
-					setDeveloperResult(t("developerSettings.payloadReady", "Canonical payload ready."), "ok");
-				} catch (error) {
-					setDeveloperResult(
-						t(
-							"developerSettings.payloadFailed",
-							"Payload generation failed: $1",
-							backendErrorExplanation(error)
-						),
-						"err"
-					);
-				}
-			})
+					setDeveloperResult(t("developerSettings.buildingPayload", "Building canonical payload..."));
+					try {
+						const data = await toolinfoSigningPayload(keyId, toolinfo);
+						if (!current()) return;
+						if (!unchanged()) {
+							setDeveloperResult("");
+							return;
+						}
+						setTextAreaValue("signature-canonical", data.canonicalPayload);
+						setTextAreaValue("signature-canonical-base64", data.canonicalPayloadBase64);
+						setTextAreaValue("signature-metadata", JSON.stringify(data.signatureMetadata, null, 2));
+						setTextAreaValue("signature-preview", JSON.stringify(data.signedToolinfoPreview, null, 2));
+						const output = $("[data-signature-output]");
+						if (output) output.hidden = false;
+						setDeveloperResult(t("developerSettings.payloadReady", "Canonical payload ready."), "ok");
+					} catch (error) {
+						if (!current()) return;
+						setDeveloperResult(
+							t(
+								"developerSettings.payloadFailed",
+								"Payload generation failed: $1",
+								backendErrorExplanation(error)
+							),
+							"err"
+						);
+					}
+				},
+				root
+			)
 		);
 	}
 	return { title: t("developerSettings.docTitle", "Developer settings - Toolhub"), html, mount };
