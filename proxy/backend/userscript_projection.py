@@ -33,9 +33,9 @@ because that is the ordering key `Candidate` takes.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from sqlalchemy import and_
+from sqlalchemy import and_, select
 from sqlalchemy.orm import aliased
 
 from backend import db, userscripts
@@ -106,20 +106,22 @@ def candidates(session: Session, wiki: str) -> list[directory.Candidate]:
     fold compares fingerprints and sketches, both already distilled from the body
     by the census, so the body itself has no reader here.
     """
-    rows = session.query(
-        UserScriptPage.title,
-        UserScriptPage.owner,
-        UserScriptPage.basename,
-        UserScriptPage.created_at_wiki,
-        UserScriptPage.touched_at_wiki,
-        UserScriptPage.discovery_rank,
-        UserScriptPage.fingerprint,
-        UserScriptPage.sketch,
-        UserScriptPage.first_author_wiki,
-    ).filter(
-        UserScriptPage.wiki == wiki,
-        UserScriptPage.role == userscripts.ROLE_SCRIPT,
-        UserScriptPage.deleted_at.is_(None),
+    rows = session.execute(
+        select(
+            UserScriptPage.title,
+            UserScriptPage.owner,
+            UserScriptPage.basename,
+            UserScriptPage.created_at_wiki,
+            UserScriptPage.touched_at_wiki,
+            UserScriptPage.discovery_rank,
+            UserScriptPage.fingerprint,
+            UserScriptPage.sketch,
+            UserScriptPage.first_author_wiki,
+        ).where(
+            UserScriptPage.wiki == wiki,
+            UserScriptPage.role == userscripts.ROLE_SCRIPT,
+            UserScriptPage.deleted_at.is_(None),
+        )
     )
     return [
         directory.Candidate(
@@ -293,7 +295,7 @@ def _write(
     return {tier: len(origins) for tier, origins in tiers.items()}
 
 
-def project(wiki: str) -> dict[str, Any]:
+def project(wiki: str) -> dict[str, str | int]:
     """Rebuild one wiki's directory from what the census has already stored.
 
     Whole-corpus and idempotent: running it twice over unchanged pages produces

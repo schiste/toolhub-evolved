@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import logging
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
@@ -51,7 +51,23 @@ SNAPSHOT_STALE_LIMIT = timedelta(hours=18)
 TIERS = (directory.TIER_ACTIVE, directory.TIER_ARCHIVE)
 
 
-def coverage(s: Session, wiki: str) -> dict[str, Any]:
+class CoverageRow(TypedDict):
+    """The per-wiki roster shape, shared by live and bulk reads."""
+
+    wiki: str
+    pages: int
+    sweepsCompleted: int
+    sweptAt: str
+    currentTo: str
+    checkedAt: str
+    enumerated: bool
+    enumeratedBy: str
+    computedAt: str
+    active: int
+    archive: int
+
+
+def coverage(s: Session, wiki: str) -> CoverageRow:
     """Describe what this wiki's directory is built from, and how current it is.
 
     Three timestamps, because a census can be stale in three unrelated ways and
@@ -100,7 +116,7 @@ def coverage_row(
     pages: int,
     counts: dict[str, int],
     computed: datetime | None,
-) -> dict[str, Any]:
+) -> CoverageRow:
     """Assemble one wiki's coverage from parts already read.
 
     Split out so the one-wiki reader and the whole-roster reader below cannot
@@ -122,7 +138,7 @@ def coverage_row(
     }
 
 
-def build_roster(s: Session) -> list[dict[str, Any]]:
+def build_roster(s: Session) -> list[CoverageRow]:
     """Every touched wiki's coverage, in a fixed number of queries.
 
     `coverage()` costs four queries, which is the right shape for one wiki and
@@ -173,7 +189,7 @@ def build_roster(s: Session) -> list[dict[str, Any]]:
     ]
 
 
-def snapshot(*, force: bool = False) -> dict[str, Any]:
+def snapshot(*, force: bool = False) -> dict[str, object]:
     """Return the shared cached roster, preferring a stale one to a rebuild.
 
     The user-script page awaits this before it requests anything else, so
@@ -256,7 +272,7 @@ def _cached(session: Session) -> tuple[dict[str, object], datetime] | None:
     return decoded, row.updated_at
 
 
-def _payload(results: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
+def _payload(results: list[CoverageRow], now: datetime) -> dict[str, object]:
     """Wrap the roster in the shape the endpoint returns it.
 
     `generatedAt` is part of the stored document rather than read back from the
@@ -270,7 +286,7 @@ def _payload(results: list[dict[str, Any]], now: datetime) -> dict[str, Any]:
     }
 
 
-def _remember(payload: dict[str, Any], now: datetime) -> None:
+def _remember(payload: dict[str, object], now: datetime) -> None:
     """Store a rebuilt roster without letting a failed store fail the answer.
 
     The reader's job is to answer; storing the answer is an optimization for
@@ -291,7 +307,7 @@ def _remember(payload: dict[str, Any], now: datetime) -> None:
         _log.exception("userscript coverage roster could not be stored; serving rebuilt copy")
 
 
-def _store(session: Session, payload: dict[str, Any], now: datetime) -> None:
+def _store(session: Session, payload: dict[str, object], now: datetime) -> None:
     """Write one rebuilt roster into the shared cache row."""
     cached = session.get(ApiCacheMeta, SNAPSHOT_KEY)
     if cached is None:
@@ -301,7 +317,7 @@ def _store(session: Session, payload: dict[str, Any], now: datetime) -> None:
     cached.updated_at = now
 
 
-def refresh() -> dict[str, Any]:
+def refresh() -> dict[str, object]:
     """Rebuild and store the roster on behalf of the census run that just ended.
 
     Separate from ``snapshot(force=True)`` because a run that loses the lock

@@ -203,3 +203,10 @@ def test_a_store_that_fails_still_answers_the_reader_and_says_so(monkeypatch, ca
     # Loud, though: every request now rebuilds, and the rebuild is the 25-second
     # scan this cache exists to avoid.
     assert "could not be stored" in caplog.text
+
+
+def test_coverage_row_distinguishes_unmeasured_times_from_zero_counts():
+    row = coverage.coverage_row(FRWIKI, None, 0, {}, None)
+    assert [row[key] for key in ("computedAt", "checkedAt", "currentTo", "sweptAt")] == [""] * 4
+    assert [row[key] for key in ("active", "archive", "pages", "sweepsCompleted")] == [0] * 4
+    assert row["enumerated"] is True

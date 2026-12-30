@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import re
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, NotRequired, TypedDict
 
 from sqlalchemy import select
 
@@ -128,7 +128,25 @@ def _languages(basename: str, content_model: str) -> list[str]:
     return [language for suffix, language in LANGUAGE_BY_SUFFIX if folded.endswith(suffix)]
 
 
-def toolinfo_record(entry: UserScriptDirectoryEntry, content_model: str = "", docs_title: str = "") -> dict[str, Any]:
+class _ToolInfo(TypedDict):
+    """Published catalogue fields transcribed from this wiki."""
+
+    name: str
+    title: str
+    url: str
+    tool_type: str
+    for_wikis: list[str]
+    created_date: NotRequired[str]
+    modified_date: NotRequired[str]
+    license: NotRequired[str]
+    author: NotRequired[list[dict[str, str]]]
+    technology_used: NotRequired[list[str]]
+    repository: str
+    _lifecycle: str
+    user_docs_url: NotRequired[str]
+
+
+def toolinfo_record(entry: UserScriptDirectoryEntry, content_model: str = "", docs_title: str = "") -> _ToolInfo:
     """Return the toolinfo one directory entry amounts to.
 
     Every field is a transcription of something the wiki already says. `author`
@@ -177,7 +195,7 @@ def toolinfo_record(entry: UserScriptDirectoryEntry, content_model: str = "", do
     Evolved's reading of the directory's tier rather than anything the wiki
     published.
     """
-    record: dict[str, Any] = {
+    record: _ToolInfo = {
         "name": tool_name(entry.wiki, entry.owner, entry.basename),
         "title": entry.basename,
         "url": wiki_sources.page_url(entry.wiki, entry.title),
@@ -204,10 +222,10 @@ def toolinfo_record(entry: UserScriptDirectoryEntry, content_model: str = "", do
     return record
 
 
-def _describe(row: CanonicalToolCache, record: dict[str, Any], now: datetime) -> None:
+def _describe(row: CanonicalToolCache, record: _ToolInfo, now: datetime) -> None:
     # Assigning `record` is also what sets `lifecycle`, `card_record` and
     # `search_text`; the model derives all three from it.
-    row.record = record
+    row.record = dict(record)
     row.source_url = record["url"][: canonical_tools.MAX_SOURCE_URL]
     row.source = SOURCE_WIKI_USERSCRIPT
     row.sync_status = SYNC_EVOLVED_REAL
@@ -246,9 +264,9 @@ def _wanted(
     models: dict[str, str],
     docs: dict[str, str],
     counts: dict[str, int],
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, _ToolInfo]:
     """Return the record each catalogue name should hold."""
-    wanted: dict[str, dict[str, Any]] = {}
+    wanted: dict[str, _ToolInfo] = {}
     for entry in entries:
         counts["originals"] += 1
         model = models.get(entry.title, "")
@@ -321,7 +339,7 @@ def live(session: Session, wiki: str) -> list[UserScriptDirectoryEntry]:
     )
 
 
-def synchronize(wiki: str) -> dict[str, Any]:
+def synchronize(wiki: str) -> dict[str, str | int]:
     """Bring one wiki's catalogue entries in step with its projected directory.
 
     Reads no wiki. The census is the only thing in this lane that talks to
