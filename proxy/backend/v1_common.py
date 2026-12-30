@@ -840,7 +840,7 @@ def claim_tool_for_read_or_error(name: str) -> tuple[dict | None, Response | Non
     cached = canonical_tools.tools_by_name([cleaned]).get(cleaned)
     # tools_by_name returns a freshness wrapper, not the bare toolinfo; the
     # proof methods below read the Toolhub record itself, so unwrap it the way
-    # recent_owners._fetch_owner does.
+    # recent_owners._fetch_owners does.
     tool = cached.get("record") if cached else None
     if not isinstance(tool, dict) or not tool:
         return None, deny(HTTP_NOT_FOUND, "canonical Toolhub tool not found")

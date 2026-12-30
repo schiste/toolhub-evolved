@@ -627,11 +627,9 @@ def v1_search() -> Response:
 def v1_recent_owners() -> Response:
     """Bulk-resolve Recent table owner labels through the shared ToolsDB cache.
 
-    Public and unauthenticated, but every cache miss costs an upstream Toolhub
-    request, so this is the one read endpoint that can amplify traffic. It is
-    rate limited per client like the /api/ proxy, and capped again by a
-    per-request fetch budget so a single allowed call cannot fan out into
-    OWNER_MAX_NAMES upstream requests.
+    The client rate limit protects the public endpoint. A second budget
+    caps how many owner labels can be refreshed from the local catalog
+    in one request. Remaining misses are deferred.
     """
     if security.read_rate_limited(request.remote_addr):
         return common.deny(HTTP_TOO_MANY, "rate limit exceeded")
