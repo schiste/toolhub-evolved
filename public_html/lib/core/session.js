@@ -33,20 +33,31 @@ export const AUTH_KEY = "toolhub-auth";
    When the backend reports an authenticated Toolhub session (serversync.js),
    the real username replaces the signed-out state; writes then persist
    server-side instead of only in this browser. */
-/** @type {string | null} */
-let serverUser = null;
-let serverSessionChecked = false;
+/**
+ * @typedef {Readonly<{username:string,csrf:string,officialWrites:boolean}>} ServerIdentity
+ * @typedef {Readonly<
+ *   | {phase:"pending"}
+ *   | {phase:"guest",oauth:boolean,devLogin:boolean}
+ *   | {phase:"hydrating", identity:ServerIdentity}
+ *   | {phase:"signed-in", identity:ServerIdentity}
+ * >} ServerSession
+ */
+/** @type {ServerSession} */
+let session = { phase: "pending" };
+
+// Each transition replaces the snapshot. Its reference identifies the request
+// allowed to complete it, even across sign-out and sign-in as the same user.
+export function serverSession() {
+	return session;
+}
 export function serverUserName() {
-	return serverUser;
+	return session.phase === "signed-in" ? session.identity.username : null;
 }
 export function serverSessionResolved() {
-	return serverSessionChecked;
+	return session.phase === "guest" || session.phase === "signed-in";
 }
-
-// Signed-in state is production-only: a real Toolhub OAuth-backed server
-// session. Browser-local demo identity is not allowed in clean production.
 export function signedIn() {
-	return serverUser !== null;
+	return session.phase === "signed-in";
 }
 /** @type {() => void} */
 let authRender = () => {};
@@ -54,25 +65,53 @@ let authRender = () => {};
 export function setAuthRender(fn) {
 	authRender = typeof fn === "function" ? /** @type {() => void} */ (fn) : () => {};
 }
+/** @param {ServerSession} next */
+function publishSession(next, notify = true) {
+	session = next;
+	USER.name = serverUserName() ?? "";
+	if (notify) authRender();
+}
 export function setServerSessionPending() {
-	serverSessionChecked = false;
-	serverUser = null;
-	USER.name = "";
-	authRender();
+	publishSession({ phase: "pending" });
+}
+
+export function beginServerSession() {
+	const pending = Object.freeze({ phase: "pending" });
+	publishSession(pending, session.phase !== "pending");
+	return {
+		guest() {
+			if (session !== pending) return null;
+			const guest = Object.freeze({ phase: "guest", oauth: false, devLogin: false });
+			publishSession(guest);
+			return guest;
+		},
+		/** @param {ServerIdentity} identity */
+		hydrate(identity) {
+			if (session !== pending) return null;
+			const hydrating = Object.freeze({ phase: "hydrating", identity });
+			publishSession(hydrating, false);
+			return (/** @type {() => void} */ applyOverlay) => {
+				if (session !== hydrating) return false;
+				applyOverlay();
+				publishSession({ phase: "signed-in", identity });
+				return true;
+			};
+		}
+	};
 }
 /** @param {boolean} _on */
 export function setAuth(_on) {
 	localStorage.removeItem(AUTH_KEY);
 	authRender(); // refresh fav buttons / gated views
 }
-/** @param {string | null} name */
-export function setServerUser(name) {
-	serverSessionChecked = true;
-	serverUser = name;
-	if (name) {
-		USER.name = name;
-	} else {
-		USER.name = "";
-	}
-	authRender();
+/**
+ * @param {string | null} name
+ * @param {{oauth:boolean, devLogin:boolean}} [capabilities]
+ */
+export function setServerUser(name, capabilities) {
+	publishSession(
+		name === null
+			? { phase: "guest", oauth: capabilities?.oauth ?? false, devLogin: capabilities?.devLogin ?? false }
+			: { phase: "signed-in", identity: { username: name, csrf: "", officialWrites: false } }
+	);
 }

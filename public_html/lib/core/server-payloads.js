@@ -2,7 +2,7 @@
 import { isJsonArray, isJsonRecord } from "./json.js";
 import { DEMO_KEYS, isCrawlerUrl, isStoredList } from "./store.js";
 
-/** @param {unknown} value */
+/** @param {unknown} value @returns {import("./session.js").ServerIdentity | null} */
 export function readSession(value) {
 	if (!isJsonRecord(value) || value.authenticated !== true) return null;
 	const { username = "", csrf = "", officialWrites = true } = value;

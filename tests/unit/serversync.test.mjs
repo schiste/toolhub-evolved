@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test, vi } from "vitest";
 
 // Each test gets a fresh module graph: serversync/session/store hold module
-// state (csrf, oauthReady, the push chain, the registered hook).
+// state (session snapshot, the push chain, the registered hook).
 async function load() {
 	vi.resetModules();
 	const serversync = await import("../../public_html/lib/core/serversync.js");
@@ -366,3 +366,85 @@ test("overlay hydration preserves legacy lists and rejects malformed row metadat
 	assert.deepEqual(store.demoStore.get("lists"), lists);
 	assert.deepEqual(store.demoStore.get("crawlerUrls"), crawlerUrls);
 });
+
+test("hydration grants are available before identity, and a stale overlay cannot replace another account", async () => {
+	const { serversync, session, store } = await load();
+	const { promise, resolve } = Promise.withResolvers();
+	const calls = mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "a" } },
+		"/v1/overlay/": { json: promise }
+	});
+	const pending = serversync.initServerSync();
+	await vi.waitFor(() => assert.ok(calls.some((c) => c.url === "/v1/overlay/")));
+	assert.equal(session.serverSessionResolved(), false);
+	assert.equal(session.signedIn(), false);
+	assert.equal(session.serverUserName(), null);
+	assert.equal(serversync.csrfToken(), "a");
+	assert.equal(serversync.officialWriteAvailable(), true);
+	mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Grace", csrf: "b", officialWrites: false } },
+		"/v1/overlay/": { json: { favorites: ["new"] } }
+	});
+	const fresh = serversync.initServerSync();
+	assert.equal(serversync.csrfToken(), "");
+	assert.equal(await fresh, true);
+	resolve({ favorites: ["old"] });
+	assert.equal(await pending, false);
+	assert.equal(session.serverUserName(), "Grace");
+	assert.equal(serversync.csrfToken(), "b");
+	assert.equal(serversync.officialWriteAvailable(), false);
+	assert.deepEqual(store.favNames(), ["new"]);
+});
+
+test("guest resolves before configuration and late capabilities cannot undo a new session", async () => {
+	const { serversync, session } = await load();
+	const { promise, resolve } = Promise.withResolvers();
+	const calls = mockFetch({ "/v1/user/": { json: {} }, "/v1/config/": { json: promise } });
+	const pending = serversync.initServerSync();
+	await vi.waitFor(() => assert.ok(calls.some((c) => c.url === "/v1/config/")));
+	assert.equal(session.serverSessionResolved(), true);
+	assert.equal(session.signedIn(), false);
+	mockFetch({ "/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "a" } } });
+	assert.equal(await serversync.initServerSync(), true);
+	resolve({ devLogin: true });
+	assert.equal(await pending, false);
+	assert.equal(session.serverUserName(), "Ada");
+	assert.equal(serversync.devLoginAvailable(), false);
+	assert.equal(serversync.oauthAvailable(), true);
+});
+
+test("sign-out revokes grants and stops queued and subsequent overlay writes", async () => {
+	const { serversync, session, store } = await load();
+	const calls = mockFetch({
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "a" } },
+		"/v1/overlay/": { json: {} }
+	});
+	await serversync.initServerSync();
+	store.toggleFav("queued");
+	session.setServerUser(null);
+	assert.equal(serversync.csrfToken(), "");
+	assert.equal(serversync.officialWriteAvailable(), false);
+	assert.throws(() => serversync.serverWrite("POST", "/"), /sign-in/);
+	assert.throws(() => serversync.officialWrite("POST", "/"), /sign-in/);
+	store.toggleFav("later");
+	await flush();
+	assert.equal(
+		calls.some((c) => c.opts.method === "PUT"),
+		false
+	);
+});
+
+test.each([true, false])(
+	"a stale user response (authenticated=%s) cannot issue new requests after sign-out",
+	async (authenticated) => {
+		const { serversync, session } = await load();
+		const { promise, resolve } = Promise.withResolvers();
+		const calls = mockFetch({ "/v1/user/": { json: promise } });
+		const pending = serversync.initServerSync();
+		session.setServerUser(null);
+		resolve({ authenticated, username: "Ada", csrf: "a" });
+		assert.equal(await pending, false);
+		assert.equal(session.signedIn(), false);
+		assert.equal(calls.length, 1);
+	}
+);

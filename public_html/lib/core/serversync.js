@@ -8,32 +8,34 @@
 import { backendGetJson, backendPutJson, backendWriteJson, invalidateApiCacheForOfficialWrite } from "./api.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
 import { readSession, readWriteReply, validOverlayValue } from "./server-payloads.js";
-import { setServerUser } from "./session.js";
+import { beginServerSession, serverSession, setServerUser } from "./session.js";
 import { DEMO_KEYS, SOURCE, SYNC_STATUS, demoStore, setStoreSync, withSyncMuted } from "./store.js";
 
-let csrf = "";
-let oauthReady = false;
-let devLoginReady = false;
-let officialWriteReady = false;
+function writeIdentity() {
+	const state = serverSession();
+	return state.phase === "hydrating" || state.phase === "signed-in" ? state.identity : null;
+}
 // Pushes are serialized on one chain so overlay writes reach the server in
 // mutation order (each key's PUT replaces that key's server copy wholesale).
 let chain = Promise.resolve();
 
 export function oauthAvailable() {
-	return oauthReady;
+	const state = serverSession();
+	return state.phase === "guest" ? state.oauth : state.phase !== "pending";
 }
 
 export function devLoginAvailable() {
-	return devLoginReady;
+	const state = serverSession();
+	return state.phase === "guest" && state.devLogin;
 }
 
 export function officialWriteAvailable() {
-	return officialWriteReady;
+	return writeIdentity()?.officialWrites ?? false;
 }
 
 /** Session CSRF token, for the sign-out form (every other write sends it as a header). */
 export function csrfToken() {
-	return csrf;
+	return writeIdentity()?.csrf ?? "";
 }
 
 /** @overload
@@ -74,6 +76,7 @@ export function csrfToken() {
  * @returns {Promise<import("./server-payloads.js").WriteReply | null>}
  */
 export function serverWrite(method, path, body) {
+	const csrf = csrfToken();
 	if (!csrf) throw new Error("Toolhub sign-in is required");
 	return backendWriteJson(method, path, body, csrf).then((value) => readWriteReply(path, value));
 }
@@ -86,8 +89,8 @@ export function serverWrite(method, path, body) {
  * @returns {Promise<import("./server-payloads.js").WriteReply | null>}
  */
 export function officialWrite(method, path, body) {
-	if (!officialWriteReady) {
-		throw new Error(csrf ? "Toolhub OAuth grant is required" : "Toolhub sign-in is required");
+	if (!officialWriteAvailable()) {
+		throw new Error(csrfToken() ? "Toolhub OAuth grant is required" : "Toolhub sign-in is required");
 	}
 	return serverWrite(method, path, body).then((data) => {
 		invalidateApiCacheForOfficialWrite(method, path, body, data);
@@ -140,49 +143,49 @@ export function lifecycleMeta(value, extraLocalKeys = []) {
 /**
  * @param {string} key
  * @param {unknown} value
+ * @param {import("./session.js").ServerIdentity} identity
  */
-function push(key, value) {
-	chain = chain.then(() => backendPutJson(`/v1/overlay/${encodeURIComponent(key)}`, value, csrf));
+function push(key, value, identity) {
+	chain = chain.then(() => {
+		const state = serverSession();
+		if (state.phase === "signed-in" && state.identity === identity) {
+			return backendPutJson(`/v1/overlay/${encodeURIComponent(key)}`, value, identity.csrf);
+		}
+	});
 }
 
 /** @returns {Promise<boolean>} true when a real server session is active */
 export async function initServerSync() {
 	setStoreSync(null);
+	const request = beginServerSession();
 	let me;
 	try {
 		me = readSession(await backendGetJson("/v1/user/"));
 	} catch {
-		csrf = "";
-		oauthReady = false;
-		devLoginReady = false;
-		officialWriteReady = false;
-		setServerUser(null);
+		request.guest();
 		return false; // backend unreachable -> read-only write features
 	}
 	if (!me) {
-		csrf = "";
-		officialWriteReady = false;
-		// Authentication is resolved now. Protected routes and the shared header
-		// must not wait for the optional sign-in-capability request below.
-		setServerUser(null);
-		// Logged out: learn whether real sign-in is configured, then let the
-		// account UI re-render with (or without) the Toolhub OAuth button.
+		// Resolve protected routes before waiting for optional sign-in capabilities.
+		const guest = request.guest();
+		if (!guest) return false;
+		/** @type {unknown} */
+		let cfg;
 		try {
-			/** @type {unknown} */
-			const cfg = await backendGetJson("/v1/config/");
-			oauthReady = isJsonRecord(cfg) && cfg.oauth === true;
-			devLoginReady = isJsonRecord(cfg) && cfg.devLogin === true;
+			cfg = await backendGetJson("/v1/config/");
 		} catch {
-			oauthReady = false;
-			devLoginReady = false;
+			cfg = null;
 		}
-		setServerUser(null);
+		if (serverSession() === guest) {
+			setServerUser(null, {
+				oauth: isJsonRecord(cfg) && cfg.oauth === true,
+				devLogin: isJsonRecord(cfg) && cfg.devLogin === true
+			});
+		}
 		return false;
 	}
-	csrf = me.csrf;
-	oauthReady = true;
-	devLoginReady = false;
-	officialWriteReady = me.officialWrites;
+	const complete = request.hydrate(me);
+	if (!complete) return false;
 	/** @type {unknown} */
 	let overlay;
 	try {
@@ -190,21 +193,21 @@ export async function initServerSync() {
 	} catch {
 		overlay = null;
 	}
-	if (isJsonRecord(overlay)) {
-		// PUT replaces a complete collection. Do not write a stale local copy
-		// over a collection we could not read, even when sibling keys are valid.
-		/** @type {Set<string>} */
-		const invalid = new Set();
-		withSyncMuted(() => {
-			for (const key of Object.values(DEMO_KEYS)) {
-				if (!Object.hasOwn(overlay, key)) continue;
-				if (!validOverlayValue(key, overlay[key]) || !demoStore.set(key, overlay[key])) invalid.add(key);
-			}
-		});
-		setStoreSync((/** @type {string} */ key, /** @type {unknown} */ value) => {
-			if (!invalid.has(key)) push(key, value);
-		});
-	}
-	setServerUser(me.username);
-	return true;
+	return complete(() => {
+		if (isJsonRecord(overlay)) {
+			// PUT replaces a complete collection. Do not write a stale local copy
+			// over a collection we could not read, even when sibling keys are valid.
+			/** @type {Set<string>} */
+			const invalid = new Set();
+			withSyncMuted(() => {
+				for (const key of Object.values(DEMO_KEYS)) {
+					if (!Object.hasOwn(overlay, key)) continue;
+					if (!validOverlayValue(key, overlay[key]) || !demoStore.set(key, overlay[key])) invalid.add(key);
+				}
+			});
+			setStoreSync((/** @type {string} */ key, /** @type {unknown} */ value) => {
+				if (!invalid.has(key)) push(key, value, me);
+			});
+		}
+	});
 }
