@@ -714,10 +714,16 @@ export const STATIC = {
 	feeds: rssPage,
 	rss: rssPage
 };
+/** @param {string} slug @returns {slug is keyof typeof STATIC} */
+function hasStaticPage(slug) {
+	return Object.hasOwn(STATIC, slug);
+}
+
 /** @param {string} slug */
 export function viewStatic(slug) {
-	const p = STATIC[/** @type {keyof typeof STATIC} */ (slug)]?.();
-	return p ? prosePage(p.title, p.body, slug === "health-score" ? "wide" : "") : viewNotFound();
+	if (!hasStaticPage(slug)) return viewNotFound();
+	const p = STATIC[slug]();
+	return prosePage(p.title, p.body, slug === "health-score" ? "wide" : "");
 }
 
 /* ---- Help maintain Toolhub Evolved: the contribution hub ---------------- */

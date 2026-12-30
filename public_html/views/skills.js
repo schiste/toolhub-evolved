@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { backendGetJson } from "../lib/core/api.js";
 import { esc, safeHttpUrl } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
@@ -6,7 +7,34 @@ import { personHref, skillsCatalogHref, toolHref } from "../lib/core/routing.js"
 
 const ARTIFACTS_PATH = "/v1/catalog/artifacts/";
 
-/** @param {CatalogSkillArtifact} skill */
+/** @typedef {Pick<CatalogSkillArtifact, "name" | "description"> & {
+ * evolved: Pick<CatalogSkillArtifact["evolved"], "artifact_id" | "artifact_type" | "authors"> & {skill: {resources: unknown[]}}
+ * }} SkillCard */
+
+/** @param {unknown} value @returns {value is SkillCard} */
+function isSkillCard(value) {
+	if (!isJsonRecord(value) || typeof value.name !== "string" || typeof value.description !== "string") return false;
+	const snapshot = value.evolved;
+	if (!isJsonRecord(snapshot) || snapshot.artifact_type !== "skill" || typeof snapshot.artifact_id !== "string") {
+		return false;
+	}
+	if (!isJsonRecord(snapshot.skill) || !isJsonArray(snapshot.skill.resources)) return false;
+	const authors = snapshot.authors;
+	return (
+		authors === undefined ||
+		(isJsonArray(authors) &&
+			authors.every(
+				(author) =>
+					isJsonRecord(author) &&
+					typeof author.display === "string" &&
+					["name", "person_id", "github_login"].every(
+						(key) => author[key] === undefined || typeof author[key] === "string"
+					)
+			))
+	);
+}
+
+/** @param {SkillCard} skill */
 function skillAuthors(skill) {
 	return (skill.evolved.authors || [])
 		.map((author) => {
@@ -23,7 +51,7 @@ function skillAuthors(skill) {
 		.join(", ");
 }
 
-/** @param {CatalogSkillArtifact} skill @param {string} q */
+/** @param {SkillCard} skill @param {string} q */
 function artifactCard(skill, q) {
 	const href = skillsCatalogHref({ id: skill.evolved.artifact_id, q });
 	const authors = skillAuthors(skill);
@@ -34,15 +62,22 @@ function artifactCard(skill, q) {
 
 /** @param {URLSearchParams} query */
 async function searchSkills(query) {
-	const data =
-		/** @type {{ count: number, suggested_author?: string | null, next: string | null, previous: string | null, results: CatalogSkillArtifact[] } | null} */ (
-			await backendGetJson(`${ARTIFACTS_PATH}?${query}`)
-		);
-	return data &&
-		Array.isArray(data.results) &&
-		data.results.every((skill) => skill?.evolved?.artifact_type === "skill")
-		? data
-		: null;
+	const data = await backendGetJson(`${ARTIFACTS_PATH}?${query}`);
+	if (
+		!data ||
+		typeof data.count !== "number" ||
+		!isJsonArray(data.results) ||
+		!data.results.every((entry) => isSkillCard(entry))
+	) {
+		return null;
+	}
+	return {
+		results: data.results,
+		count: data.count,
+		suggested_author: typeof data.suggested_author === "string" ? data.suggested_author : null,
+		next: data.next,
+		previous: data.previous
+	};
 }
 
 /** @param {string} q */

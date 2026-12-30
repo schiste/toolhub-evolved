@@ -1021,8 +1021,7 @@ function collectCustomPropertyNames(prefix, fallback) {
 			});
 		});
 	};
-	// Stryker disable next-line ArrayDeclaration: document.styleSheets is always a (possibly empty) list, so the `|| []` fallback is never taken — equivalent.
-	[...(document.styleSheets || [])].forEach((sheet) => {
+	[...document.styleSheets].forEach((sheet) => {
 		try {
 			visitRules(sheet.cssRules);
 		} catch {}

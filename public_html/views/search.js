@@ -181,7 +181,7 @@ function localStrip(candidates, live) {
 
 export async function viewSearch() {
 	// Stryker disable next-line StringLiteral: when location.search is empty the fallback feeds URLSearchParams; "" yields no params and any sentinel yields a single unread key, so reads (q, page, *__term, …) are unaffected — equivalent.
-	const usp = new URLSearchParams(location.search || "");
+	const usp = new URLSearchParams(location.search);
 	if (usp.get("artifact_type") === "skill") return viewSkillsCatalog(usp);
 	const q = (usp.get("q") || "").trim();
 	// Stryker disable next-line StringLiteral: when the page param is absent the fallback is parsed; "" and any sentinel both yield NaN (→ page 1) — equivalent.

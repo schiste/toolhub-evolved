@@ -424,6 +424,18 @@ test("skills detail shows the approved snapshot and related tool, then handles w
 	assert.match(unavailable.html, /Skill snapshot unavailable/);
 });
 
+test("skills browse rejects malformed cards before reading file counts or authors", async () => {
+	setUrl("artifact_type=skill");
+	for (const result of [
+		null,
+		{ ...skillArtifact, evolved: { ...skillArtifact.evolved, skill: { resources: null } } },
+		{ ...skillArtifact, evolved: { ...skillArtifact.evolved, authors: [{ display: "Me", github_login: 42 }] } }
+	]) {
+		h.backendGetJson.mockResolvedValueOnce({ count: 1, results: [result] });
+		await assert.rejects(search.viewSearch(), /Could not load the skills catalog/);
+	}
+});
+
 test("skills browse distinguishes an empty catalog from a failed read", async () => {
 	setUrl("artifact_type=skill");
 	h.backendGetJson.mockResolvedValueOnce({ count: 0, results: [] }).mockResolvedValueOnce(null);
