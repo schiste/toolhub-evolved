@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import select, update
@@ -18,6 +20,13 @@ from backend.public_identity import WikimediaIdentity, WikimediaIdentityProvider
 from backend.sync import clean_error
 from backend.wikimedia_delivery import WikimediaAPIError, WikimediaClient
 
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
+
+# Longer than the scheduled worker's five-minute lifetime. A crashed worker's
+# claim expires without a schema change. An ambiguous emailuser response still
+# cannot be deduplicated by the remote API.
+DELIVERY_LEASE = timedelta(minutes=10)
 CONFIRMATION_MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 MAX_ATTEMPTS = 8
 MAX_RETRY_HOURS = 24
@@ -177,12 +186,71 @@ def _deliver(
     raise ValueError(message)
 
 
+@dataclass(frozen=True)
+class _Claim:
+    delivery: DigestDelivery
+    edition: DigestEdition
+    subscription: DigestSubscription
+    global_id: str | None
+
+
+def _claim_delivery(delivery_id: int, now: datetime) -> _Claim | None:
+    """Reserve a due delivery before any external call. The deadline fences stale workers."""
+    with db.session_scope() as session:
+        claimed = session.connection().execute(
+            update(DigestDelivery)
+            .where(
+                DigestDelivery.id == delivery_id,
+                DigestDelivery.status.in_(OPEN_DELIVERY_STATUSES),
+                DigestDelivery.next_attempt_at <= now,
+            )
+            .values(next_attempt_at=now + DELIVERY_LEASE)
+        )
+        if claimed.rowcount != 1:
+            return None
+        row = session.execute(
+            select(DigestDelivery, DigestEdition, DigestSubscription, User.wikimedia_global_user_id)
+            .select_from(DigestDelivery)
+            .join(DigestEdition, DigestEdition.id == DigestDelivery.edition_id)
+            .join(DigestSubscription, DigestSubscription.id == DigestDelivery.subscription_id)
+            .outerjoin(User, User.id == DigestSubscription.user_id)
+            .where(DigestDelivery.id == delivery_id)
+        ).one_or_none()
+        if row is None:
+            return None
+        delivery, edition, subscription, global_id = row
+        return _Claim(delivery, edition, subscription, global_id)
+
+
+def _locked_recipient(
+    session: Session, subscription_id: int, claim: _Claim | None
+) -> tuple[DigestSubscription | None, bool]:
+    """Lock parent, subscription, then delivery in the same order at each transition."""
+    if claim is None:
+        return session.get(DigestSubscription, subscription_id, with_for_update=True), True
+    expected = claim.subscription
+    user = session.get(User, expected.user_id, with_for_update=True)
+    current = session.get(DigestSubscription, subscription_id, with_for_update=True)
+    valid = (
+        current is not None
+        and current.active
+        and current.confirmed_at is not None
+        and current.confirmed_at <= claim.edition.period_end
+        and current.confirmed_at == expected.confirmed_at
+        and current.user_id == expected.user_id
+        and current.wiki_domain == expected.wiki_domain
+        and user is not None
+        and user.wikimedia_global_user_id == claim.global_id
+    )
+    return current, valid
+
+
 def _current_identity(
     subscription_id: int,
     client: WikimediaClient,
     provider: WikimediaIdentityProvider,
     cache: dict[str, WikimediaIdentity],
-) -> DigestSubscription:
+) -> WikimediaIdentity:
     """Refresh a rename-safe delivery target and verify its local attachment."""
     with db.session_scope() as session:
         subscription = session.get(DigestSubscription, subscription_id)
@@ -208,25 +276,25 @@ def _current_identity(
         if refreshed is None:
             message = "digest subscription disappeared during delivery"
             raise ValueError(message)
-        refreshed.wiki_username = identity.username
-        refreshed.updated_at = utcnow()
-        session.flush()
-        return refreshed
+    return identity
 
 
 def _record_failure(
-    delivery_id: int, subscription_id: int, exc: Exception, now: datetime, *, expected: DigestDelivery | None = None
+    delivery_id: int, subscription_id: int, exc: Exception, now: datetime, *, expected: _Claim | None = None
 ) -> str:
     """Persist one delivery failure and return its stable outcome label."""
     recipient_failure = isinstance(exc, WikimediaAPIError) and exc.recipient_failure
     with db.session_scope() as session:
+        subscription, valid = _locked_recipient(session, subscription_id, expected)
         failed = session.get(DigestDelivery, delivery_id, with_for_update=True)
-        if failed is None or not is_current_attempt(failed, subscription_id, expected):
+        if failed is None or not is_current_attempt(failed, subscription_id, expected.delivery if expected else None):
             return "skipped"
+        if subscription is not None and not valid:
+            settle_delivery(failed, "cancelled")
+            return "cancelled"
         failed.last_error = clean_error(str(exc))
         if recipient_failure:
             settle_delivery(failed, "suspended")
-            subscription = session.get(DigestSubscription, subscription_id)
             if subscription is not None:
                 subscription.active = False
                 subscription.last_error = failed.last_error
@@ -249,20 +317,20 @@ def _record_failure(
         return "retry"
 
 
-def _before_send(delivery: DigestDelivery, subscription: DigestSubscription, now: datetime) -> str | None:
-    """Identity verification does external reads during which an attempt may become obsolete."""
+def _before_send(claim: _Claim, identity: WikimediaIdentity | None) -> str | None:
+    """Revalidate the target and the lease after external identity verification."""
     with db.session_scope() as session:
-        current = session.get(DigestDelivery, delivery.id, with_for_update=not subscription.active)
-        if (
-            current is None
-            or not is_current_attempt(current, subscription.id, delivery)
-            or current.next_attempt_at > now
-        ):
+        subscription, valid = _locked_recipient(session, claim.subscription.id, claim)
+        current = session.get(DigestDelivery, claim.delivery.id, with_for_update=True)
+        if current is None or not is_current_attempt(current, claim.subscription.id, claim.delivery):
             return "skipped"
-        if subscription.active:
-            return None
-        settle_delivery(current, "cancelled")
-        return "cancelled"
+        if not valid or subscription is None or identity is None or identity.global_user_id != claim.global_id:
+            settle_delivery(current, "cancelled")
+            return "cancelled"
+        subscription.wiki_username = identity.username
+        subscription.updated_at = utcnow()
+        claim.subscription.wiki_username = identity.username
+        return None
 
 
 def _deliver_one(
@@ -273,34 +341,29 @@ def _deliver_one(
     now: datetime,
 ) -> str:
     """Process one outbox row and return a counter-safe outcome label."""
-    with db.session_scope() as session:
-        delivery = session.get(DigestDelivery, delivery_id)
-        edition = session.get(DigestEdition, delivery.edition_id) if delivery is not None else None
-        subscription = session.get(DigestSubscription, delivery.subscription_id) if delivery is not None else None
-    if delivery is None or edition is None or subscription is None:
+    claim = _claim_delivery(delivery_id, now)
+    if claim is None:
         return "skipped"
-    if delivery.status not in OPEN_DELIVERY_STATUSES or delivery.next_attempt_at > now:
-        return "skipped"
+    subscription = claim.subscription
     try:
-        if subscription.active:
-            subscription = _current_identity(subscription.id, wiki, provider, identity_cache)
-        outcome = _before_send(delivery, subscription, now)
+        identity = _current_identity(subscription.id, wiki, provider, identity_cache) if subscription.active else None
+        outcome = _before_send(claim, identity)
         if outcome is not None:
             return outcome
-        external_id = _deliver(edition, subscription, wiki)
+        external_id = _deliver(claim.edition, subscription, wiki)
     except (OSError, RuntimeError, ValueError, WikimediaAPIError) as exc:
-        return _record_failure(delivery_id, subscription.id, exc, now, expected=delivery)
+        return _record_failure(delivery_id, subscription.id, exc, now, expected=claim)
     with db.session_scope() as session:
+        stored_subscription, valid = _locked_recipient(session, subscription.id, claim)
         completed = session.get(DigestDelivery, delivery_id, with_for_update=True)
-        stored_subscription = session.get(DigestSubscription, subscription.id)
         if completed is not None:
-            if not is_current_attempt(completed, subscription.id, delivery):
+            if not is_current_attempt(completed, subscription.id, claim.delivery):
                 return "skipped"
             settle_delivery(completed, "delivered")
             completed.external_id = external_id
             completed.delivered_at = utcnow()
             completed.last_error = None
-        if stored_subscription is not None:
+        if valid and stored_subscription is not None:
             stored_subscription.last_error = None
     return "delivered"
 
@@ -330,5 +393,5 @@ def deliver_pending(
     identity_cache: dict[str, WikimediaIdentity] = {}
     outcomes: Counter[str] = Counter()
     for delivery_id in delivery_ids:
-        outcomes[_deliver_one(delivery_id, wiki, provider, identity_cache, now)] += 1
+        outcomes[_deliver_one(delivery_id, wiki, provider, identity_cache, utcnow())] += 1
     return {key: outcomes[key] for key in ("delivered", "retry", "suspended", "failed", "cancelled", "skipped")}

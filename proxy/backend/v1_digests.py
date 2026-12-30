@@ -281,18 +281,25 @@ def subscriptions_post() -> tuple[Response, int]:  # noqa: PLR0911 - each upstre
         return jsonify(
             {"error": "Wikimedia identity check failed. Try again later.", "code": exc.code}
         ), HTTP_BAD_GATEWAY
-    now = utcnow()
-    with db.session_scope() as session:
-        subscription = digest_repository.get_or_create_subscription(session, uid, settings)
-        subscription.wiki_username = identity.username
-        # Both channels activate on subscribe. Wikimedia OAuth already proved
-        # who is asking, the CentralAuth check above proved the account exists
-        # on the destination wiki, and MediaWiki only relays emailuser to an
-        # address its owner has already confirmed on-wiki. A second opt-in
-        # would confirm a strict subset of what those two already establish.
-        digest_opt_in.subscribe(subscription, now)
-        session.flush()
-        payload = _subscription_payload(subscription)
+
+    def save() -> dict[str, object] | None:
+        with db.session_scope() as session:
+            subscription = digest_repository.get_or_create_subscription(session, uid, settings, global_id=global_id)
+            if subscription is None:
+                return None
+            subscription.wiki_username = identity.username
+            # Both channels activate on subscribe. Wikimedia OAuth already proved
+            # who is asking, the CentralAuth check above proved the account exists
+            # on the destination wiki, and MediaWiki only relays emailuser to an
+            # address its owner has already confirmed on-wiki. A second opt-in
+            # would confirm a strict subset of what those two already establish.
+            digest_opt_in.subscribe(subscription, utcnow())
+            session.flush()
+            return _subscription_payload(subscription)
+
+    payload = db.run_with_lock_retry(save)
+    if payload is None:
+        return jsonify({"error": "your Wikimedia identity changed; please subscribe again"}), HTTP_BAD_REQUEST
     return jsonify({"subscription": payload}), 201
 
 

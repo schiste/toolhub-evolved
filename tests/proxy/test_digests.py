@@ -2816,3 +2816,153 @@ def test_digest_rechecks_attempt_after_external_identity_lookup(monkeypatch):
     result = digest_delivery._deliver_one(delivery_id, wiki, _identity_provider(), {}, datetime(2026, 8, 13))
     assert result == "skipped"
     assert not wiki.emails
+
+
+def test_digest_subscription_rechecks_the_verified_identity(monkeypatch):
+    client, uid = _authenticated_digest_client()
+
+    class ChangedIdentity(FakeWiki):
+        def user_identity_matches(self, *_args):
+            with db.session_scope() as session:
+                session.get(User, uid).wikimedia_global_user_id = "another"
+            return True
+
+    monkeypatch.setattr(v1_digests_api, "WikimediaClient", ChangedIdentity)
+    monkeypatch.setattr(v1_digests_api, "WikimediaIdentityProvider", _identity_provider)
+    response = client.post(
+        "/v1/digests/subscriptions/",
+        json={"channel": "email", "cadence": "daily"},
+        headers={"X-CSRF-Token": "token"},
+    )
+    assert response.status_code == 400
+    assert "identity" in response.get_json()["error"]
+    with db.session_scope() as session:
+        assert not session.scalars(select(DigestSubscription)).all()
+
+
+def test_ten_digest_subscribers_share_one_row(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from backend import digest_repository
+
+    db.configure(f"sqlite:///{tmp_path / 'subscriptions.sqlite'}", concurrency=10)
+    db.init_schema()
+    with db.session_scope() as session:
+        user = User(wm_sub="a", username="Example", wikimedia_global_user_id="123")
+        session.add(user)
+        session.flush()
+        uid = user.id
+    settings = digest_repository.SubscriptionSettings("email", "daily", "en", "meta.wikimedia.org")
+    ready = Barrier(10)
+
+    def subscribe(_index):
+        with db.session_scope() as session:
+            session.connection()
+            ready.wait(timeout=30)
+            row = digest_repository.get_or_create_subscription(session, uid, settings, global_id="123")
+            session.flush()
+            return row.id
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        ids = list(pool.map(subscribe, range(10)))
+    assert len(set(ids)) == 1
+    with db.session_scope() as session:
+        assert len(session.scalars(select(DigestSubscription)).all()) == 1
+
+
+def test_ten_digest_workers_can_only_send_once(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    db.configure(f"sqlite:///{tmp_path / 'deliveries.sqlite'}", concurrency=10)
+    db.init_schema()
+    _, _, delivery_id = _delivery_subscription(monkeypatch)
+    now = datetime(2026, 8, 13)
+    ready = Barrier(10)
+    wiki = FakeWiki()
+
+    def drain(_index):
+        with db.session_scope() as session:
+            assert session.get(DigestDelivery, delivery_id).next_attempt_at <= now
+            ready.wait(timeout=30)
+        return digest_delivery._deliver_one(delivery_id, wiki, _identity_provider(), {}, now)
+
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        outcomes = list(pool.map(drain, range(10)))
+    assert outcomes.count("delivered") == len(wiki.emails) == 1
+    assert outcomes.count("skipped") == 9
+    with db.session_scope() as session:
+        assert session.get(DigestDelivery, delivery_id).attempts == 1
+
+
+@pytest.mark.parametrize("change", ["reconsent", "identity", "pending"])
+def test_digest_delivery_checks_identity_and_eligibility_at_send(monkeypatch, change):
+    _, subscription_id, delivery_id = _delivery_subscription(monkeypatch)
+    now = datetime(2026, 8, 13)
+
+    class RacingWiki(FakeWiki):
+        def user_identity_matches(self, *_args):
+            with db.session_scope() as session:
+                sub = session.get(DigestSubscription, subscription_id)
+                if change == "identity":
+                    session.get(User, sub.user_id).wikimedia_global_user_id = "other"
+                else:
+                    sub.confirmed_at = now + timedelta(hours=1) if change == "reconsent" else None
+            return True
+
+    wiki = RacingWiki()
+    assert digest_delivery._deliver_one(delivery_id, wiki, _identity_provider(), {}, now) == "cancelled"
+    assert not wiki.emails
+    with db.session_scope() as session:
+        assert session.get(DigestSubscription, subscription_id).wiki_username == "User"
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_digest_reconsent_during_send_preserves_new_subscription(monkeypatch, failure):
+    _, subscription_id, delivery_id = _delivery_subscription(monkeypatch)
+    now = datetime(2026, 8, 13)
+
+    class ReconsentWiki(FakeWiki):
+        def email_user(self, *_args):
+            with db.session_scope() as session:
+                sub = session.get(DigestSubscription, subscription_id)
+                sub.confirmed_at = now + timedelta(minutes=5)
+                sub.last_error = "newer operation"
+            if failure:
+                raise WikimediaAPIError("nowikiemail", "disabled", permanent=True)
+            return "success"
+
+    outcome = digest_delivery._deliver_one(delivery_id, ReconsentWiki(), _identity_provider(), {}, now)
+    assert outcome == ("cancelled" if failure else "delivered")
+    with db.session_scope() as session:
+        sub = session.get(DigestSubscription, subscription_id)
+        assert sub.active and sub.last_error == "newer operation"
+
+
+@pytest.mark.parametrize("failure", [False, True])
+def test_digest_expired_lease_can_be_reclaimed_without_accepting_late_completion(monkeypatch, failure):
+    _, _, delivery_id = _delivery_subscription(monkeypatch)
+    now = datetime(2026, 8, 13)
+
+    class LateWiki(FakeWiki):
+        def email_user(self, *_args):
+            later = now + timedelta(hours=1)
+            assert digest_delivery._claim_delivery(delivery_id, later) is not None
+            if failure:
+                raise OSError("old send failed")
+            return "success"
+
+    outcome = digest_delivery._deliver_one(delivery_id, LateWiki(), _identity_provider(), {}, now)
+    assert outcome == "skipped"
+    with db.session_scope() as session:
+        row = session.get(DigestDelivery, delivery_id)
+        assert row.status == "pending" and row.attempts == 0
+        assert now + timedelta(hours=1) < row.next_attempt_at <= now + timedelta(hours=2)
+
+
+def test_digest_claim_skips_orphaned_recipient(monkeypatch):
+    _, subscription_id, delivery_id = _delivery_subscription(monkeypatch)
+    with db.session_scope() as session:
+        session.delete(session.get(DigestSubscription, subscription_id))
+    assert digest_delivery._claim_delivery(delivery_id, datetime(2026, 8, 13)) is None

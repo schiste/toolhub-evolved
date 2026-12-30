@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, NamedTuple
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from backend.digests import DEFAULT_LANGUAGE, WEBSITE_VISIBLE_STATUSES
 from backend.models import DigestEdition, DigestEditionTool, DigestSubscription, User
@@ -94,10 +94,22 @@ def user_subscriptions(session: Session, uid: int | None) -> list[DigestSubscrip
 
 
 def subscriber(session: Session, uid: int | None) -> User | None:
-    return session.get(User, uid)
+    return session.get(User, uid, with_for_update=True)
 
 
-def get_or_create_subscription(session: Session, uid: int | None, settings: SubscriptionSettings) -> DigestSubscription:
+def get_or_create_subscription(
+    session: Session, uid: int | None, settings: SubscriptionSettings, *, global_id: str
+) -> DigestSubscription | None:
+    # Serialize on the existing parent even when there is no subscription to
+    # lock. A conditional self-update also takes a write lock on SQLite, which
+    # ignores FOR UPDATE. SQLAlchemy reports matched rows on MariaDB.
+    locked = session.connection().execute(
+        update(User)
+        .where(User.id == uid, User.wikimedia_global_user_id == global_id)
+        .values(wikimedia_global_user_id=User.wikimedia_global_user_id)
+    )
+    if locked.rowcount != 1:
+        return None
     subscription = session.execute(
         select(DigestSubscription)
         .with_for_update()

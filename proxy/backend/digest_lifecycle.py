@@ -39,7 +39,9 @@ def is_current_attempt(delivery: DigestDelivery, subscription_id: int, expected:
         message = "delivery belongs to a different subscription"
         raise InvalidStateTransitionError(message)
     return delivery.status in OPEN_DELIVERY_STATUSES and (
-        expected is None or (delivery.status, delivery.attempts) == (expected.status, expected.attempts)
+        expected is None
+        or (delivery.status, delivery.attempts, delivery.next_attempt_at)
+        == (expected.status, expected.attempts, expected.next_attempt_at)
     )
 
 
