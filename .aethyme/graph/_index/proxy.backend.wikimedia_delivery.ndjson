@@ -1,5 +1,4 @@
 {"module":"proxy.backend.wikimedia_delivery","symbol":"ANONYMOUS_CSRF_TOKEN","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:6rmsrw3rwcc7qdvtv7k2qcepom","file":"proxy/backend/wikimedia_delivery.py"}
-{"module":"proxy.backend.wikimedia_delivery","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:iaxzyj3yhsnrheushoekaoqvme","file":"proxy/backend/wikimedia_delivery.py"}
 {"module":"proxy.backend.wikimedia_delivery","symbol":"CONTENT_REJECTED_ERRORS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:qjelpablcbykpogb3czt6zafpu","file":"proxy/backend/wikimedia_delivery.py"}
 {"module":"proxy.backend.wikimedia_delivery","symbol":"DEFAULT_USER_AGENT","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:6h45sqr4rni52omtqcukgz74ye","file":"proxy/backend/wikimedia_delivery.py"}
 {"module":"proxy.backend.wikimedia_delivery","symbol":"ERROR_CANNOT_SEND","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ty2nvpi4we6vrduybojliblu44","file":"proxy/backend/wikimedia_delivery.py"}
@@ -13,6 +12,7 @@
 {"module":"proxy.backend.wikimedia_delivery","symbol":"RECIPIENT_ERRORS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:awd5gnwvtq7xw6ir5zon4xyfqy","file":"proxy/backend/wikimedia_delivery.py"}
 {"module":"proxy.backend.wikimedia_delivery","symbol":"REDACTED","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:y626mlktcigdtmbhc57wplmkwm","file":"proxy/backend/wikimedia_delivery.py"}
 {"module":"proxy.backend.wikimedia_delivery","symbol":"REQUEST_TIMEOUT_SECONDS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:m7rtffcpnitwflwbe477sdnbk4","file":"proxy/backend/wikimedia_delivery.py"}
+{"module":"proxy.backend.wikimedia_delivery","symbol":"TYPE_CHECKING","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:embmeajyvxnpebpu2khbpgp6vu","file":"proxy/backend/wikimedia_delivery.py"}
 {"module":"proxy.backend.wikimedia_delivery","symbol":"WikiEditResult","kind":"class","node_id":"class:schiste/toolhub-evolved:u22gtwebpdhnpyz6u5ulp3xbvy","file":"proxy/backend/wikimedia_delivery.py"}
 {"module":"proxy.backend.wikimedia_delivery","symbol":"WikiEditResult","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5ua4vohzy6sf7dvdq2rkoot7zq","file":"proxy/backend/wikimedia_delivery.py"}
 {"module":"proxy.backend.wikimedia_delivery","symbol":"WikiEditResult","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:k4udhcdxyxufzahcq2xmri7rom","file":"proxy/backend/wikimedia_delivery.py"}
