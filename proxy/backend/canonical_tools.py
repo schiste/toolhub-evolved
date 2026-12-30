@@ -500,6 +500,18 @@ def persist_records(records: list[dict[str, object]], *, source_url: str, detail
     return count
 
 
+def _lock_records(s: Session, names: list[str]) -> dict[str, CanonicalToolCache]:
+    """Lock overlapping batches in key order before merging their records."""
+    query = (
+        select(CanonicalToolCache)
+        .where(CanonicalToolCache.tool_name.in_(names))
+        .order_by(CanonicalToolCache.tool_name)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return {row.tool_name: row for row in s.scalars(query)}
+
+
 def _commit_records(
     records: list[dict[str, object]], *, source_url: str, detail: bool, generation: int | None
 ) -> tuple[int, list[str]]:
@@ -519,8 +531,9 @@ def _commit_records(
         return 0, []
     changed_names: list[str] = []
     with db.session_scope() as s:
+        locked = _lock_records(s, list(seen))
         for name, record in clean_records:
-            row = s.get(CanonicalToolCache, name)
+            row = locked.get(name)
             existing_is_detail = bool(row and is_tool_detail_url(row.source_url))
             if row is None:
                 row = CanonicalToolCache(tool_name=name)
@@ -631,8 +644,9 @@ def publish_snapshot_stage(s: Session, generation: int, expected_count: int) -> 
         raise ValueError(msg)
     now = utcnow()
     fresh = SEARCH_FRESH_SECONDS
+    locked = _lock_records(s, [item.tool_name for item in staged])
     for item in staged:
-        row = s.get(CanonicalToolCache, item.tool_name)
+        row = locked.get(item.tool_name)
         existing_is_detail = bool(row and is_tool_detail_url(row.source_url))
         if row is None:
             row = CanonicalToolCache(tool_name=item.tool_name)

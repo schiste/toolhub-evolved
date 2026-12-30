@@ -786,3 +786,23 @@ def test_backfill_status_flags_stops_at_a_refused_batch_instead_of_the_deploy():
             canonical_tools.db, "session_scope", _raise_session_scope
         )
         assert canonical_tools.backfill_status_flags() == 0
+
+
+def test_lock_records_uses_one_ordered_lock_for_overlapping_batches(monkeypatch):
+    from sqlalchemy.dialects import mysql
+    from sqlalchemy.orm import Session
+
+    queries = []
+    original = Session.scalars
+
+    def capture(session, statement, *args, **kwargs):
+        queries.append(str(statement.compile(dialect=mysql.dialect())))
+        return original(session, statement, *args, **kwargs)
+
+    monkeypatch.setattr(Session, "scalars", capture)
+    _, changed = canonical_tools._commit_records(
+        [{"name": "zulu"}, {"name": "alpha"}], source_url="listing", detail=False, generation=None
+    )
+    assert changed == ["zulu", "alpha"]
+    assert len(queries) == 1
+    assert "ORDER BY" in queries[0] and queries[0].endswith(".tool_name FOR UPDATE")

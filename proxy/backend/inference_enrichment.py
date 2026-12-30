@@ -1026,7 +1026,7 @@ def record(session: Session, candidate: Candidate, outcome: Outcome, *, model: s
     about this tool now", and a history of superseded guesses is not evidence of
     anything -- the source it was read from is already gone by then.
     """
-    row = session.get(ToolInference, candidate.tool_name)
+    row = session.get(ToolInference, candidate.tool_name, with_for_update=True, populate_existing=True)
     if row is None:
         row = ToolInference(tool_name=candidate.tool_name)
         session.add(row)
