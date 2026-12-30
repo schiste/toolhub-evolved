@@ -15,6 +15,7 @@
  * here is where" and then gets out of the way. A field a maintainer published
  * carries no mark at all, which is the common case and should stay silent.
  */
+import { isJsonArray, isJsonRecord } from "../core/json.js";
 import { esc } from "../core/dom.js";
 import { t } from "../core/i18n.js";
 
@@ -35,6 +36,7 @@ const TOOLINFO_SOURCES = new Set(["official_toolhub", "official_toolinfo", "self
  * reviewed correction is no more a maintainer's toolinfo.json than a wiki page
  * is. Saying so plainly is what keeps the mark honest for both.
  */
+/** @type {Record<string,()=>string>} */
 const DERIVED_LABELS = {
 	wikimedia_user_script: () => t("sourceMark.userScript", "read from the wiki page beside the script"),
 	wiki_gadget_definition: () => t("sourceMark.gadget", "read from the wiki's gadget definition"),
@@ -56,6 +58,7 @@ const DERIVED_LABELS = {
  * from source code that was never opened, which is exactly the confusion the
  * mark exists to prevent.
  */
+/** @type {Record<string,()=>string>} */
 const INFERENCE_LANE_LABELS = {
 	gadget: () => t("sourceMark.inferenceGadget", "read off the gadget's own description by a language model")
 };
@@ -71,8 +74,9 @@ const INFERENCE_LANE_LABELS = {
  * @param {unknown} rows
  */
 function effectiveRow(rows) {
-	if (!Array.isArray(rows) || rows.length === 0) return null;
-	return rows.find((row) => row && row.effective) || rows[0];
+	if (!isJsonArray(rows)) return null;
+	const records = rows.filter(isJsonRecord);
+	return records.find((row) => row.effective === true) ?? records[0];
 }
 
 /**
@@ -83,12 +87,12 @@ function effectiveRow(rows) {
  * marking it would put a footnote on most of the catalogue.
  *
  * @param {string} field toolinfo field name, e.g. `user_docs_url`
- * @param {Record<string, any> | null | undefined} projection
+ * @param {Tool["catalogProjection"]} projection
  * @returns {string}
  */
 export function sourceMark(field, projection) {
 	const provenance = projection?.provenance;
-	if (!provenance || typeof provenance !== "object") return "";
+	if (!isJsonRecord(provenance)) return "";
 	return markFor(effectiveRow(provenance[field]));
 }
 
@@ -107,33 +111,33 @@ export function sourceMark(field, projection) {
  *
  * @param {string} field toolinfo field name, e.g. `keywords`
  * @param {unknown} value the single displayed value
- * @param {Record<string, any> | null | undefined} projection
+ * @param {Tool["catalogProjection"]} projection
  * @returns {string}
  */
 export function valueMark(field, value, projection) {
 	const provenance = projection?.provenance;
-	if (!provenance || typeof provenance !== "object") return "";
+	if (!isJsonRecord(provenance)) return "";
 	const rows = provenance[field];
-	if (!Array.isArray(rows)) return "";
+	if (!isJsonArray(rows)) return "";
 	const wanted = String(value ?? "")
 		.trim()
 		.toLowerCase();
 	if (!wanted) return "";
 	const row = rows.find(
 		(candidate) =>
-			candidate &&
-			candidate.effective &&
+			isJsonRecord(candidate) &&
+			candidate.effective === true &&
 			String(candidate.value ?? "")
 				.trim()
 				.toLowerCase() === wanted
 	);
-	return markFor(row);
+	return isJsonRecord(row) ? markFor(row) : "";
 }
 
 /**
  * Render the footnote for one provenance row, or "" when it is a maintainer's.
  *
- * @param {Record<string, any> | null | undefined} row
+ * @param {Record<string,unknown> | null | undefined} row
  */
 function markFor(row) {
 	const source = row && typeof row.source === "string" ? row.source : "";
@@ -143,9 +147,11 @@ function markFor(row) {
 	// future transcribing source that recorded one would otherwise inherit a
 	// sentence about a language model that never ran.
 	const lane = source === "llm_inference" && row && typeof row.lane === "string" ? row.lane : "";
-	const describe =
-		/** @type {Record<string, () => string>} */ (INFERENCE_LANE_LABELS)[lane] ||
-		/** @type {Record<string, () => string>} */ (DERIVED_LABELS)[source];
+	const describe = Object.hasOwn(INFERENCE_LANE_LABELS, lane)
+		? INFERENCE_LANE_LABELS[lane]
+		: Object.hasOwn(DERIVED_LABELS, source)
+			? DERIVED_LABELS[source]
+			: undefined;
 	const origin = describe ? describe() : source;
 	const label = t("sourceMark.aria", "Not from a toolinfo.json: $1", origin);
 	return `<sup class="source-mark" role="note" title="${esc(label)}" aria-label="${esc(label)}">†</sup>`;

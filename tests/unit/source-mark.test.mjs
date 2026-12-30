@@ -165,3 +165,17 @@ test("a lane on a transcribing source does not borrow the inference wording", ()
 	assert.match(html, /wiki page beside the script/);
 	assert.doesNotMatch(html, /language model/);
 });
+
+test("source marks use explicit booleans and own label keys", () => {
+	assert.equal(
+		valueMark("keywords", "x", {
+			provenance: { keywords: [{ value: "x", effective: "false", source: "llm_inference" }] }
+		}),
+		""
+	);
+	assert.match(sourceMark("user_docs_url", projectionFor("__proto__")), /__proto__/);
+	assert.match(
+		sourceMark("user_docs_url", projectionFor("llm_inference", { lane: "constructor" })),
+		/language model/
+	);
+});

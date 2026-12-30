@@ -63,7 +63,7 @@ export const wikiShort = (a) =>
 				: t("labels.wikiCount", "$1 {{PLURAL:$2|wiki|wikis}}", fmt(a.length), a.length);
 /**
  * @param {Tool} t
- * @param {{ limit?: number | null; empty?: string; projection?: Record<string, any> | null }} [opts]
+ * @param {{ limit?: number | null; empty?: string; projection?: Tool["catalogProjection"] }} [opts]
  *   `projection` carries the per-value provenance that marks an inferred
  *   keyword. Omitting it renders no marks at all, which is the honest answer
  *   for a caller that cannot tell the sources apart.
