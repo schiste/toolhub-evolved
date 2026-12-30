@@ -1,4 +1,3 @@
-{"module":"proxy.backend.write_persistence","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mo4ck6exvj6oiasu63ivanuv3e","file":"proxy/backend/write_persistence.py"}
 {"module":"proxy.backend.write_persistence","symbol":"CrawlerUrl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2xs37pncfycaeofadccyclhx3q","file":"proxy/backend/write_persistence.py"}
 {"module":"proxy.backend.write_persistence","symbol":"CrawlerUrl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:akdwra7bk4elx6spmzvd7g2m44","file":"proxy/backend/write_persistence.py"}
 {"module":"proxy.backend.write_persistence","symbol":"Favorite","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ax6aka4zhegwt6rtkg5z7dhcme","file":"proxy/backend/write_persistence.py"}
@@ -9,6 +8,7 @@
 {"module":"proxy.backend.write_persistence","symbol":"SOURCE_OFFICIAL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5lutoanhih555uxbvgiaaflcwu","file":"proxy/backend/write_persistence.py"}
 {"module":"proxy.backend.write_persistence","symbol":"SYNC_LOCAL_FALLBACK","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:gqxwsszmwmvcjwxcdhwpyft62y","file":"proxy/backend/write_persistence.py"}
 {"module":"proxy.backend.write_persistence","symbol":"SYNC_OFFICIAL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lmmwbv56roqe2xlcerrn4yjiz4","file":"proxy/backend/write_persistence.py"}
+{"module":"proxy.backend.write_persistence","symbol":"TYPE_CHECKING","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xiteqdifzdbnbdms5ubwfo5ufu","file":"proxy/backend/write_persistence.py"}
 {"module":"proxy.backend.write_persistence","symbol":"ToolList","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nvhiopxuqokfgpx2r7siroendq","file":"proxy/backend/write_persistence.py"}
 {"module":"proxy.backend.write_persistence","symbol":"ToolList","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ocmntjtgz72tgxruyvs4y642ru","file":"proxy/backend/write_persistence.py"}
 {"module":"proxy.backend.write_persistence","symbol":"ToolOverlay","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:b5qrk2g6jszo3jaxfatbojpfoy","file":"proxy/backend/write_persistence.py"}

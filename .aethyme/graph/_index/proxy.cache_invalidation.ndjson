@@ -1,4 +1,3 @@
-{"module":"proxy.cache_invalidation","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7qekhcamyydemfb5wex6q4vjzy","file":"proxy/cache_invalidation.py"}
 {"module":"proxy.cache_invalidation","symbol":"RECENT_INVALIDATION_URL","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:4qziqhqxziun4hnayh4t43etbe","file":"proxy/cache_invalidation.py"}
 {"module":"proxy.cache_invalidation","symbol":"TIMEOUT","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:egmodanp6a6yteakcxchlg57se","file":"proxy/cache_invalidation.py"}
 {"module":"proxy.cache_invalidation","symbol":"UA","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:gfh6iyvpp6ppa6besfubvv4sqi","file":"proxy/cache_invalidation.py"}
