@@ -568,3 +568,26 @@ def test_an_unusable_summary_still_records_the_run(tmp_path, label, written):
     with db.session_scope() as session:
         row = session.query(JobRun).filter(JobRun.job_name == "crawler").one()
     assert row.summary is None, label
+
+
+def test_snapshot_bounds_rows_per_worker_before_loading_summaries():
+    from sqlalchemy import event
+
+    names = ("crawler", "people-reconcile")
+    with db.session_scope() as session:
+        for name in names:
+            for minute in range(workers.RECENT_RUNS + 3):
+                _run(session, name, minutes_ago=minute, succeeded=minute >= workers.RECENT_RUNS,
+                     summary={"large": "x" * 8192})
+
+    with db.session_scope() as session:
+        loaded = []
+        event.listen(session, "loaded_as_persistent", lambda _s, row: loaded.append(row))
+        payload = workers.snapshot(session)
+        assert len(loaded) == len(names) * workers.RECENT_RUNS
+        assert all("summary" not in vars(row) and "finished_at" not in vars(row) for row in loaded)
+        for name in names:
+            result = _worker(payload, name)
+            assert result["lastSuccessAt"]
+            assert len(result["recentRuns"]) == workers.RECENT_RUNS
+            assert not any(run["succeeded"] for run in result["recentRuns"])

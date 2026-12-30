@@ -1320,3 +1320,42 @@ No change to paced revision, identity, gadget or registry requests, validated re
 - Four workers now resolve distinct tool names and restore input order, including independent copies for duplicate names. A failed detail read releases its unused private projection. Generation changes prevent new queued work under another identity. Distinct cold names still need both detail and projection reads under existing API contracts. The selection preserves related artifacts and partial failures.
 - The first failed section starts a shared home fallback. Live data retains priority. Featured and recent summaries share one 250 ms window. API docs start catalog discovery with the client module and the legacy members route starts its existing stylesheet before dispatch settles. Six fixed public routes start reads in the shell. Tests prove early dispatch, single consumption across aliases, overlap before release, cancellation and no additional reads with complete seeds.
 - The integrated run passed 167 focused and 1,725 total unit tests (95.03% lines, 84.19% branches), the strict shell policy check, 45 build tests, 42 source and 16 packed browser tests. Linked 34 production modules. Types, lint, dependency, spelling, formatting, duplicate and size checks passed. Diff review preserved route paths, wire data, stale result checks and mutation ordering.
+
+### Wave 4 — #6 Over-fetching and payload size
+
+#### Phase A — Worker history, digest, graph and migration reads at 9ad6b6e
+
+- `proxy/backend/workers.py:259–265` reads every retained run, including the summary JSON and finish timestamp, before discarding all but ten per worker. Rank by start time and id within each job and select only the overview fields. Keep the last success aggregate over all retained history and leave the bounded detail endpoint intact.
+- `proxy/backend/digest_repository.py:29,67,89` fetches all rendered formats even for the archive and all subscription fields for account displays. Select archive, feed, detail and subscription fields separately and reject implicit loads. Preserve full RSS HTML and visible statuses. `digests.py:520` needs only names and source records for edition facts.
+- `proxy/backend/graph_enrichment.py:80,170,176` loads whole source, canonical and discovery rows for name, payload and dates. Narrow the reads without touching locked write models or changing source order.
+- `proxy/migrate.py:1220` loads every legacy column into a second list before grouping. Select only required and available optional columns using schema inspection, retain row order and stream into groups. Old installations and the test at `tests/proxy/test_migrate.py:703` lack some current evidence fields.
+- No GraphQL, SSR or findMany repository layer was found. Check direct SQL wildcards, ORM-to-response shortcuts and selected heavy query sites. Preserve public paging, full account exports, write-side entity loads and intentionally requested detail fields.
+
+#### Phase A — Catalog request paths under proxy/backend
+
+- `catalog_read.py:67,76–93,262–265` loads cursor queues and diagnostics for status, and a complete cache entity for detail. Select scalar state and an error flag, name and record. `canonical_tools.py:825,854–878` fetches duplicate JSON and search indexes for up to 5,000 results. Load only serializer inputs.
+- `community_search.py:192,263–283` hydrates duplicated catalog data and private relationship evidence. Narrow both candidate paths without changing visibility or rank. `catalog_projection.py:1345–1348` and `tool_assets.py:398` load extra text and unused metadata. Check version before asset lookup and preserve path checks.
+- `skill_snapshots.py:283,289,381` and `catalog_read.py:383–388` fetch analysis data or every published artifact for one id. Project manifest inputs and filter before enrichment, retaining exact equality and publication checks.
+- `catalog_facets.py:147–172` drops excess values after transfer. Rank by count and value in SQL, preserving the per-field cap of 50. `tool_facets.py:166` and `list_revisions.py:142` should omit unused provenance and retry information.
+- `tool_repository.py:25,59,150` loads owner ids, moderation notes and error fields for public health, media and signal responses. Restrict serializer inputs. `tool_summaries.py:229,252–281` and `api_cache.py:171,216,234` load expired bodies or raw errors before returning misses. Filter at read time while preserving strict expiry, stale and local behavior.
+- `home_payload.py:107–115,141` discards a duplicate total and replica status read. Load only the ordered cards and retain the original independent archived-inclusive count.
+
+#### Phase A — Browser under public_html
+
+- `lib/molecules/health-popover-lazy.js:37–66,102–108` schedules full summaries for up to 50 closed cards at idle. Request detail on disclosure and keep accessible keyboard access, retry and detached-node safety.
+- `views/home.js:245–259,435–437,472–540` requests summaries for non-card recent links and off-grid tools. Rank first and enrich the union of visible grids in one window without altering other views.
+- `lib/core/list-catalog.js:12,33` and `tool-normalizer.js:522–533` insert complete tools into the global index for counts and editor suggestions. Project list metadata and candidate titles while preserving overlays.
+- `lib/core/store.js:243–251` and `views/home.js:119–126,320` retain duplicate diagnostics and evidence for up to 600 personal tools. Keep card and quick-view inputs and measure serialized bytes. Preserve legacy reads and account scope. Existing list detail requests require projection and canonical information unavailable together from the compact endpoint. Exclude hover prefetch, full detail and signed-in exports.
+
+#### Phase A — Account and people reads under proxy/backend
+
+- `user_repository.py:43–96` loads OAuth tokens for a presence check and unnecessary metadata for export. Use existence and exact export fields. `account_linking.py:83,100,147` reads binding evidence and counts an entire set for availability. Project summaries and use existence.
+- `account_directory.py:87–105,187–234` and `people_directory.py:143,274,328,416–424` repeat full entity selections in counts and listings. Select grouping keys and public fields. `people_read.py:171,260,294` reads unneeded raw evidence and error fields. Preserve trust predicates and ordering.
+- `people_index.py:1674–1703,1907–1937,2078–2139` repeats aggregate counts and reads private profile text before filtering. Move visibility into SQL. Page the distinct resolved and candidate name union before hydration, retaining exact binary order and ambiguous-name exclusions. `people_index.py:2170–2181` and `profile_repository.py:48,62,114,143,152` should only load the tool, asset and script columns used. Unneeded ORM loads do not imply those fields were sent to clients.
+- `proxy/backend/catalog_read.py:163,218,231` defaults to full search records plus facets. `public_html/lib/core/home-data.js:90,91`, `list-catalog.js:32`, `author-index.js:37` and `similarity.js:6` need compact fields without facets. Verify title, identity, ranking and overlays against the compact model before changing reads.
+
+#### Phases B and C — Worker, digest, migration and graph reads
+
+- The initial Python payload check identified eight sites including a Flask session false positive. Refined it with a control and negative fixtures for SQL wildcards, ORM response bindings and broad reads. CI runs the check without site imports.
+- Rank worker run keys in SQL before loading ten results per job. Compute the most recent success over all history. Load the digest fields for archive, RSS, detail and subscriptions separately and raise on accidental deferred reads. Select only record inputs for graph and digest enrichment. Project known legacy evidence columns present on the installation, retaining required keys and ordering.
+- Phase D — 262 focused tests passed. Worker and digest modules reached full branch and statement coverage here. Two unchanged graph paths were outside this subset. The gate passed in 0.93 seconds, as did formatting, lint, five type checks and duplication checks. Register the SQLAlchemy raiseload option for spelling. Reviewed response fields, status filters, ordering and error propagation. No public contract or mutation changes. Full coverage remains a CI requirement.

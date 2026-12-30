@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, select
+from sqlalchemy.orm import load_only
 
 from backend import config, job_catalog, job_runs
 from backend.models import JobRun, utcnow
@@ -255,13 +256,34 @@ def snapshot(session: Session) -> _Snapshot:
     latest: dict[str, JobRun] = {}
     history: dict[str, list[JobRun]] = {}
     if names:
-        rows = session.execute(
-            select(JobRun).where(JobRun.job_name.in_(names)).order_by(JobRun.started_at.desc(), JobRun.id.desc())
-        ).scalars()
+        # Rank only keys. The overview never needs the JSON summaries.
+        order = (JobRun.started_at.desc(), JobRun.id.desc())
+        ranked = (
+            select(
+                JobRun.id,
+                func.row_number().over(partition_by=JobRun.job_name, order_by=order).label("position"),
+            )
+            .where(JobRun.job_name.in_(names))
+            .subquery()
+        )
+        rows = session.scalars(
+            select(JobRun)
+            .join(ranked, ranked.c.id == JobRun.id)
+            .where(ranked.c.position <= RECENT_RUNS)
+            .options(
+                load_only(
+                    JobRun.job_name,
+                    JobRun.started_at,
+                    JobRun.succeeded,
+                    JobRun.exit_code,
+                    JobRun.duration_seconds,
+                    raiseload=True,
+                )
+            )
+            .order_by(*order)
+        )
         for row in rows:
-            entries = history.setdefault(row.job_name, [])
-            if len(entries) < RECENT_RUNS:
-                entries.append(row)
+            history.setdefault(row.job_name, []).append(row)
             latest.setdefault(row.job_name, row)
     last_success = dict(
         session.execute(
