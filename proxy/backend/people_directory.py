@@ -22,10 +22,9 @@ from backend.models import (
     UnresolvedAttributionEvidence,
     utcnow,
 )
-from backend.people_index import (
+from backend.people_read import (
     IDENTIFIER_HANDLE,
     IDENTIFIER_STABLE,
-    PERSON_REL_CATALOG_ACTOR,
     PUBLIC_HANDLE_NAMESPACES,
     PUBLIC_ROLES,
     DirectoryPage,
@@ -42,7 +41,7 @@ from backend.people_index import (
     _person_base_payload,
     _public_identity_clause,
 )
-from backend.sync import AUTHOR_CLAIM_STALE, AUTHOR_CLAIM_VERIFIED
+from backend.sync import AUTHOR_CLAIM_STALE, AUTHOR_CLAIM_VERIFIED, PERSON_REL_CATALOG_ACTOR
 
 if TYPE_CHECKING:
     from datetime import datetime

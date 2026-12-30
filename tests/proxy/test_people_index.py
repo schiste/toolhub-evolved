@@ -127,6 +127,7 @@ def test_public_handle_owners_exclude_handle_only_people():
         people_index.ensure_person(session, display_name="Ghost", wiki_username="Ghost", source="test")
 
         assert people_index._unique_public_handle_owners(session, {"ghost"}) == {}  # noqa: SLF001
+        assert people_index.public_identity_ids(session) == set()
 
 
 def test_candidate_projections_skip_existing_relationships_and_tools_outside_the_page():
@@ -1080,3 +1081,21 @@ def test_normalized_identifiers_preserve_link_policy(identity, reason):
         rows = people_index.replace_source_evidence(s, "toolx", "sourcex", [identity])
         assert len(rows) == 1
         assert rows[0].evidence_payload["identityResolution"]["reason"] == reason
+
+
+def test_directory_compatibility_entry_points_delegate_to_the_live_reader(monkeypatch):
+    from backend import people_directory
+
+    query = people_index.PeopleDirectoryQuery(query="Casey", page_size=3)
+    assert isinstance(query, people_directory.PeopleDirectoryQuery)
+    with db.session_scope() as session:
+        calls = []
+
+        def search(s, request):
+            calls.append((s, request))
+            return {"results": []}
+
+        monkeypatch.setattr(people_directory, "search_people_directory", search)
+        assert people_index.search_people_directory(session, query) == {"results": []}
+        assert people_index.find_people(session, "Casey", limit=3) == []
+        assert calls == [(session, query), (session, query)]
