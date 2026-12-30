@@ -15,7 +15,16 @@ from urllib.parse import urlencode
 
 from sqlalchemy import func, select
 
-from backend import activity_policy, api_cache, cache_json, catalog_facets, db, list_revisions, paging, skill_snapshots
+from backend import (
+    activity_policy,
+    api_cache,
+    cache_json,
+    catalog_contracts,
+    catalog_facets,
+    db,
+    list_revisions,
+    skill_snapshots,
+)
 from backend.canonical_tools import search_order, search_predicate
 from backend.catalog_facets import STATUS_VALUES, selected_statuses, status_predicate
 from backend.models import CanonicalToolCache, CatalogFacetValue, ToolCatalogSyncState, utcnow
@@ -27,13 +36,13 @@ if TYPE_CHECKING:
     from sqlalchemy.sql import Select
 
 STATE_KEY = "official_catalog"
-MAX_PAGE_SIZE = paging.MAX_PAGE_SIZE
-MAX_PAGE_NUMBER = paging.MAX_PAGE_NUMBER
-DEFAULT_PAGE_SIZE = 20
+MAX_PAGE_SIZE = catalog_contracts.MAX_PAGE_SIZE
+MAX_PAGE_NUMBER = catalog_contracts.MAX_PAGE_NUMBER
+DEFAULT_PAGE_SIZE = catalog_contracts.DEFAULT_PAGE_SIZE
 FACET_FIELDS = catalog_facets.FACET_FIELDS
 MIN_FUZZY_TERM_LENGTH = 5
 FUZZY_IDENTITY_RANK = 3
-ARTIFACTS_PATH = "/v1/catalog/artifacts/"
+ARTIFACTS_PATH = catalog_contracts.ARTIFACTS_PATH
 
 
 def _int(value: str | float | None, default: int, *, minimum: int = 1, maximum: int = MAX_PAGE_SIZE) -> int:

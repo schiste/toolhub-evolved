@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """OpenAPI contract for request-safe public catalog reads."""
 
-from backend import catalog_read, facet_names
+from backend import catalog_contracts, facet_names
 
 BASE_PATH = "/v1/catalog"
 JSON_OBJECT = {"type": "object"}
@@ -28,15 +28,20 @@ def _read(operation: str, summary: str, model: dict, parameters: tuple = (), *, 
 
 PAGING = (
     _query(
-        "page", "integer", "Page number, starting at one.", minimum=1, default=1, maximum=catalog_read.MAX_PAGE_NUMBER
+        "page",
+        "integer",
+        "Page number, starting at one.",
+        minimum=1,
+        default=1,
+        maximum=catalog_contracts.MAX_PAGE_NUMBER,
     ),
     _query(
         "page_size",
         "integer",
         "Records per page.",
         minimum=1,
-        default=catalog_read.DEFAULT_PAGE_SIZE,
-        maximum=catalog_read.MAX_PAGE_SIZE,
+        default=catalog_contracts.DEFAULT_PAGE_SIZE,
+        maximum=catalog_contracts.MAX_PAGE_SIZE,
     ),
 )
 SEARCH_FILTERS = (
@@ -83,7 +88,7 @@ PATHS = {
         (_path("name", "Exact tool name."),),
         named=True,
     ),
-    catalog_read.ARTIFACTS_PATH: _read(
+    catalog_contracts.ARTIFACTS_PATH: _read(
         "searchArtifacts",
         "Browse approved public artifact snapshots, including skills without a linked Toolhub record.",
         {"$ref": "#/components/schemas/ArtifactPage"},
@@ -97,7 +102,7 @@ PATHS = {
             _query("compatibility", "string", "Filter by authored compatibility."),
         ),
     ),
-    f"{catalog_read.ARTIFACTS_PATH}{{artifact_id}}/": _read(
+    f"{catalog_contracts.ARTIFACTS_PATH}{{artifact_id}}/": _read(
         "getArtifact",
         "Read an approved public artifact snapshot.",
         ARTIFACT,
