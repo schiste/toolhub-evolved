@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import delete, func, select
 
 from backend.models import ActivityRow, CrawlerUrl, Favorite, ToolList, ToolOverlay, ToolRecord, utcnow
+from backend.mutation_lease import MutationConflictError
 from backend.sync import SOURCE_LOCAL, SYNC_LOCAL_DRAFT
 
 if TYPE_CHECKING:
@@ -35,6 +36,18 @@ def replace_favorites(s: Session, uid: int, names: list[str]) -> None:
 
 
 def replace_lists(s: Session, uid: int, rows: list[dict[str, object]]) -> None:
+    ids = [str(row["client_id"]) for row in rows]
+    if (
+        len(set(ids)) != len(ids)
+        or s.scalar(
+            select(ToolList.user_id)
+            .where(ToolList.client_id.in_(ids), ToolList.user_id != uid)
+            .limit(1)
+            .with_for_update()
+        )
+        is not None
+    ):
+        raise MutationConflictError
     s.execute(delete(ToolList).where(ToolList.user_id == uid))
     s.add_all([ToolList(user_id=uid, created_by_user_id=uid, **row) for row in rows])
 

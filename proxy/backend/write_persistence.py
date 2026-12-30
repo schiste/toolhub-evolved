@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 
 from backend import write_policy
 from backend.models import CrawlerUrl, Favorite, ToolList, ToolOverlay, ToolRecord, User, utcnow
+from backend.mutation_lease import MutationConflictError
 from backend.sync import (
     REVIEW_OPEN,
     REVIEW_PENDING,
@@ -88,6 +89,14 @@ def store_tool_overlay_fallback(  # noqa: PLR0913, PLR0917 - the adapter keeps p
     return row
 
 
+def check_list_owner(s: Session, uid: int, client_id: str, *, creating: bool = False) -> ToolList | None:
+    """Reject conflicts on the globally unique list client ID."""
+    row = s.get(ToolList, client_id, with_for_update=True, populate_existing=True)
+    if row is not None and (row.user_id != uid or (creating and row.sync_status == SYNC_OFFICIAL)):
+        raise MutationConflictError
+    return row
+
+
 def store_list_row(  # noqa: PLR0913 - lifecycle metadata is explicit at this boundary
     s: Session,
     user: User,
@@ -99,7 +108,7 @@ def store_list_row(  # noqa: PLR0913 - lifecycle metadata is explicit at this bo
     toolhub_body: object | None = None,
 ) -> ToolList:
     """Persist the common official/local lifecycle for one list row."""
-    row = s.get(ToolList, fields["client_id"])
+    row = check_list_owner(s, user.id, fields["client_id"])
     if row is None:
         row = ToolList(
             client_id=fields["client_id"],
@@ -108,7 +117,6 @@ def store_list_row(  # noqa: PLR0913 - lifecycle metadata is explicit at this bo
             title=fields["title"],
         )
         s.add(row)
-    row.user_id = user.id
     row.created_by_user_id = row.created_by_user_id or user.id
     row.title = fields["title"]
     row.description = fields["description"]

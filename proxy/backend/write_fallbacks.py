@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import or_, select
 
 from backend.models import CrawlerUrl, Favorite, ToolList, ToolOverlay, ToolRecord, User
+from backend.sync import SYNC_OFFICIAL
 
 if TYPE_CHECKING:
     from sqlalchemy import ScalarResult
@@ -52,6 +53,7 @@ def urls_for_deletion(s: Session, user: User, url_id: int) -> ScalarResult[Crawl
 def active_tool(s: Session, user: User, clean_name: str) -> ToolRecord | None:
     return s.execute(
         select(ToolRecord).where(
+            ToolRecord.sync_status != SYNC_OFFICIAL,
             ToolRecord.tool_name == clean_name,
             ToolRecord.user_id == user.id,
             ToolRecord.deleted_at.is_(None),
@@ -62,6 +64,7 @@ def active_tool(s: Session, user: User, clean_name: str) -> ToolRecord | None:
 def active_overlay(s: Session, user: User, clean_name: str, overlay_kind: str) -> ToolOverlay | None:
     return s.execute(
         select(ToolOverlay).where(
+            ToolOverlay.sync_status != SYNC_OFFICIAL,
             ToolOverlay.kind == overlay_kind,
             ToolOverlay.tool_name == clean_name,
             ToolOverlay.user_id == user.id,
@@ -73,6 +76,7 @@ def active_overlay(s: Session, user: User, clean_name: str, overlay_kind: str) -
 def active_list(s: Session, user: User, client_id: str) -> ToolList | None:
     return s.execute(
         select(ToolList).where(
+            ToolList.sync_status != SYNC_OFFICIAL,
             ToolList.client_id == client_id,
             ToolList.user_id == user.id,
             ToolList.deleted_at.is_(None),
@@ -83,6 +87,7 @@ def active_list(s: Session, user: User, client_id: str) -> ToolList | None:
 def enabled_url(s: Session, user: User, local_id: int) -> CrawlerUrl | None:
     return s.execute(
         select(CrawlerUrl).where(
+            CrawlerUrl.sync_status != SYNC_OFFICIAL,
             CrawlerUrl.id == local_id,
             CrawlerUrl.user_id == user.id,
             CrawlerUrl.enabled.is_(True),
@@ -92,5 +97,7 @@ def enabled_url(s: Session, user: User, local_id: int) -> CrawlerUrl | None:
 
 def favorite(s: Session, user: User, name: str) -> Favorite | None:
     return s.execute(
-        select(Favorite).where(Favorite.user_id == user.id, Favorite.tool_name == name)
+        select(Favorite).where(
+            Favorite.sync_status != SYNC_OFFICIAL, Favorite.user_id == user.id, Favorite.tool_name == name
+        )
     ).scalar_one_or_none()
