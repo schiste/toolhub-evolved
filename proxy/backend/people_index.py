@@ -1354,15 +1354,18 @@ def replace_source_evidence(
         method = _clean(observation.get("method"), 64)
         evidence_key = _clean(observation.get("evidence_key"), 255)
         display_name = _clean(observation.get("display_name"))
-        has_identity = bool(
-            _clean(observation.get("toolhub_user_id"), 64)
-            or _clean(observation.get("wikimedia_global_user_id"), 64)
-            or _clean(observation.get("toolforge_uid_number"), 64)
-            or _clean(observation.get("toolhub_username"))
-            or _clean(observation.get("toolforge_username"))
-            or _clean(observation.get("wiki_username"))
-            or observation.get("authenticated_claim")
-        )
+        toolhub_user_id = _clean(observation.get("toolhub_user_id"), 64)
+        wikimedia_global_user_id = _clean(observation.get("wikimedia_global_user_id"), 64)
+        toolforge_uid_number = _clean(observation.get("toolforge_uid_number"), 64)
+        toolhub_username = _clean(observation.get("toolhub_username"))
+        toolforge_username = _clean(observation.get("toolforge_username"))
+        wiki_username = _clean(observation.get("wiki_username"))
+        stable = bool(toolhub_user_id or wikimedia_global_user_id)
+        handle = bool(toolhub_username or toolforge_username or wiki_username)
+        authenticated = bool(observation.get("authenticated_claim"))
+        # A Toolforge UID identifies an account, but by itself does not
+        # qualify for the policy's stable-identifier auto-link.
+        has_identity = stable or handle or authenticated or bool(toolforge_uid_number)
         corroborated = (
             corroborated_handle_person(s, tool_name=clean_tool, display_name=display_name, source=source)
             if not has_identity and display_name
@@ -1387,27 +1390,20 @@ def replace_source_evidence(
         person = corroborated or ensure_person(
             s,
             display_name=display_name,
-            toolhub_user_id=_clean(observation.get("toolhub_user_id"), 64),
-            wikimedia_global_user_id=_clean(observation.get("wikimedia_global_user_id"), 64),
-            toolforge_uid_number=_clean(observation.get("toolforge_uid_number"), 64),
-            toolhub_username=_clean(observation.get("toolhub_username")),
-            toolforge_username=_clean(observation.get("toolforge_username")),
-            wiki_username=_clean(observation.get("wiki_username")),
+            toolhub_user_id=toolhub_user_id,
+            wikimedia_global_user_id=wikimedia_global_user_id,
+            toolforge_uid_number=toolforge_uid_number,
+            toolhub_username=toolhub_username,
+            toolforge_username=toolforge_username,
+            wiki_username=wiki_username,
             source=source,
             checked_at=observation.get("checked_at"),
             display_scope=display_scope,
         )
         identity_decision = people_policy.decide_identity_link(
-            same_stable_identifier=bool(
-                _clean(observation.get("toolhub_user_id"), 64)
-                or _clean(observation.get("wikimedia_global_user_id"), 64)
-            ),
-            structured_handle=bool(
-                _clean(observation.get("toolhub_username"))
-                or _clean(observation.get("toolforge_username"))
-                or _clean(observation.get("wiki_username"))
-            ),
-            authenticated_claim=bool(observation.get("authenticated_claim")),
+            same_stable_identifier=stable,
+            structured_handle=handle,
+            authenticated_claim=authenticated,
             corroborated_handle=corroborated is not None,
         )
         rows.append(

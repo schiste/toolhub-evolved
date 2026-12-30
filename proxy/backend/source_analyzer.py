@@ -837,7 +837,7 @@ def _scan_pyproject_toml(findings: dict[tuple[str, str], Finding], source_file: 
         data = tomllib.loads(source_file.content)
     except tomllib.TOMLDecodeError:
         return
-    project = data.get("project") if isinstance(data, dict) else {}
+    project = data.get("project")
     if isinstance(project, dict):
         for requirement in project.get("dependencies") or []:
             name = _requirement_name(str(requirement))
@@ -908,7 +908,7 @@ def _scan_pyproject_toml(findings: dict[tuple[str, str], Finding], source_file: 
         path=source_file.path,
         content=source_file.content,
         ecosystem="cargo",
-        mapping=data.get("dependencies") if isinstance(data, dict) else None,
+        mapping=data.get("dependencies"),
         category="runtime",
         reason="Declared Cargo runtime dependency.",
         confidence=0.92,
@@ -918,7 +918,7 @@ def _scan_pyproject_toml(findings: dict[tuple[str, str], Finding], source_file: 
         path=source_file.path,
         content=source_file.content,
         ecosystem="cargo",
-        mapping=data.get("dev-dependencies") if isinstance(data, dict) else None,
+        mapping=data.get("dev-dependencies"),
         category="development",
         reason="Declared Cargo development dependency.",
         confidence=0.78,
@@ -935,7 +935,7 @@ def _scan_pipfile(findings: dict[tuple[str, str], Finding], source_file: SourceF
         path=source_file.path,
         content=source_file.content,
         ecosystem="pypi",
-        mapping=data.get("packages") if isinstance(data, dict) else None,
+        mapping=data.get("packages"),
         category="runtime",
         reason="Declared Pipfile runtime dependency.",
         confidence=0.9,
@@ -945,7 +945,7 @@ def _scan_pipfile(findings: dict[tuple[str, str], Finding], source_file: SourceF
         path=source_file.path,
         content=source_file.content,
         ecosystem="pypi",
-        mapping=data.get("dev-packages") if isinstance(data, dict) else None,
+        mapping=data.get("dev-packages"),
         category="development",
         reason="Declared Pipfile development dependency.",
         confidence=0.76,
@@ -1115,7 +1115,7 @@ def _scan_toml_lock_packages(
         data = tomllib.loads(source_file.content)
     except tomllib.TOMLDecodeError:
         return
-    packages = data.get("package") if isinstance(data, dict) else None
+    packages = data.get("package")
     for package in packages if isinstance(packages, list) else []:
         if not isinstance(package, dict):
             continue

@@ -1065,3 +1065,18 @@ def test_unresolved_attribution_disappears_on_tool_retirement():
         assert summary["unresolvedAttributions"][0]["label"] == "Ada"
         people_index.retire_tool_relationships(session, "tool")
         assert people_index.public_people_summary(session, "tool")["unresolvedAttributions"] == []
+
+
+@pytest.mark.parametrize(
+    ("identity", "reason"),
+    [
+        ({"toolhub_user_id": 42, "wiki_username": " Casey "}, "same_stable_identifier"),
+        ({"toolhub_user_id": "  ", "wiki_username": " Casey "}, "same_verified_structured_handle"),
+        ({"toolforge_uid_number": " 123 "}, people_index.people_policy.REASON_DISPLAY_ONLY),
+    ],
+)
+def test_normalized_identifiers_preserve_link_policy(identity, reason):
+    with db.session_scope() as s:
+        rows = people_index.replace_source_evidence(s, "toolx", "sourcex", [identity])
+        assert len(rows) == 1
+        assert rows[0].evidence_payload["identityResolution"]["reason"] == reason

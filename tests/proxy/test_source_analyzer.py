@@ -2584,3 +2584,13 @@ def test_publication_requires_numeric_evidence_weights():
 
 def test_unavailable_source_categories_supply_no_dependency_counts():
     assert source_analysis_common._category_counts({"dependencySources": {"categories": None}}) == {}
+
+
+def test_toml_scanners_still_check_nested_values():
+    findings = {}
+    source_analyzer._scan_pyproject_toml(
+        findings, source_analyzer.SourceFile("pyproject.toml", 'project = 1\ntool = "not-a-table"')
+    )
+    source_analyzer._scan_pipfile(findings, source_analyzer.SourceFile("Pipfile", "packages = 42"))
+    source_analyzer._scan_cargo_lock(findings, source_analyzer.SourceFile("Cargo.lock", "package = false"))
+    assert findings == {}
