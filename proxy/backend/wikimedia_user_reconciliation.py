@@ -7,7 +7,7 @@ import hashlib
 import json
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -61,11 +61,11 @@ class WikimediaPerson:
     wiki_username: str
 
 
-def _clean(value: Any, limit: int = 2000) -> str:  # noqa: ANN401 - official API JSON
+def _clean(value: object, limit: int = 2000) -> str:
     return str(value or "").strip()[:limit]
 
 
-def _author_values(record: dict[str, Any]) -> list[str]:
+def _author_values(record: dict[str, object]) -> list[str]:
     return [
         value
         for assertion in toolinfo_authors.author_assertions(record)
@@ -98,7 +98,7 @@ def _tool_candidates(s: Session) -> list[UserSpaceToolCandidate]:
             continue
         candidates.append(
             UserSpaceToolCandidate(
-                tool_name=tool_name,
+                tool_name=str(tool_name),
                 url=url,
                 domain=page.domain,
                 page_title=page.title,
@@ -166,7 +166,7 @@ def _fingerprint(s: Session) -> str:
     """Hash only rule inputs so unchanged hourly runs perform no writes."""
     digest = hashlib.sha256(RULES_FINGERPRINT.encode())
 
-    def update(value: Any) -> None:  # noqa: ANN401 - rows include JSON and datetimes
+    def update(value: object) -> None:
         digest.update(json.dumps(value, sort_keys=True, default=str, separators=(",", ":")).encode())
 
     for tool_name, record in s.execute(
@@ -176,33 +176,33 @@ def _fingerprint(s: Session) -> str:
         update((tool_name, source.get("url"), source.get("author")))
     for row in s.execute(select(ToolforgeAccountProjection).order_by(ToolforgeAccountProjection.uid_number)).scalars():
         update((row.uid_number, row.uid, row.developer_username, row.disabled))
-    for row in s.execute(
+    for identifier in s.execute(
         select(PersonIdentifier)
         .where(
             PersonIdentifier.namespace.in_((people_index.NS_WIKI_USERNAME, people_index.NS_WIKIMEDIA_GLOBAL_USER_ID))
         )
         .order_by(PersonIdentifier.id)
     ).scalars():
-        update((row.person_id, row.namespace, row.value, row.is_current))
-    for row in s.execute(
+        update((identifier.person_id, identifier.namespace, identifier.value, identifier.is_current))
+    for binding in s.execute(
         select(PersonAccountBinding)
         .where(PersonAccountBinding.provider == identity_graph.PROVIDER_TOOLFORGE)
         .order_by(PersonAccountBinding.id)
     ).scalars():
-        update((row.external_id, row.person_id, row.status, row.proof_method, row.revoked_at))
-    for row in s.execute(
+        update((binding.external_id, binding.person_id, binding.status, binding.proof_method, binding.revoked_at))
+    for edge in s.execute(
         select(ToolRelationshipEvidence)
         .where(ToolRelationshipEvidence.source == SOURCE)
         .order_by(ToolRelationshipEvidence.id)
     ).scalars():
         update(
             (
-                row.tool_name,
-                row.person_id,
-                row.relationship_type,
-                row.method,
-                row.verification_status,
-                row.withdrawn_at,
+                edge.tool_name,
+                edge.person_id,
+                edge.relationship_type,
+                edge.method,
+                edge.verification_status,
+                edge.withdrawn_at,
             )
         )
     return digest.hexdigest()
@@ -250,7 +250,7 @@ def synchronize(  # noqa: C901, PLR0912, PLR0915 - ordered fail-closed reconcili
     for candidate in candidates:
         candidates_by_owner.setdefault(candidate.normalized_owner, []).append(candidate)
 
-    observations_by_tool: dict[str, list[dict[str, Any]]] = {}
+    observations_by_tool: dict[str, list[dict[str, object]]] = {}
     for owner, tools in candidates_by_owner.items():
         matching_people = people.get(owner, [])
         if not matching_people:
@@ -323,13 +323,14 @@ def synchronize(  # noqa: C901, PLR0912, PLR0915 - ordered fail-closed reconcili
                 common |= {
                     "toolforge_uid_number": account.uid_number,
                     "toolforge_username": account.developer_username,
-                    "evidence_payload": evidence_payload
-                    | {
+                }
+                evidence_payload.update(
+                    {
                         "toolforgeDeveloperUsername": account.developer_username,
                         "toolforgeUidNumber": account.uid_number,
                         "identityBindingMethod": PROOF_METHOD,
-                    },
-                }
+                    }
+                )
             observations = [
                 common
                 | {
@@ -343,7 +344,7 @@ def synchronize(  # noqa: C901, PLR0912, PLR0915 - ordered fail-closed reconcili
                     | {
                         "relationship_type": PERSON_REL_AUTHOR,
                         "method": METHOD,
-                        "evidence_payload": common["evidence_payload"] | {"matchedAuthor": tool.matched_author},
+                        "evidence_payload": evidence_payload | {"matchedAuthor": tool.matched_author},
                     }
                 )
             observations_by_tool[tool.tool_name] = observations

@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 from urllib.parse import quote
 
 import requests
@@ -140,10 +143,10 @@ class WikimediaClient:
             recipient_failure=recipient_failure,
         )
 
-    def request(self, domain: str, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    def request(self, domain: str, method: str, params: dict[str, str | int]) -> dict[str, object]:
         """Perform one bounded Action API request and normalize all failures."""
         url = api_url(domain)
-        values = {"format": "json", "formatversion": 2, **params}
+        values: dict[str, str | int] = {"format": "json", "formatversion": 2, **params}
         response = None
         try:
             response = requests.request(
@@ -192,8 +195,8 @@ class WikimediaClient:
                 recipient_failure=False,
             )
         tokens = query.get("tokens") if isinstance(query, dict) else None
-        token = str(tokens.get("csrftoken") or "") if isinstance(tokens, dict) else ""
-        if not token or token == ANONYMOUS_CSRF_TOKEN:
+        token = tokens.get("csrftoken") if isinstance(tokens, dict) else None
+        if not isinstance(token, str) or not token or token == ANONYMOUS_CSRF_TOKEN:
             raise self._failure(
                 ERROR_CANNOT_SEND,
                 "Wikimedia service account authentication is unavailable",
@@ -255,9 +258,9 @@ class WikimediaClient:
         central_ids = row.get("centralids")
         return isinstance(central_ids, dict) and str(central_ids.get("CentralAuth") or "") == expected_id
 
-    def _csrf_post(self, domain: str, params: dict[str, Any]) -> dict[str, Any]:
+    def _csrf_post(self, domain: str, params: Mapping[str, str | int]) -> dict[str, object]:
         """Perform an authenticated write and retry once after CSRF expiry."""
-        values = {"assert": "user", **params, "token": self.csrf_token(domain)}
+        values: dict[str, str | int] = {"assert": "user", **params, "token": self.csrf_token(domain)}
         try:
             return self.request(domain, "POST", values)
         except WikimediaAPIError as exc:
@@ -277,7 +280,7 @@ class WikimediaClient:
         base_revision_id: str = "",
     ) -> WikiEditResult:
         """Create or replace one page with conflict-aware, bot-marked editing."""
-        params: dict[str, Any] = {
+        params: dict[str, str | int] = {
             "action": "edit",
             "title": title,
             "text": text,
@@ -300,7 +303,7 @@ class WikimediaClient:
         source, revision_id = self.page_source(domain, page_title)
         if marker in source:
             return WikiEditResult(page_title, revision_id, page_url(domain, page_title))
-        params = {
+        params: dict[str, str | int] = {
             "action": "edit",
             "title": page_title,
             "section": "new",

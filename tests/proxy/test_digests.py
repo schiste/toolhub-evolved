@@ -2646,3 +2646,13 @@ def test_delivery_honors_opt_out_during_identity_verification(monkeypatch):
 
 def test_non_object_recent_rows_are_not_tool_creations():
     assert digests.capture_recent_rows([None, 42, "not a row", []]) == 0
+
+
+def test_invalid_wikimedia_token_is_never_cached(monkeypatch):
+    client = WikimediaClient(access_token="token")
+    payload = {"query": {"tokens": {"csrftoken": ["invalid"]}}}
+    monkeypatch.setattr(client, "request", lambda *args, **kwargs: payload)
+    with pytest.raises(WikimediaAPIError):
+        client.csrf_token("meta.wikimedia.org")
+    payload["query"]["tokens"]["csrftoken"] = "valid"
+    assert client.csrf_token("meta.wikimedia.org") == "valid"

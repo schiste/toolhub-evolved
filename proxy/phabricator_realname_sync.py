@@ -19,7 +19,7 @@ from __future__ import annotations
 import argparse
 import time
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import select
 
@@ -41,6 +41,7 @@ from backend.phabricator_identity import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from datetime import datetime
 
     from sqlalchemy.orm import Session
 
@@ -157,8 +158,8 @@ def _priority_uid_numbers(s: Session) -> set[str]:
     projects = {
         project.casefold()
         for item in canonical_tools.records()
-        if (name := str(item.get("toolName") or "").strip()) in tools and isinstance(item.get("record"), dict)
-        for project in canonical_tools.toolforge_project_names(name, item["record"])
+        if (name := str(item.get("toolName") or "").strip()) in tools and isinstance(record := item.get("record"), dict)
+        for project in canonical_tools.toolforge_project_names(name, record)
     }
     if not projects:
         return set()
@@ -180,14 +181,14 @@ def _priority_accounts(s: Session, limit: int) -> list[ToolforgeAccountProjectio
     return [account for account in accounts if account.uid_number in uid_numbers][:limit]
 
 
-def _is_fresh(row: PhabricatorProfileProjection, now: Any) -> bool:  # noqa: ANN401 - datetime
+def _is_fresh(row: PhabricatorProfileProjection, now: datetime) -> bool:
     return row.checked_at > now - (MISSING_TTL if row.missing else PROFILE_TTL)
 
 
 def _stale_groups(
     s: Session,
     accounts: list[ToolforgeAccountProjection],
-    now: Any,  # noqa: ANN401 - datetime
+    now: datetime,
 ) -> list[tuple[str, list[str]]]:
     """Group each account with the handles whose cached read has expired."""
     return [
