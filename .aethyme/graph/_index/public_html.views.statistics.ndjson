@@ -1,7 +1,7 @@
 {"module":"public_html.views.statistics","symbol":"LENSES","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:yraihc5zwbcpjnfxgbcne2t2ri","file":"public_html/views/statistics.js"}
 {"module":"public_html.views.statistics","symbol":"LENSES.every","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3cxj24bjtqb46auufwfpdvtksm","file":"public_html/views/statistics.js"}
+{"module":"public_html.views.statistics","symbol":"LENSES.find","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hshitfcnivmttsbrgvhvjeeupe","file":"public_html/views/statistics.js"}
 {"module":"public_html.views.statistics","symbol":"LENSES.map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lyylz555lurxtiaqtoqfk6w4sa","file":"public_html/views/statistics.js"}
-{"module":"public_html.views.statistics","symbol":"LENSES.some","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yb4xv4s2lcpoirtr5ktgppdwaq","file":"public_html/views/statistics.js"}
 {"module":"public_html.views.statistics","symbol":"LENS_ALL","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:3hylcoscnz7zyjbcr5jris2tw4","file":"public_html/views/statistics.js"}
 {"module":"public_html.views.statistics","symbol":"LENS_PARAM","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:4osnk6kctmpg3jfzognmgjbmlq","file":"public_html/views/statistics.js"}
 {"module":"public_html.views.statistics","symbol":"Math.max","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:msseednn7763dfees23yeodemu","file":"public_html/views/statistics.js"}
