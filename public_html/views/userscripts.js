@@ -324,9 +324,11 @@ function requestError() {
 	</div>`;
 }
 
-export async function viewUserScripts() {
+/** @param {AbortSignal} [signal] */
+export async function viewUserScripts(signal) {
 	const state = userScriptState();
-	const roster = await sectionResult(wikiRoster);
+	const roster = await sectionResult(() => wikiRoster(signal));
+	signal?.throwIfAborted();
 	const wikis = roster.status === "ready" ? roster.data : [];
 	// No wiki named means every wiki, not "pick one for me". The census covers
 	// close to a thousand projects and no single one of them is the obvious place
@@ -344,7 +346,7 @@ export async function viewUserScripts() {
 		// `?wiki=` cannot be answered; every link this view writes carries both,
 		// and a hand-edited URL that drops the wiki falls back to the directory.
 		try {
-			const page = await scriptPage(state);
+			const page = await scriptPage(state, signal);
 			coverage = page.coverage || coverage;
 			body = page.script ? scriptDetail(page.script, state) : scriptMiss(page.filedUnder, state);
 		} catch {
@@ -352,7 +354,7 @@ export async function viewUserScripts() {
 		}
 	} else {
 		try {
-			const page = await directoryPage(state);
+			const page = await directoryPage(state, signal);
 			// A cross-wiki read discloses no coverage of its own -- there is no one
 			// sweep to describe -- so the roster summary computed above stands.
 			coverage = page.coverage || coverage;

@@ -488,3 +488,23 @@ test("an unavailable all-wiki roster does not claim zero script pages", async ()
 	assert.match(view.html, /role="alert"/);
 	assert.doesNotMatch(view.html, /Script pages seen|Wikis holding scripts|No wiki has been swept/);
 });
+
+test("aborting the roster before its body resolves skips the directory request", async () => {
+	const controller = new AbortController();
+	const body = Promise.withResolvers();
+	const started = Promise.withResolvers();
+	h.fetchRead.mockResolvedValueOnce({
+		ok: true,
+		json: () => {
+			started.resolve();
+			return body.promise;
+		}
+	});
+	const view = viewUserScripts(controller.signal);
+	await started.promise;
+	controller.abort();
+	await assert.rejects(view, { name: "AbortError" });
+	assert.ok(h.fetchRead.mock.calls[0][1].signal.aborted);
+	body.resolve(wikis);
+	assert.equal(h.fetchRead.mock.calls.length, 1);
+});

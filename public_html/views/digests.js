@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { exclusiveAction } from "../lib/core/failures.js";
 import {
 	digestArchive,
@@ -117,12 +118,12 @@ function subscriptionSection(subscriptions, cadence) {
 		${rows ? `<div class="digest-subscriptions"><h3>${esc(t("digests.subscription.current", "Current subscriptions"))}</h3><ul>${rows}</ul></div>` : ""}</section>`;
 }
 
-/** @param {Cadence} cadence */
-async function archiveView(cadence) {
+/** @param {Cadence} cadence @param {AbortSignal} [signal] */
+async function archiveView(cadence, signal) {
 	const owner = serverSession();
 	const [archive, subscriptionData] = await Promise.all([
-		digestArchive(cadence),
-		signedIn() ? digestSubscriptions() : null
+		digestArchive(cadence, undefined, signal),
+		signedIn() ? digestSubscriptions(signal) : null
 	]);
 	const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
 	const hasMore = isJsonRecord(archive?.pagination) && archive.pagination.hasMore === true;
@@ -146,9 +147,9 @@ async function archiveView(cadence) {
 	};
 }
 
-/** @param {Cadence} cadence @param {string} editionKey */
-async function detailView(cadence, editionKey) {
-	const edition = await digestEdition(cadence, editionKey);
+/** @param {Cadence} cadence @param {string} editionKey @param {AbortSignal} [signal] */
+async function detailView(cadence, editionKey, signal) {
+	const edition = await digestEdition(cadence, editionKey, signal);
 	if (!edition || typeof edition.title !== "string" || typeof edition.html !== "string") {
 		throw new Error(t("digests.notFound", "Digest edition not found"));
 	}
@@ -270,15 +271,18 @@ function mountArchive(cadence, owner) {
 	const button = document.querySelector("[data-digest-load-more]");
 	const list = document.querySelector("[data-digest-list]");
 	if (!(button instanceof HTMLButtonElement) || !(list instanceof HTMLElement)) return;
+	const signal = routeSignal();
+	const current = () => !signal.aborted && button.isConnected && list.isConnected;
 	let page = 2;
 	button.addEventListener(
 		"click",
 		exclusiveAction("load-older-digests", async () => {
+			if (!current()) return;
 			button.disabled = true;
 			button.textContent = t("digests.archive.loading", "Loading…");
 			try {
-				const archive = await digestArchive(cadence, page);
-				if (!button.isConnected || !list.isConnected) return;
+				const archive = await digestArchive(cadence, page, signal);
+				if (!current()) return;
 				const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
 				list.insertAdjacentHTML("beforeend", editions.map((edition) => editionRow(edition)).join(""));
 				page += 1;
@@ -288,17 +292,17 @@ function mountArchive(cadence, owner) {
 				}
 				button.textContent = t("digests.archive.more", "Load older editions");
 			} catch {
-				button.textContent = t("digests.archive.loadError", "Try loading older editions again");
+				if (current()) button.textContent = t("digests.archive.loadError", "Try loading older editions again");
 			} finally {
-				button.disabled = false;
+				if (current()) button.disabled = false;
 			}
 		})
 	);
 }
 
-/** @param {string | undefined} cadence @param {string | undefined} editionKey @param {string | undefined} action */
-export function viewDigests(cadence, editionKey, action) {
+/** @param {string | undefined} cadence @param {string | undefined} editionKey @param {string | undefined} action @param {AbortSignal} [signal] */
+export function viewDigests(cadence, editionKey, action, signal) {
 	if (action === "confirm" || action === "unsubscribe") return actionView(action);
 	const selected = isCadence(cadence) ? cadence : "weekly";
-	return editionKey ? detailView(selected, editionKey) : archiveView(selected);
+	return editionKey ? detailView(selected, editionKey, signal) : archiveView(selected, signal);
 }

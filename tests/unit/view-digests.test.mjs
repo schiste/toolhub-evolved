@@ -55,7 +55,10 @@ test("archive is a date-led editorial stream with cadence RSS and signed-out CTA
 	assert.match(view.html, /1 tool added/);
 	assert.match(view.html, /feeds\/digests\/daily\.xml/);
 	assert.match(view.html, /Sign in to subscribe/);
-	assert.deepEqual(h.backendGetJson.mock.calls, [["/v1/digests/?cadence=daily"]]);
+	assert.deepEqual(
+		h.backendGetJson.mock.calls.map(([path]) => path),
+		["/v1/digests/?cadence=daily"]
+	);
 });
 
 test("edition detail renders frozen server HTML and canonical Meta link", async () => {
@@ -147,7 +150,7 @@ test("older editions and signed-in subscription removal preserve their endpoints
 	document.querySelector("[data-digest-load-more]").click();
 	document.querySelector("[data-delete-subscription]").click();
 	await vi.waitFor(() => assert.equal(document.querySelectorAll("[data-digest-load-more]").length, 0));
-	assert.deepEqual(h.backendGetJson.mock.calls[2], ["/v1/digests/?cadence=daily&page=2"]);
+	assert.equal(h.backendGetJson.mock.calls[2][0], "/v1/digests/?cadence=daily&page=2");
 	assert.deepEqual(h.serverWrite.mock.calls, [["DELETE", "/v1/digests/subscriptions/a%2Fb/"]]);
 	assert.equal(h.backendWriteJson.mock.calls.length, 0);
 });
@@ -206,4 +209,23 @@ test("duplicate archive events cannot append a page twice", async () => {
 	await vi.waitFor(() => assert.equal(more.isConnected, false));
 	assert.equal(h.backendGetJson.mock.calls.length, 2);
 	assert.equal(document.querySelectorAll(".digest-list__entry").length, 2);
+});
+
+test("route exit cancels older editions and leaves the outgoing controls untouched", async () => {
+	const pending = Promise.withResolvers();
+	h.backendGetJson
+		.mockResolvedValueOnce({ editions: [edition], pagination: { hasMore: true } })
+		.mockReturnValueOnce(pending.promise);
+	const view = await viewDigests("daily");
+	document.body.innerHTML = view.html;
+	view.mount();
+	const button = document.querySelector("[data-digest-load-more]");
+	button.click();
+	const before = button.outerHTML;
+	document.dispatchEvent(new Event("toolhub:route-render-start"));
+	const signal = h.backendGetJson.mock.calls.at(-1)[1];
+	assert.ok(signal.aborted);
+	pending.reject(signal.reason);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(button.outerHTML, before);
 });
