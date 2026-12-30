@@ -39,6 +39,7 @@
 {"module":"package","symbol":"overrides.@stryker-mutator/core.minimatch","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:vcf6h6cvatgcj2yidw7mjlolva","file":"package.json"}
 {"module":"package","symbol":"overrides.@stryker-mutator/instrumenter.semver@7","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:g6xww6qokcsoind6fhk2eeuzeu","file":"package.json"}
 {"module":"package","symbol":"overrides.eslint-plugin-import-x.minimatch","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:7ofwfgpmday26ys46kln3hquhy","file":"package.json"}
+{"module":"package","symbol":"overrides.happy-dom.ws","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:7a3kld7nulm6vqh2ht6z6vvmxi","file":"package.json"}
 {"module":"package","symbol":"overrides.js-yaml","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:3vmrqx7jnzsadl7zwiq5y7tapi","file":"package.json"}
 {"module":"package","symbol":"overrides.nanoid","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:kdzayljtuwekppyfuhoabbdcy4","file":"package.json"}
 {"module":"package","symbol":"overrides.smol-toml","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:an7qtrudhjswk57hdhhi72kd6m","file":"package.json"}
