@@ -1,0 +1,11 @@
+{"module":"tools.check_policies","symbol":"Path","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rfvxafuv6bru5ep3v7c3doz4oq","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"_DIAGNOSTICS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:sn7dzef6cw5atgokfc2iy7imsy","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"_LOOKUP","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:gh6hs7mmnsvpesawcvbaxyr7vi","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"errors.append","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6fjcdhdbql2jypyivoah4w7dj4","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"match.start","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:chjoq3l5ubnbpjglyf4tkkl5gq","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"path.read_text","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mrptqfglkbpo32n4e46b4m4zki","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"pattern.finditer","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hdppfykuj3bcm6qj2dubs7sv3q","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"re","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:skjkklfwmuq24k7tk7gkxsr6ai","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"re.findall","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ihzlwd2dbknrao6iz7622gwv5y","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"source.count","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7qm636updu2er6luxuxpw7e2qi","file":"tools/check_policies.py"}
+{"module":"tools.check_policies","symbol":"violations","kind":"function","node_id":"function:schiste/toolhub-evolved:2iqjey524bmrzvol3bamd3fnki","file":"tools/check_policies.py"}
