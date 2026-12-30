@@ -54,6 +54,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Backend import cycles","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a7y2ap2us3yc75s6lkjonh3ewe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — backend admission and settlement","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tppomeyx5f3ktg5kr2trl3sbzy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — browser actions and stale responses","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:i3baqy7pefgige4vl2zremyoxe","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B–D — browser policy consistency","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:btwx7wfp7flaes45ts5htnhgiy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — private fields, shared activity and evidence","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:zojeat2777gbgdeopkidceb244","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — publication, consent and shared backend policies","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fij7kacito6rput4yg6hd5rowq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — scheduled workers and remaining shared writers","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:sp6yk4rbwwsomjtydbfmclpdaq","file":"AUDIT_LEDGER.md"}
