@@ -17,39 +17,34 @@ from urllib.parse import quote, unquote, urlparse
 from uuid import uuid4
 
 from flask import Response, abort, jsonify, request, session
-from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
-from sqlalchemy.sql import ColumnElement, Select
 
 from backend import (
     activity_privacy,
     api_cache,
+    author_repository,
     authz,
     canonical_tools,
     db,
     maintainer_index,
     people_index,
+    personal_overlay_repository,
+    tool_repository,
     toolhub,
+    write_policy,
 )
 from backend.author_claims import (
     ToolhubWriteProvider,
     record_author_claim,
 )
+from backend.author_repository import author_claim_owned_by, author_key_owned_by
 from backend.models import (
-    ActivityRow,
-    CrawlerUrl,
-    Favorite,
     Person,
     PersonProfile,
-    SourceAnalysisReport,
     ToolAuthorClaim,
-    ToolAuthorKey,
     ToolHealthTarget,
     ToolinfoControlChallenge,
-    ToolList,
     ToolOverlay,
-    ToolPersonRelationship,
-    ToolRecord,
     User,
     utcnow,
 )
@@ -58,7 +53,6 @@ from backend.security import current_user_id
 from backend.sync import (
     AUTHOR_CLAIM_TOOLINFO_URL_CONTROL,
     AUTHOR_CLAIM_VERIFIED,
-    REVIEW_APPROVED,
     SOURCE_LOCAL,
     SYNC_EVOLVED_REAL,
     SYNC_LOCAL_FALLBACK,
@@ -66,6 +60,7 @@ from backend.sync import (
     clean_error,
     clean_int,
 )
+from backend.tool_repository import latest_public_health_core_statement
 from backend.toolinfo_control import (
     CHALLENGE_FIELD,
     CHALLENGE_STATUS_EXPIRED,
@@ -98,13 +93,17 @@ from backend.v1_serializers import (
 )
 
 __all__ = [
+    "SYNC_OFFICIAL",
     "VISIBILITY_PRIVATE",
     "VISIBILITY_PUBLIC",
+    "author_claim_owned_by",
+    "author_key_owned_by",
     "author_key_payload",
     "claim_payload",
     "crawler_url_payload",
     "health_target_payload",
     "iso",
+    "latest_public_health_core_statement",
     "list_payload",
     "local_tool_is_public",
     "media_payload",
@@ -161,30 +160,9 @@ OVERLAY_KINDS = {"toolEdits": "edits", "toolAnnos": "annos"}
 FEED_KEYS = ("revisions", "auditlogs")
 
 
-META_KEYS = {
-    "source",
-    "syncStatus",
-    "syncLabel",
-    "lastSyncedAt",
-    "lastError",
-    "createdByUserId",
-    "created_by_user_id",
-    "deletedAt",
-    "deleted_at",
-    "officialId",
-    "officialName",
-    "visibility",
-    "toolhubResponse",
-    "validationErrors",
-    "viewerOwned",
-    "baseRevision",
-    "fieldStatuses",
-    "reviewStatus",
-}
-
-
-CANONICAL_TOOL_KEYS = {"name", "origin"}
-
+META_KEYS = write_policy.META_KEYS
+CANONICAL_TOOL_KEYS = write_policy.CANONICAL_TOOL_KEYS
+data_patch = write_policy.data_patch
 
 TOOLHUB_WRITE_PROVIDER = ToolhubWriteProvider()
 
@@ -259,22 +237,6 @@ def bad(error: str, validation_errors: list | None = None) -> Response:
     resp = jsonify(payload)
     resp.status_code = HTTP_BAD_REQUEST
     return resp
-
-
-def author_claim_owned_by(user: User) -> ColumnElement[bool]:
-    """Match stable account ownership, with a narrow legacy username fallback."""
-    return or_(
-        ToolAuthorClaim.user_id == user.id,
-        and_(ToolAuthorClaim.user_id.is_(None), ToolAuthorClaim.toolhub_username == user.username),
-    )
-
-
-def author_key_owned_by(user: User) -> ColumnElement[bool]:
-    """Match stable account ownership, with a narrow legacy username fallback."""
-    return or_(
-        ToolAuthorKey.user_id == user.id,
-        and_(ToolAuthorKey.user_id.is_(None), ToolAuthorKey.toolhub_username == user.username),
-    )
 
 
 def url_validation_message(value: object, *, label: str, https_only: bool = True) -> str | None:
@@ -363,23 +325,6 @@ def summary_dimension(  # noqa: PLR0913, PLR0917 - explicit fields keep scoring 
         "source": source,
         "includedInScore": bounded is not None,
     }
-
-
-def latest_public_health_core_statement(tool_name: str) -> Select[SourceAnalysisReport]:
-    return (
-        select(SourceAnalysisReport)
-        .where(
-            SourceAnalysisReport.tool_name == tool_name,
-            SourceAnalysisReport.review_status == REVIEW_APPROVED,
-        )
-        .order_by(
-            SourceAnalysisReport.reviewed_at.is_(None),
-            SourceAnalysisReport.reviewed_at.desc(),
-            SourceAnalysisReport.created_at.desc(),
-            SourceAnalysisReport.id.desc(),
-        )
-        .limit(1)
-    )
 
 
 def source_repository_summary(report: dict[str, object]) -> dict[str, object] | None:
@@ -485,7 +430,7 @@ class PublicHealthCore(TypedDict):
 
 
 def latest_public_health_core(s: Session, tool_name: str) -> PublicHealthCore | None:
-    row = s.execute(latest_public_health_core_statement(tool_name)).scalars().first()
+    row = tool_repository.latest_public_health_report(s, tool_name)
     if row is None or not isinstance(row.report, dict):
         return None
     report = row.report
@@ -647,12 +592,7 @@ def tool_names_from_request() -> list[str]:
 
 def build_local_tool_summary(s: Session, tool_name: str) -> dict[str, object]:
     maintainer_index.sync_author_claim_edges(s, tool_names=[tool_name])
-    person_ids = {
-        row[0]
-        for row in s.execute(
-            select(ToolPersonRelationship.person_id).where(ToolPersonRelationship.tool_name == tool_name).distinct()
-        ).all()
-    }
+    person_ids = tool_repository.related_person_ids(s, tool_name)
     people_index.refresh_activity_summaries(s, person_ids=person_ids)
     maintainer_summary = maintainer_index.public_tool_summary(s, tool_name)
     source_health = latest_public_health_core(s, tool_name)
@@ -672,17 +612,7 @@ def build_local_tool_summary(s: Session, tool_name: str) -> dict[str, object]:
         )
     maintainer = maintainer_dimension(maintainer_summary)
     dimensions.append(maintainer)
-    health = (
-        s.execute(
-            select(ToolHealthTarget)
-            .where(ToolHealthTarget.tool_name == tool_name, ToolHealthTarget.enabled.is_(True))
-            .where(ToolHealthTarget.deleted_at.is_(None), ToolHealthTarget.review_status == REVIEW_APPROVED)
-            .order_by(ToolHealthTarget.last_checked_at.desc(), ToolHealthTarget.id.desc())
-            .limit(1)
-        )
-        .scalars()
-        .first()
-    )
+    health = tool_repository.latest_public_health_target(s, tool_name)
     health_dimension = health_target_dimension(health)
     if health_dimension is not None:
         dimensions.append(health_dimension)
@@ -736,7 +666,7 @@ def current_policy_user() -> tuple[User | None, Response | None]:
     uid = current_user_id()
     assert uid is not None  # noqa: S101 — login_required/write_guard guarantees this
     with db.session_scope() as s:
-        user = s.get(User, uid)
+        user = author_repository.user_by_id(s, uid)
     # current_user_id() already refuses a session whose user row is gone, so this
     # only fires if the account is deleted between that check and this one. Kept
     # for that race; unreachable from a test, hence the pragma.
@@ -887,26 +817,10 @@ def emit_structured_activity(  # noqa: PLR0913 - activity rows need explicit que
             "target": {"type": object_type, "id": object_key, "label": label},
         },
     }
-    for kind, row in rows.items():
-        s.add(
-            ActivityRow(
-                kind=kind,
-                client_id=client_id,
-                user_id=user.id,
-                created_by_user_id=user.id,
-                row=row,
-                created_at=now,
-                object_type=object_type,
-                object_key=object_key,
-                action=action,
-                official_status=official_status,
-                payload=stored_payload,
-                source=SOURCE_LOCAL,
-                sync_status=SYNC_EVOLVED_REAL,
-                last_synced_at=now if official_status == SYNC_OFFICIAL else None,
-                last_error=clean_error(stored_payload.get("lastError")),
-            )
-        )
+    activity = personal_overlay_repository.Activity(
+        user.id, client_id, now, object_type, object_key, action, official_status, stored_payload
+    )
+    personal_overlay_repository.add_activity(s, activity, rows)
 
 
 def claim_tool_or_error(name: str) -> tuple[dict | None, Response | None]:
@@ -969,17 +883,8 @@ def create_control_challenge(
             f"Could not read {tool_name} from the supplied toolinfo URL: {clean_error(str(exc)) or 'fetch failed'}"
         )
     now = utcnow()
-    row = ToolinfoControlChallenge(
-        user_id=user.id,
-        tool_name=tool_name,
-        toolinfo_url=toolinfo_url,
-        challenge_token=new_token(),
-        status=CHALLENGE_STATUS_PENDING,
-        created_at=now,
-        expires_at=now + CHALLENGE_TTL,
-    )
-    s.add(row)
-    s.flush()
+    challenge = author_repository.Challenge(new_token(), CHALLENGE_STATUS_PENDING, now, now + CHALLENGE_TTL)
+    row = author_repository.add_challenge(s, user, tool_name, toolinfo_url, challenge)
     return row, None
 
 
@@ -1080,46 +985,18 @@ def merged_maps(kind_rows: list[ToolOverlay], viewer_uid: int | None = None) -> 
 
 def assemble_overlay(uid: int) -> dict[str, object]:
     with db.session_scope() as s:
-        favorites = [
-            f.tool_name
-            for f in s.execute(select(Favorite).where(Favorite.user_id == uid).order_by(Favorite.position)).scalars()
-        ]
-        lists = [
-            list_payload(row)
-            for row in s.execute(
-                select(ToolList)
-                .where(ToolList.user_id == uid, ToolList.deleted_at.is_(None))
-                .order_by(ToolList.created_at.desc())
-            ).scalars()
-        ]
-        crawler_urls = [
-            crawler_url_payload(c)
-            for c in s.execute(
-                select(CrawlerUrl)
-                .where(CrawlerUrl.user_id == uid, CrawlerUrl.enabled.is_(True))
-                .order_by(CrawlerUrl.added_at.desc())
-            ).scalars()
-        ]
+        favorites = [f.tool_name for f in personal_overlay_repository.ordered_favorites(s, uid)]
+        lists = [list_payload(row) for row in personal_overlay_repository.active_lists(s, uid)]
+        crawler_urls = [crawler_url_payload(c) for c in personal_overlay_repository.enabled_crawler_urls(s, uid)]
         overlays = {
             key: merged_maps(
-                list(
-                    s.execute(
-                        select(ToolOverlay).where(ToolOverlay.kind == kind).order_by(ToolOverlay.modified_at)
-                    ).scalars()
-                ),
+                personal_overlay_repository.overlays_for_kind(s, kind),
                 viewer_uid=uid,
             )
             for key, kind in OVERLAY_KINDS.items()
         }
         tool_new = {}
-        for row in s.execute(
-            select(ToolRecord)
-            .where(
-                ToolRecord.deleted_at.is_(None),
-                or_(ToolRecord.user_id == uid, ToolRecord.visibility == VISIBILITY_PUBLIC),
-            )
-            .order_by(ToolRecord.modified_at)
-        ).scalars():
+        for row in personal_overlay_repository.visible_or_owned_records(s, uid):
             if row.user_id != uid and not local_tool_is_public(row):
                 continue
             record = tool_record_payload(row)
@@ -1130,15 +1007,7 @@ def assemble_overlay(uid: int) -> dict[str, object]:
             tool_new[row.tool_name] = record
         feeds = {
             key: activity_privacy.public_activity_rows(
-                [
-                    r.row
-                    for r in s.execute(
-                        select(ActivityRow)
-                        .where(ActivityRow.kind == key)
-                        .order_by(ActivityRow.created_at.desc(), ActivityRow.id.desc())
-                        .limit(FEED_READ_CAP)
-                    ).scalars()
-                ]
+                [r.row for r in personal_overlay_repository.recent_activity(s, key, FEED_READ_CAP)]
             )
             for key in FEED_KEYS
         }
@@ -1152,10 +1021,10 @@ def assemble_overlay(uid: int) -> dict[str, object]:
     }
 
 
-MAX_DESCRIPTION = 5000
+MAX_DESCRIPTION = write_policy.MAX_DESCRIPTION
 
 
-MAX_URL = 2000
+MAX_URL = write_policy.MAX_URL
 
 
 STR_LIST_FIELDS = ("keywords", "forWikis", "uiLanguages")
@@ -1209,8 +1078,3 @@ def clean_tool_record(rec: dict[str, object]) -> dict[str, object] | None:
         items = raw if isinstance(raw, list) else []
         clean[field] = [str(item)[:MAX_NAME] for item in items[:50] if isinstance(item, str | int | float)]
     return clean
-
-
-def data_patch(patch: dict) -> dict:
-    """Remove lifecycle metadata before merging a local overlay into a tool."""
-    return {k: v for k, v in patch.items() if k not in META_KEYS and k not in CANONICAL_TOOL_KEYS}

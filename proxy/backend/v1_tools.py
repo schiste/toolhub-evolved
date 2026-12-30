@@ -11,15 +11,16 @@ from typing import TypeGuard
 from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend import (
+    author_repository,
     authz,
     db,
     maintainer_index,
     people_index,
     people_policy,
+    tool_repository,
     tool_summaries,
     toolhub,
 )
@@ -33,12 +34,6 @@ from backend.author_claims import (
 )
 from backend.models import (
     ToolAuthorClaim,
-    ToolAuthorKey,
-    ToolEvent,
-    ToolHealthTarget,
-    ToolMedia,
-    ToolPersonRelationship,
-    ToolThanks,
     User,
     utcnow,
 )
@@ -54,7 +49,6 @@ from backend.sync import (
     PERSON_REL_AUTHOR,
     PERSON_REL_MAINTAINER,
     REVIEW_APPROVED,
-    REVIEW_PENDING,
     SOURCE_LOCAL,
     SOURCE_OFFICIAL,
     SYNC_EVOLVED_REAL,
@@ -86,20 +80,11 @@ def v1_tool_viewer_context(name: str) -> Response:
     tool_name = str(name or "").strip()[:255]
     now = utcnow()
     with db.session_scope() as s:
-        stored_user = s.get(User, user.id)
+        stored_user = author_repository.user_by_id(s, user.id)
         if stored_user is None:
             return common.deny(common.HTTP_UNAUTHORIZED, "sign in required")
         person = people_index.link_user(s, stored_user)
-        rows = list(
-            s.execute(
-                select(ToolPersonRelationship)
-                .where(
-                    ToolPersonRelationship.tool_name == tool_name,
-                    ToolPersonRelationship.person_id == person.id,
-                )
-                .order_by(ToolPersonRelationship.relationship_type)
-            ).scalars()
-        )
+        rows = tool_repository.relationships_for_person(s, tool_name, person.id)
         relationships = [
             {
                 "type": row.relationship_type,
@@ -142,20 +127,8 @@ def _claim_options(s: Session, user: User, tool: dict) -> dict[str, object]:
     tool_name = str(tool.get("name") or "")
     author_names = author_names_from_toolhub_tool(tool)
     toolforge_names = toolforge_names_from_toolhub_tool(tool_name, tool)
-    active_key_count = int(
-        s.execute(
-            select(func.count())
-            .select_from(ToolAuthorKey)
-            .where(common.author_key_owned_by(user), ToolAuthorKey.revoked_at.is_(None))
-        ).scalar_one()
-    )
-    claims = list(
-        s.execute(
-            select(ToolAuthorClaim)
-            .where(ToolAuthorClaim.tool_name == tool_name, common.author_claim_owned_by(user))
-            .order_by(ToolAuthorClaim.created_at.desc(), ToolAuthorClaim.id.desc())
-        ).scalars()
-    )
+    active_key_count = int(author_repository.active_key_count(s, user))
+    claims = author_repository.claims_for_tool(s, tool_name, user)
     return {
         "tool": {"name": tool_name, "title": tool.get("title") or tool_name, "source": SOURCE_OFFICIAL},
         "personId": people_index.link_user(s, user).public_id,
@@ -208,7 +181,7 @@ def v1_tool_claim_options(name: str) -> Response:
         return error
     assert tool is not None  # noqa: S101 - helper returned no error
     with db.session_scope() as s:
-        stored_user = s.get(User, user.id)
+        stored_user = author_repository.user_by_id(s, user.id)
         if stored_user is None:
             return common.deny(common.HTTP_UNAUTHORIZED, "sign in required")
         return jsonify(_claim_options(s, stored_user, tool))
@@ -240,7 +213,7 @@ def v1_tool_claim_create(name: str) -> Response:  # noqa: C901, PLR0911, PLR0912
     challenge = None
     rows: list[ToolAuthorClaim] = []
     with db.session_scope() as s:
-        stored_user = s.get(User, user.id)
+        stored_user = author_repository.user_by_id(s, user.id)
         if stored_user is None:
             return common.deny(common.HTTP_UNAUTHORIZED, "sign in required")
         if method == AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME:
@@ -374,40 +347,10 @@ def v1_tool_signals(name: str) -> Response:
     since = (utcnow() - timedelta(days=30)).date().isoformat()
     uid = current_user_id()
     with db.session_scope() as s:
-        thanks_count = s.execute(
-            select(func.count())
-            .select_from(ToolThanks)
-            .where(
-                ToolThanks.tool_name == clean_name,
-                ToolThanks.active.is_(True),
-                ToolThanks.review_status == REVIEW_APPROVED,
-            )
-        ).scalar_one()
-        user_thanked = (
-            bool(
-                s.execute(
-                    select(ToolThanks.id).where(
-                        ToolThanks.tool_name == clean_name,
-                        ToolThanks.user_id == uid,
-                        ToolThanks.active.is_(True),
-                        ToolThanks.review_status == REVIEW_APPROVED,
-                    )
-                ).first()
-            )
-            if uid is not None
-            else False
-        )
-        events_30d = s.execute(
-            select(func.count()).select_from(ToolEvent).where(ToolEvent.tool_name == clean_name, ToolEvent.day >= since)
-        ).scalar_one()
-        health = s.execute(
-            select(ToolHealthTarget)
-            .where(ToolHealthTarget.tool_name == clean_name, ToolHealthTarget.enabled.is_(True))
-            .where(ToolHealthTarget.deleted_at.is_(None))
-            .where(ToolHealthTarget.review_status == REVIEW_APPROVED)
-            .order_by(ToolHealthTarget.last_checked_at.desc(), ToolHealthTarget.id.desc())
-            .limit(1)
-        ).scalar_one_or_none()
+        thanks_count = tool_repository.approved_thanks_count(s, clean_name)
+        user_thanked = tool_repository.has_approved_thanks(s, clean_name, uid) if uid is not None else False
+        events_30d = tool_repository.event_count_since(s, clean_name, since)
+        health = tool_repository.latest_public_health_target(s, clean_name)
     return jsonify(
         {
             "source": SOURCE_LOCAL,
@@ -454,19 +397,9 @@ def v1_tool_event(name: str) -> Response:
         or event_type not in compat.value("EVENT_TYPES", DEFAULT_EVENT_TYPES)
     ):
         return common.bad("eventType must be one of view, launch, save, list_add")
-    now = utcnow()
+    meta = value.get("meta")
     with db.session_scope() as s:
-        s.add(
-            ToolEvent(
-                tool_name=clean_name,
-                event_type=event_type,
-                user_id=uid,
-                created_by_user_id=uid,
-                day=now.date().isoformat(),
-                event_meta=value.get("meta") if isinstance(value.get("meta"), dict) else None,
-                created_at=now,
-            )
-        )
+        tool_repository.add_event(s, clean_name, event_type, uid, meta if isinstance(meta, dict) else None)
     return jsonify({"ok": True})
 
 
@@ -484,24 +417,7 @@ def v1_tool_thanks(name: str) -> Response:
     if clean_name is None:
         return common.bad("tool name is required")
     with db.session_scope() as s:
-        row = s.execute(
-            select(ToolThanks).where(ToolThanks.tool_name == clean_name, ToolThanks.user_id == uid)
-        ).scalar_one_or_none()
-        if row is None:
-            row = ToolThanks(
-                tool_name=clean_name,
-                user_id=uid,
-                created_by_user_id=uid,
-                active=request.method == "POST",
-                review_status=REVIEW_APPROVED,
-            )
-            s.add(row)
-        else:
-            if row.created_by_user_id is None:
-                row.created_by_user_id = uid
-            row.review_status = clean_review_status(row.review_status, REVIEW_APPROVED)
-            row.active = request.method == "POST"
-            row.updated_at = utcnow()
+        tool_repository.set_thanks(s, clean_name, uid, active=request.method == "POST")
     return jsonify(
         {
             "ok": True,
@@ -525,32 +441,7 @@ def v1_tool_health_target(name: str) -> Response:
     if clean_name is None or not _is_http_url(target_url):
         return common.bad("health target needs an http(s) url")
     with db.session_scope() as s:
-        row = s.execute(
-            select(ToolHealthTarget).where(
-                ToolHealthTarget.tool_name == clean_name,
-                ToolHealthTarget.created_by_user_id == uid,
-            )
-        ).scalar_one_or_none()
-        if row is None:
-            row = ToolHealthTarget(
-                tool_name=clean_name,
-                created_by_user_id=uid,
-                target_url=target_url[: common.MAX_URL],
-                source=SOURCE_LOCAL,
-                sync_status=SYNC_EVOLVED_REAL,
-                review_status=REVIEW_PENDING,
-            )
-            s.add(row)
-        else:
-            if row.target_url != target_url[: common.MAX_URL]:
-                row.review_status = REVIEW_PENDING
-            row.target_url = target_url[: common.MAX_URL]
-            row.source = SOURCE_LOCAL
-            row.sync_status = SYNC_EVOLVED_REAL
-            row.enabled = True
-            row.deleted_at = None
-            row.last_error = None
-        s.flush()
+        row = tool_repository.set_health_target(s, clean_name, uid, target_url[: common.MAX_URL])
         payload = common.health_target_payload(row)
     return jsonify({"ok": True, "healthTarget": payload})
 
@@ -558,18 +449,7 @@ def v1_tool_health_target(name: str) -> Response:
 def _tool_media_get(clean_name: str) -> Response:
     """Return approved public media for a tool."""
     with db.session_scope() as s:
-        rows = list(
-            s.execute(
-                select(ToolMedia)
-                .where(
-                    ToolMedia.tool_name == clean_name,
-                    ToolMedia.deleted_at.is_(None),
-                    ToolMedia.review_status == REVIEW_APPROVED,
-                )
-                .order_by(ToolMedia.created_at.desc(), ToolMedia.id.desc())
-                .limit(12)
-            ).scalars()
-        )
+        rows = tool_repository.public_media(s, clean_name)
     return jsonify({"count": len(rows), "results": [common.media_payload(row) for row in rows]})
 
 
@@ -589,19 +469,13 @@ def _tool_media_post(clean_name: str) -> Response:
     if not (_is_http_url(media_url) and license_id and source):
         return common.bad("media needs url, license, and source")
     with db.session_scope() as s:
-        row = ToolMedia(
-            tool_name=clean_name,
-            user_id=uid,
-            created_by_user_id=uid,
+        media = tool_repository.MediaSubmission(
             url=str(media_url)[: common.MAX_URL],
             title=str(value.get("title") or "")[: common.MAX_NAME],
-            license=license_id[: common.MAX_NAME],
+            license_id=license_id[: common.MAX_NAME],
             source=source[: common.MAX_URL],
-            review_status=REVIEW_PENDING,
-            sync_status=SYNC_EVOLVED_REAL,
         )
-        s.add(row)
-        s.flush()
+        row = tool_repository.add_media(s, clean_name, uid, media)
         payload = common.media_payload(row)
     return jsonify({"ok": True, "media": payload})
 
