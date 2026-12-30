@@ -1,4 +1,3 @@
-{"module":"proxy.backend.skill_catalog","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wgvxe3jarpwt7lmuy2raba7umi","file":"proxy/backend/skill_catalog.py"}
 {"module":"proxy.backend.skill_catalog","symbol":"CanonicalToolCache","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:w5noj2fycygrpomtqjzdrn42pq","file":"proxy/backend/skill_catalog.py"}
 {"module":"proxy.backend.skill_catalog","symbol":"CanonicalToolCache.tool_name.asc","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:m6cubhph5nc7gz6dfiwsx43vda","file":"proxy/backend/skill_catalog.py"}
 {"module":"proxy.backend.skill_catalog","symbol":"EVOLVED_CATALOG_TYPE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ta6n2vdwzuhwx52rf2yfjnpdd4","file":"proxy/backend/skill_catalog.py"}
