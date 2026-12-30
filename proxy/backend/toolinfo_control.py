@@ -13,6 +13,9 @@ CHALLENGE_STATUS_VERIFIED = "verified"
 CHALLENGE_STATUS_EXPIRED = "expired"
 CHALLENGE_TTL = timedelta(hours=24)
 CONTROL_CLAIM_TTL = timedelta(days=30)
+CHALLENGE_EXPIRED_ERROR = "challenge expired; create a new challenge"
+CHALLENGE_MISMATCH_ERROR = f"{CHALLENGE_FIELD} did not contain the issued challenge"
+CHALLENGE_FETCH_ERROR = "toolinfo fetch failed"
 
 
 def new_token() -> str:
@@ -22,6 +25,10 @@ def new_token() -> str:
 
 def challenge_payload(row: ToolinfoControlChallenge, *, include_token: bool = True) -> dict:
     """Serialize a private challenge without exposing internal user ids."""
+    # Older rows can contain raw provider exceptions with private URLs.
+    error = row.last_error or ""
+    if error not in ("", CHALLENGE_EXPIRED_ERROR, CHALLENGE_MISMATCH_ERROR):
+        error = CHALLENGE_FETCH_ERROR
     payload = {
         "id": row.id,
         "toolName": row.tool_name,
@@ -32,7 +39,7 @@ def challenge_payload(row: ToolinfoControlChallenge, *, include_token: bool = Tr
         "expiresAt": row.expires_at.isoformat(timespec="seconds") + "Z",
         "verifiedAt": row.verified_at.isoformat(timespec="seconds") + "Z" if row.verified_at else "",
         "lastCheckedAt": row.last_checked_at.isoformat(timespec="seconds") + "Z" if row.last_checked_at else "",
-        "lastError": row.last_error or "",
+        "lastError": error,
     }
     if include_token and row.status == CHALLENGE_STATUS_PENDING:
         payload["token"] = row.challenge_token

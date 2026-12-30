@@ -38,6 +38,7 @@ from backend.author_claims import (
     record_author_claim,
 )
 from backend.author_repository import author_claim_owned_by, author_key_owned_by
+from backend.failure_reporting import report_failure
 from backend.lifecycle import InvalidStateTransitionError
 from backend.models import (
     Person,
@@ -59,12 +60,14 @@ from backend.sync import (
     SYNC_EVOLVED_REAL,
     SYNC_LOCAL_FALLBACK,
     SYNC_OFFICIAL,
-    clean_error,
     clean_int,
 )
 from backend.tool_repository import latest_public_health_core_statement
 from backend.toolinfo_control import (
+    CHALLENGE_EXPIRED_ERROR,
+    CHALLENGE_FETCH_ERROR,
     CHALLENGE_FIELD,
+    CHALLENGE_MISMATCH_ERROR,
     CHALLENGE_STATUS_EXPIRED,
     CHALLENGE_STATUS_PENDING,
     CHALLENGE_STATUS_VERIFIED,
@@ -657,7 +660,7 @@ def record_successful_toolhub_write(
             )
             maintainer_index.sync_author_claim_edges(s, user_ids=[user.id])
     except Exception:  # noqa: BLE001 - provider evidence must never break a successful official write.
-        return
+        report_failure("record_toolhub_write_evidence")
 
 
 def current_policy_user() -> tuple[User | None, Response | None]:
@@ -833,8 +836,9 @@ def claim_tool_or_error(name: str) -> tuple[dict | None, Response | None]:
         return None, bad("tool name is required")
     try:
         tool = toolhub_tool_detail(cleaned)
-    except (toolhub.ToolhubAPIError, toolhub.requests.RequestException) as exc:
-        return None, deny(HTTP_BAD_GATEWAY, clean_error(str(exc)) or "official Toolhub is unavailable")
+    except (toolhub.ToolhubAPIError, toolhub.requests.RequestException):
+        report_failure("fetch_claim_tool")
+        return None, deny(HTTP_BAD_GATEWAY, "official Toolhub is unavailable")
     if tool is None or clean_name(tool.get("name")) != cleaned:
         return None, deny(HTTP_NOT_FOUND, "canonical Toolhub tool not found")
     return tool, None
@@ -877,10 +881,9 @@ def create_control_challenge(
         return None, url_validation_bad("toolinfoUrl", url_error)
     try:
         fetch_matching_item(toolinfo_url, tool_name)
-    except Exception as exc:  # noqa: BLE001 - normalize bounded external proof failures
-        return None, bad(
-            f"Could not read {tool_name} from the supplied toolinfo URL: {clean_error(str(exc)) or 'fetch failed'}"
-        )
+    except Exception:  # noqa: BLE001 - normalize bounded external proof failures
+        report_failure("create_control_challenge")
+        return None, bad(f"Could not read {tool_name} from the supplied toolinfo URL. Check the URL and tool name.")
     now = utcnow()
     challenge = author_repository.Challenge(new_token(), CHALLENGE_STATUS_PENDING, now, now + CHALLENGE_TTL)
     row = author_repository.add_challenge(s, user, tool_name, toolinfo_url, challenge)
@@ -898,7 +901,7 @@ def _control_state(row: ToolinfoControlChallenge, now: datetime) -> Literal["pen
             return "pending"
         row.status = CHALLENGE_STATUS_EXPIRED
         row.last_checked_at = now
-        row.last_error = "challenge expired; create a new challenge"
+        row.last_error = CHALLENGE_EXPIRED_ERROR
     raise InvalidStateTransitionError(_CONTROL_CONFLICT)
 
 
@@ -962,8 +965,9 @@ def verify_control_challenge_record(
     if row.status == CHALLENGE_STATUS_PENDING and row.expires_at > utcnow():
         try:
             item = fetch_matching_item(row.toolinfo_url, row.tool_name)
-        except Exception as exc:  # noqa: BLE001 - keep the challenge pending with an actionable reason
-            failure = clean_error(str(exc)) or "toolinfo fetch failed"
+        except Exception:  # noqa: BLE001 - keep the challenge pending with an actionable reason
+            report_failure("verify_control_challenge")
+            failure = CHALLENGE_FETCH_ERROR
         else:
             metadata = item.get("x_toolhub_evolved_verification")
             token = metadata.get("challenge") if isinstance(metadata, dict) else None
@@ -986,7 +990,7 @@ def verify_control_challenge_record(
         current.last_error = failure
         return None, bad(f"Could not verify the toolinfo URL: {failure}")
     if token != current.challenge_token:
-        current.last_error = f"{CHALLENGE_FIELD} did not contain the issued challenge"
+        current.last_error = CHALLENGE_MISMATCH_ERROR
         return None, bad(
             f"Publish the issued token in {CHALLENGE_FIELD}, then try again.",
             [{"field": CHALLENGE_FIELD, "message": "challenge token did not match"}],

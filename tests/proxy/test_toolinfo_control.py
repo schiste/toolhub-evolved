@@ -74,7 +74,23 @@ def test_challenge_payload_omits_token_once_verified():
     assert "token" not in payload
     assert payload["verifiedAt"] == now.isoformat(timespec="seconds") + "Z"
     assert payload["lastCheckedAt"] == now.isoformat(timespec="seconds") + "Z"
-    assert payload["lastError"] == "previous transient error"
+    assert payload["lastError"] == "toolinfo fetch failed"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        "challenge expired; create a new challenge",
+        "x_toolhub_evolved_verification.challenge did not contain the issued challenge",
+    ],
+)
+def test_challenge_payload_preserves_actionable_errors(error):
+    assert toolinfo_control.challenge_payload(make_row(last_error=error))["lastError"] == error
+
+
+def test_challenge_payload_redacts_legacy_fetch_details():
+    row = make_row(last_error="GET https://private.test/?token=private")
+    assert toolinfo_control.challenge_payload(row)["lastError"] == "toolinfo fetch failed"
 
 
 def test_matching_item_finds_named_tool_in_a_single_object():

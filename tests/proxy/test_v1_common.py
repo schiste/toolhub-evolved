@@ -835,6 +835,7 @@ def test_claim_tool_or_error_requests_exception(app, monkeypatch):
         tool, resp = v1c.claim_tool_or_error("ada-tool")
     assert tool is None
     assert resp.status_code == 502
+    assert "network down" not in resp.get_data(as_text=True)
 
 
 def test_claim_tool_or_error_not_found_and_name_mismatch(app, monkeypatch):
@@ -870,7 +871,7 @@ def test_record_successful_toolhub_write_success(app):
         v1c.record_successful_toolhub_write(user, "PATCH", "/api/tools/ada-tool/", None, {"name": "ada-tool"})
 
 
-def test_record_successful_toolhub_write_swallows_exceptions(app, monkeypatch):
+def test_record_successful_toolhub_write_reports_exceptions(app, monkeypatch, caplog):
     uid = add_user()
 
     class RaisingProvider:
@@ -880,8 +881,9 @@ def test_record_successful_toolhub_write_swallows_exceptions(app, monkeypatch):
     monkeypatch.setattr(v1c, "TOOLHUB_WRITE_PROVIDER", RaisingProvider())
     with db.session_scope() as s:
         user = s.get(User, uid)
-        # Must not raise.
         v1c.record_successful_toolhub_write(user, "PATCH", "/api/tools/ada-tool/", None, None)
+    assert "record_toolhub_write_evidence" in caplog.text
+    assert "boom" not in caplog.text
 
 
 # ---------------------------------------------------------------------------
@@ -1112,6 +1114,7 @@ def test_create_control_challenge_fetch_raises(app, monkeypatch):
     assert row is None
     assert resp.status_code == 400
     assert "ada-tool" in resp.get_json()["error"]
+    assert "no match" not in resp.get_data(as_text=True)
 
 
 def test_create_control_challenge_success(app, monkeypatch):
@@ -1172,7 +1175,7 @@ def test_verify_control_challenge_record_already_verified_skips_fetch(app, monke
 def test_verify_control_challenge_record_fetch_raises(app, monkeypatch):
     uid = add_user()
     monkeypatch.setattr(
-        v1c, "fetch_matching_item", lambda _url, _name: (_ for _ in ()).throw(ValueError("fetch failed"))
+        v1c, "fetch_matching_item", lambda _url, _name: (_ for _ in ()).throw(ValueError("private source URL"))
     )
     with app.app_context(), db.session_scope() as s:
         user = s.get(User, uid)
@@ -1182,7 +1185,8 @@ def test_verify_control_challenge_record_fetch_raises(app, monkeypatch):
         claim, resp = v1c.verify_control_challenge_record(s, user, row)
     assert claim is None
     assert resp.status_code == 400
-    assert row.last_error
+    assert row.last_error == "toolinfo fetch failed"
+    assert "private source URL" not in resp.get_data(as_text=True)
 
 
 def test_verify_control_challenge_record_token_mismatch(app, monkeypatch):
