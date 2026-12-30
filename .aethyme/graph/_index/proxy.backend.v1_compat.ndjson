@@ -1,4 +1,8 @@
-{"module":"proxy.backend.v1_compat","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jigdgx3cmajp7ufobe3e2mut54","file":"proxy/backend/v1_compat.py"}
+{"module":"proxy.backend.v1_compat","symbol":"Literal","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vztpb6zjrulyh5lt2jkhikoqoq","file":"proxy/backend/v1_compat.py"}
+{"module":"proxy.backend.v1_compat","symbol":"PublicIdentityResolver","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nnlwxj3usyf7foyrof2vxqfwpq","file":"proxy/backend/v1_compat.py"}
+{"module":"proxy.backend.v1_compat","symbol":"SignedToolinfoProvider","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6b5xaip4raobnaq6bibswfrbvq","file":"proxy/backend/v1_compat.py"}
+{"module":"proxy.backend.v1_compat","symbol":"ToolforgeMaintainerProvider","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:462khng33wrfhcgqsadtyxn3be","file":"proxy/backend/v1_compat.py"}
 {"module":"proxy.backend.v1_compat","symbol":"getattr","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4tknu7wbhcnaunleg2rbyyftvm","file":"proxy/backend/v1_compat.py"}
 {"module":"proxy.backend.v1_compat","symbol":"legacy_v1","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wv233awsm4b7c5onof5575xp2i","file":"proxy/backend/v1_compat.py"}
+{"module":"proxy.backend.v1_compat","symbol":"overload","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rrvu4p4w62owlfmf23oeoikct4","file":"proxy/backend/v1_compat.py"}
 {"module":"proxy.backend.v1_compat","symbol":"value","kind":"function","node_id":"function:schiste/toolhub-evolved:jjnla4fzoj6qditub4omuq3hui","file":"proxy/backend/v1_compat.py"}
