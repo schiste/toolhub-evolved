@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { catalogFieldLabel } from "../lib/core/catalog-fields.js";
 import { actionHandler, exclusiveAction, reportFailure, runTask } from "../lib/core/failures.js";
 import {
-	toolViewerContext,
+	toolActionAudience,
+	mayDeleteOfficialTool,
 	toolPanels,
 	setToolThanks,
 	submitToolMedia,
@@ -652,12 +654,7 @@ const CATALOG_PROVENANCE_LABELS = {
 
 /** @param {string} field */
 function catalogProvenanceLabel(field) {
-	const label = CATALOG_PROVENANCE_LABELS[field];
-	return label
-		? label()
-		: String(field)
-				.replaceAll(/[_-]+/g, " ")
-				.replace(/^./, (letter) => letter.toUpperCase());
+	return catalogFieldLabel(CATALOG_PROVENANCE_LABELS, field);
 }
 
 /**
@@ -1085,13 +1082,6 @@ function toolSyncUi(tool, name) {
 	return { provTags, syncPanels, reconciliationNotice };
 }
 
-/** @param {Record<string,unknown>|null} viewerContext */
-function viewerActionAudience(viewerContext) {
-	return viewerContext?.audience === "verified_maintainer" || viewerContext?.audience === "tool_manager"
-		? viewerContext.audience
-		: "contributor";
-}
-
 /** @param {Tool} tool @param {string} audience @param {boolean} canDeleteOfficialTool */
 function toolManagementActions(tool, audience, canDeleteOfficialTool) {
 	const historyAction = button(t("tool.viewHistory", "View history"), {
@@ -1173,12 +1163,7 @@ export async function viewTool(name) {
 		reportFailure("tool-people");
 		return null;
 	});
-	const viewerContextReady = signedIn()
-		? toolViewerContext(name).catch(() => {
-				reportFailure("tool-viewer");
-				return null;
-			})
-		: Promise.resolve(null);
+	const audienceReady = signedIn() ? toolActionAudience(name) : "contributor";
 	const tool = await getTool(name);
 	if (!tool) return viewToolNotFound(name);
 	const resolvedTool = tool;
@@ -1186,7 +1171,7 @@ export async function viewTool(name) {
 	// canonical tool page render independent from their availability and let
 	// mount() hydrate their dedicated slots after the primary content exists.
 	await summaryReady;
-	const [peopleSummary, viewerContext] = await Promise.all([peopleReady, viewerContextReady]);
+	const [peopleSummary, actionAudience] = await Promise.all([peopleReady, audienceReady]);
 	// Reads the cache the call above just filled; no further request.
 	await attachEvolvedSummaries([tool], { view: SUMMARY_VIEW_FULL });
 	const evolvedSummary = readToolSummary(tool.evolvedSummary);
@@ -1230,9 +1215,12 @@ export async function viewTool(name) {
 
 	// Official Toolhub status flags stay visible alongside Evolved-local panels.
 	const realBadge = statusBadge(tool);
-	const actionAudience = viewerActionAudience(viewerContext);
-	const canDeleteOfficialTool =
-		actionAudience === "tool_manager" && officialWriteAvailable() && !isNewTool(tool.name);
+
+	const canDeleteOfficialTool = mayDeleteOfficialTool(
+		actionAudience,
+		officialWriteAvailable(),
+		!isNewTool(tool.name)
+	);
 	const { managementLinks } = toolManagementActions(tool, actionAudience, canDeleteOfficialTool);
 	const deleteResult = canDeleteOfficialTool
 		? `<p class="at__result" data-tool-delete-result aria-live="polite"></p>`
@@ -1396,7 +1384,7 @@ export async function viewTool(name) {
 				false
 			);
 		}, 2200);
-		bindToolDelete(name, stillCurrentTool);
+		if (canDeleteOfficialTool) bindToolDelete(name, stillCurrentTool);
 	}
 	return { title: t("tool.docTitle", "$1 — Toolhub", tool.title), html, mount, styles: [STYLESHEET] };
 }

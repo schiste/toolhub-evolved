@@ -10,8 +10,21 @@ function detailPath(name) {
 }
 
 /** @param {string} name */
-export function toolViewerContext(name) {
-	return backendGetJson(`${detailPath(name)}viewer-context/`);
+export async function toolActionAudience(name) {
+	try {
+		const context = await backendGetJson(`${detailPath(name)}viewer-context/`);
+		if (context?.audience === "verified_maintainer" || context?.audience === "tool_manager") {
+			return context.audience;
+		}
+	} catch {
+		reportFailure("tool-viewer");
+	}
+	return "contributor";
+}
+
+/** @param {string} audience @param {boolean} writable @param {boolean} existing */
+export function mayDeleteOfficialTool(audience, writable, existing) {
+	return audience === "tool_manager" && writable && existing;
 }
 
 /** @param {string} name */

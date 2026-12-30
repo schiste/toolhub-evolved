@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { catalogFieldLabel } from "../lib/core/catalog-fields.js";
 import { readCoverageReport } from "../lib/core/reports.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
@@ -51,8 +52,7 @@ const dateLabel = (value) => formatDateTime(value, t("dataLayer.dateUnavailable"
 
 /** @param {string} value */
 function fieldLabel(value) {
-	const known = FIELD_LABELS[value];
-	return known ? known() : value.replaceAll(/[_-]+/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+	return catalogFieldLabel(FIELD_LABELS, value);
 }
 
 /**
