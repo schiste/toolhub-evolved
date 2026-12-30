@@ -11,7 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from backend import config, db
-from backend.digests import edition_marker, public_base_url, wiki_plaintext
+from backend.digest_presentation import edition_marker, public_base_url, wiki_plaintext
 from backend.models import DigestDelivery, DigestEdition, DigestSubscription, User, utcnow
 from backend.public_identity import WikimediaIdentity, WikimediaIdentityProvider
 from backend.sync import clean_error

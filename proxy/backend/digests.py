@@ -16,6 +16,7 @@ import requests
 from sqlalchemy import delete, func, or_, select
 
 from backend import config, db, json_boundary, outbound, people_index, toolinfo_authors
+from backend.digest_presentation import edition_marker, public_base_url, wiki_plaintext
 from backend.http_headers import clean_header_value
 from backend.models import (
     CanonicalToolCache,
@@ -83,7 +84,6 @@ LIFTWING_CHAT_PATH_RE = re.compile(
     r"^/service/lw/inference/v1/models/(?P<model>llm-[a-z0-9][a-z0-9-]{0,127})/openai/v1/chat/completions$"
 )
 DECEMBER = 12
-EVOLVED_PUBLIC_BASE_DEFAULT = "https://toolhub-evolved.toolforge.org"
 ARCHIVE_STATE_KEY = "meta_archive"
 ARCHIVE_MARKER = "<!-- toolhub-evolved-digest-archive:en -->"
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+")
@@ -381,26 +381,6 @@ def _fact_list(value: object) -> list[str]:
     if not isinstance(value, list):
         return []
     return [str(item).strip()[:255] for item in value if str(item).strip()][:30]
-
-
-def public_base_url() -> str:
-    """Return the configured public origin used by frozen digest links."""
-    value = config.digest_public_base_url(EVOLVED_PUBLIC_BASE_DEFAULT).strip().rstrip("/")
-    parsed = urlparse(value)
-    if (
-        parsed.scheme != "https"
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.port not in (None, 443)
-        or parsed.path not in ("", "/")
-        or parsed.params
-        or parsed.query
-        or parsed.fragment
-    ):
-        message = "DIGEST_PUBLIC_BASE_URL must be an HTTPS origin"
-        raise ValueError(message)
-    return value
 
 
 def _safe_http_url(value: object) -> str:
@@ -863,27 +843,6 @@ def _edition_title(period: Period) -> str:
     return f"Toolhub Monthly — {period.start.strftime('%B %Y')}"
 
 
-def wiki_plaintext(value: object) -> str:
-    """Render untrusted prose as visible text without activating wikitext syntax."""
-    replacements = {
-        "&": "&#38;",
-        "'": "&#39;",
-        "*": "&#42;",
-        "#": "&#35;",
-        ";": "&#59;",
-        ":": "&#58;",
-        "<": "&#60;",
-        "=": "&#61;",
-        ">": "&#62;",
-        "[": "&#91;",
-        "]": "&#93;",
-        "{": "&#123;",
-        "|": "&#124;",
-        "}": "&#125;",
-    }
-    return "".join(replacements.get(character, character) for character in str(value))
-
-
 def _people(fact: dict[str, object], role: str) -> list[dict[str, str]]:
     """Return one frozen, well-shaped attribution list."""
     value = fact.get(role)
@@ -1215,11 +1174,6 @@ def generate_due_editions(*, now: datetime | None = None, limit: int | None = No
             created += 1
             fallback += int(edition.used_fallback)
     return {"created": created, "fallback": fallback, "failed": failed, "remaining": remaining}
-
-
-def edition_marker(edition: DigestEdition) -> str:
-    """Return the immutable cross-channel idempotency marker for an edition."""
-    return f"<!-- toolhub-evolved-digest:{edition.cadence}:{edition.edition_key}:{edition.language_code} -->"
 
 
 def meta_base_title() -> str:
