@@ -343,3 +343,26 @@ test("qvTrap no-ops when the modal has no focusable elements", () => {
 	qvTrap(e);
 	assert.equal(e.defaultPrevented, false);
 });
+
+test("late quick views cannot replace a cached preview or navigate after closing", async () => {
+	qvFixture();
+	const earlier = Promise.withResolvers();
+	getTool.mockReturnValueOnce(earlier.promise);
+	const first = openQuickView("earlier");
+	INDEX[base.name] = base;
+	await openQuickView(base.name);
+	const current = document.querySelector("#qv-body").innerHTML;
+	earlier.resolve({ ...base, title: "obsolete" });
+	await first;
+	assert.equal(document.querySelector("#qv-body").innerHTML, current);
+	closeQuickView();
+	const pending = Promise.withResolvers();
+	getTool.mockReturnValueOnce(pending.promise);
+	const late = openQuickView("gone");
+	closeQuickView();
+	const path = location.pathname;
+	pending.resolve(null);
+	await late;
+	assert.equal(location.pathname, path);
+	assert.equal(document.querySelector("#qv").getAttribute("aria-hidden"), "true");
+});

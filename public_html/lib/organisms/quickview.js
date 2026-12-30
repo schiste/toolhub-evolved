@@ -15,6 +15,7 @@ export const QV_TAG_LIMIT = 6;
 /* ---- Quick-view modal (peek from any listing) -------------------------- */
 /** @type {HTMLElement | null} */
 export let qvLastFocus = null;
+let quickViewGeneration = 0;
 /** @param {boolean} on */
 export function setPageInert(on) {
 	$$("body > *").forEach((el) => {
@@ -74,10 +75,22 @@ export function quickViewBody(tool) {
 }
 /** @param {string} name */
 export async function openQuickView(name) {
+	const generation = ++quickViewGeneration;
+	const modal = $("#qv");
+	const page = location.href;
 	/** @type {Tool | undefined} */
 	let tool = /** @type {Record<string, Tool | undefined>} */ (INDEX)[name];
 	if (!tool) {
-		const fetched = await getTool(name);
+		// Detail transport is shared with the full page. Only retire this preview.
+		const current = () => generation === quickViewGeneration && modal === $("#qv") && page === location.href;
+		let fetched;
+		try {
+			fetched = await getTool(name);
+		} catch (error) {
+			if (!current()) return;
+			throw error;
+		}
+		if (!current()) return;
 		if (!fetched) {
 			navigateTo(toolHref(name));
 			return;
@@ -97,6 +110,7 @@ export async function openQuickView(name) {
 	$(".qv__x")?.focus();
 }
 export function closeQuickView() {
+	quickViewGeneration++;
 	const qv = $("#qv");
 	if (!qv || qv.classList.contains("hidden")) return;
 	qv.classList.add("hidden");

@@ -3,7 +3,7 @@ import { reportFailure, runTask } from "./failures.js";
 import { BackendError } from "./backend-errors.js";
 export { backendErrorMessage, backendErrorExplanation } from "./backend-errors.js";
 import { isJsonRecord, isJsonArray } from "./json.js";
-import { isNewTool, newToolBase, normalizeTool } from "./tool-normalizer.js";
+import { INDEX, isNewTool, newToolBase, normalizeTool, readTool } from "./tool-normalizer.js";
 import {
 	API_BASE,
 	API_PERSISTENT_MAX_AGE_MS,
@@ -170,6 +170,10 @@ const backendGetCache = new Map(); // path -> { data, ts }
 const backendGetInflight = new Map(); // path -> Promise<data>
 /** @type {Map<string, ReturnType<typeof setTimeout>>} */
 const apiServerStaleFollowups = new Map();
+/** @type {Set<string>} */
+const activeRefreshes = new Set();
+// A tool read can outlive its shared fetch while waiting for a projection.
+let toolGeneration = 0;
 let apiCacheLoaded = false;
 let apiPersistScheduled = false;
 
@@ -218,12 +222,25 @@ function invalidateApiCacheWhere(predicate) {
 	for (const url of apiInflight.keys()) {
 		if (predicate(url)) apiInflight.delete(url);
 	}
+	for (const [url, timer] of apiServerStaleFollowups) {
+		if (predicate(url)) {
+			clearTimeout(timer);
+			apiServerStaleFollowups.delete(url);
+		}
+	}
 	if (removed > 0) persistApiCache();
+	// Dispatch is synchronous. Do not cancel new reads started by event listeners.
+	const cancelling = [...activeRefreshes];
+	for (const url of cancelling) {
+		if (predicate(url)) emitApiCacheRefresh(url, "cancelled");
+	}
 	return removed;
 }
 /** @param {string} url @param {string} state @param {unknown} [error] */
 function emitApiCacheRefresh(url, state, error) {
 	if (typeof document === "undefined" || typeof CustomEvent === "undefined") return;
+	if (state === "start") activeRefreshes.add(url);
+	else activeRefreshes.delete(url);
 	document.dispatchEvent(
 		new CustomEvent("toolhub:api-cache-refresh", {
 			detail: { url, state, error }
@@ -409,9 +426,11 @@ async function fetchJson(url, attempts = API_RETRIES) {
 function apiFetch(url, options = {}) {
 	const pending = apiInflight.get(url);
 	if (pending) return pending;
-	if (options.background) emitApiCacheRefresh(url, "start");
+	/** @type {Promise<Reply>} */
 	const p = fetchJson(url)
 		.then(({ data, serverCache, noStore }) => {
+			// Preserve the original caller's response without publishing it to newer readers.
+			if (apiInflight.get(url) !== p) return data;
 			if (noStore) {
 				apiCache.delete(url);
 				persistApiCache();
@@ -424,26 +443,27 @@ function apiFetch(url, options = {}) {
 			setBoundedCacheEntry(apiCache, url, { data, ts });
 			persistApiCache();
 			if (serverStale) {
-				markFrontendTiming("stale-cache-served", { url, source: "server" });
-				emitApiCacheRefresh(url, "server-background");
 				if (!options.background) scheduleServerStaleFollowup(url);
+				markFrontendTiming("stale-cache-served", { url, source: "server" });
+				if (apiInflight.get(url) === p) emitApiCacheRefresh(url, "server-background");
 			} else if (options.background) {
 				markFrontendTiming("fresh-refresh-completed", {
 					url,
 					source: "background"
 				});
-				emitApiCacheRefresh(url, "success");
+				if (apiInflight.get(url) === p) emitApiCacheRefresh(url, "success");
 			}
 			return data;
 		})
 		.catch((error) => {
-			if (options.background) emitApiCacheRefresh(url, "error", error);
+			if (options.background && apiInflight.get(url) === p) emitApiCacheRefresh(url, "error", error);
 			throw error;
 		})
 		.finally(() => {
-			apiInflight.delete(url);
+			if (apiInflight.get(url) === p) apiInflight.delete(url);
 		});
 	apiInflight.set(url, p);
+	if (options.background) emitApiCacheRefresh(url, "start");
 	return p;
 }
 /**
@@ -508,6 +528,8 @@ export function apiGetResponse(url, init = {}) {
 	});
 }
 export function clearApiCache() {
+	toolGeneration++;
+	for (const name of Object.keys(INDEX)) delete INDEX[name];
 	apiCache.clear();
 	apiInflight.clear();
 	backendGetCache.clear();
@@ -516,11 +538,16 @@ export function clearApiCache() {
 	apiServerStaleFollowups.clear();
 	apiCacheLoaded = false;
 	publicApiCacheClear();
+	// Dispatch is synchronous. Do not cancel new reads started by event listeners.
+	const cancelling = [...activeRefreshes];
+	for (const url of cancelling) emitApiCacheRefresh(url, "cancelled");
 }
 /** @param {string} toolName */
 export function invalidateToolApiCache(toolName) {
 	const name = cleanCacheId(toolName);
 	if (!name) return 0;
+	toolGeneration++;
+	delete INDEX[name];
 	recentOwnerCacheDelete(name);
 	return invalidateApiCacheWhere((url) => matchesToolCache(url, new Set([name])));
 }
@@ -671,14 +698,16 @@ export async function paginate(
  * @returns {Promise<Tool | null>}
  */
 export async function getTool(name) {
+	const generation = toolGeneration;
 	const projectionPending = backendGetJson(`/v1/catalog/tools/${encodeURIComponent(name)}/projection/`).catch(() => {
 		reportFailure("tool-projection");
 		return null;
 	});
 	const withProjection = async (/** @type {Record<string,unknown>} */ raw) => {
 		const projection = await projectionPending;
-		if (!projection || !projection.record) return normalizeTool(raw);
-		return normalizeTool({
+		const normalize = generation === toolGeneration ? normalizeTool : readTool;
+		if (!projection || !projection.record) return normalize(raw);
+		return normalize({
 			...raw,
 			...projection.record,
 			related_artifacts: raw.related_artifacts,
@@ -695,12 +724,15 @@ export async function getTool(name) {
 		// rethrow so the router's error boundary surfaces it instead of the page
 		// claiming the tool doesn't exist.
 		if (error instanceof ApiError && error.status === 404) {
-			return signedIn() && isNewTool(name) ? newToolBase(name) : null;
+			return generation === toolGeneration && signedIn() && isNewTool(name) ? newToolBase(name) : null;
 		}
-		const fallback = await cachedCanonicalTools({
-			names: [name],
-			limit: 1
-		}).catch(() => {
+		const fallback = await cachedCanonicalTools(
+			{
+				names: [name],
+				limit: 1
+			},
+			generation
+		).catch(() => {
 			reportFailure("cached-tool");
 			return [];
 		});
@@ -739,9 +771,10 @@ export async function getToolsByName(names = []) {
  * carries the rest of the Status group the same way; null means the caller
  * expressed no preference, which the API reads as every kind.
  * @param {{ names?: string[], q?: string, limit?: number, includeArchived?: boolean, statuses?: string[] | null }} [options]
+ * @param {number} [generation]
  * @returns {Promise<Tool[]>}
  */
-export async function cachedCanonicalTools(options = {}) {
+export async function cachedCanonicalTools(options = {}, generation = toolGeneration) {
 	const params = new URLSearchParams();
 	const names = (options.names || []).filter(Boolean);
 	if (names.length > 0) params.set("names", names.join(","));
@@ -757,7 +790,7 @@ export async function cachedCanonicalTools(options = {}) {
 	return rows
 		.map((row) => {
 			if (!isJsonRecord(row) || !isJsonRecord(row.record)) return null;
-			const tool = normalizeTool(row.record);
+			const tool = generation === toolGeneration ? normalizeTool(row.record) : readTool(row.record);
 			tool.canonicalRecord = row.record;
 			return tool;
 		})
@@ -784,6 +817,7 @@ export async function backendGetJson(path) {
 		const inflight = backendGetInflight.get(path);
 		if (inflight) return inflight;
 	}
+	/** @type {Promise<Record<string,unknown>|null>} */
 	const request = fetchRead(path, { headers: { Accept: "application/json" } })
 		.then((res) => {
 			if (res.ok) {
@@ -808,11 +842,13 @@ export async function backendGetJson(path) {
 			return null;
 		})
 		.then((data) => {
-			if (freshMs > 0) setBoundedCacheEntry(backendGetCache, path, { data, ts: Date.now() });
+			if (backendGetInflight.get(path) === request) {
+				setBoundedCacheEntry(backendGetCache, path, { data, ts: Date.now() });
+			}
 			return data;
 		})
 		.finally(() => {
-			backendGetInflight.delete(path);
+			if (backendGetInflight.get(path) === request) backendGetInflight.delete(path);
 		});
 	if (freshMs > 0) backendGetInflight.set(path, request);
 	return request;

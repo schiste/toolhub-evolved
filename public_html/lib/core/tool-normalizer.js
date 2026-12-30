@@ -480,9 +480,14 @@ function baseTool(t) {
 }
 
 /** @param {unknown} row @returns {Tool} */
-export function normalizeTool(row) {
+export function readTool(row) {
 	if (!namedTool(row)) throw new TypeError("Invalid tool identity");
-	const o = applyToolOverlay(baseTool(row));
+	return applyToolOverlay(baseTool(row));
+}
+
+/** @param {unknown} row @returns {Tool} */
+export function normalizeTool(row) {
+	const o = readTool(row);
 	INDEX[o.name] = o;
 	return o;
 }

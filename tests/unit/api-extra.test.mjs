@@ -1391,3 +1391,98 @@ test("failed recent feed reports the outage without blaming the list replica", a
 		window.removeEventListener("toolhub:operation-failed", onFailure);
 	}
 });
+
+for (const kind of ["public", "backend"]) {
+	test(`invalidated ${kind} reads cannot seed or displace their replacement`, async () => {
+		const old = Promise.withResolvers();
+		const fresh = Promise.withResolvers();
+		const fetcher = vi.fn().mockReturnValueOnce(old.promise).mockReturnValue(fresh.promise);
+		globalThis.fetch = fetcher;
+		const read = () => (kind === "public" ? api.apiGet("/tools/current/") : api.backendGetJson("/v1/home/"));
+		const first = read();
+		if (kind === "public") api.invalidateToolApiCache("current");
+		else api.clearApiCache();
+		const second = read();
+		old.resolve(Response.json({ version: 1 }));
+		const settled0 = await first;
+		assert.equal(settled0.version, 1);
+		const joined = read();
+		fresh.resolve(Response.json({ version: 2 }));
+		const settled1 = await joined;
+		assert.equal(settled1.version, 2);
+		const settled2 = await second;
+		assert.equal(settled2.version, 2);
+		const settled3 = await read();
+		assert.equal(settled3.version, 2);
+		assert.equal(fetcher.mock.calls.length, 2);
+	});
+}
+
+test("late tool projections cannot restore invalidated index records", async () => {
+	const old = Promise.withResolvers();
+	globalThis.fetch = vi
+		.fn()
+		.mockReturnValueOnce(old.promise)
+		.mockResolvedValueOnce(Response.json({ name: "race", title: "old" }))
+		.mockResolvedValueOnce(Response.json({}))
+		.mockResolvedValueOnce(Response.json({ name: "race", title: "new" }));
+	const first = api.getTool("race");
+	api.invalidateToolApiCache("race");
+	await api.getTool("race");
+	old.resolve(Response.json({ record: { title: "obsolete" } }));
+	await first;
+	assert.equal(api.INDEX.race.title, "new");
+	api.clearApiCache();
+	assert.equal(api.INDEX.race, undefined);
+});
+
+test("invalidation cancels queued stale followups, even from a refresh listener", async () => {
+	vi.useFakeTimers();
+	const events = [];
+	const handler = (event) => {
+		events.push(event.detail.state);
+		api.invalidateToolApiCache("race");
+	};
+	document.addEventListener("toolhub:api-cache-refresh", handler);
+	try {
+		const fetcher = vi.fn(async () =>
+			Response.json({ name: "race" }, { headers: { "X-Toolhub-Evolved-Cache": "stale" } })
+		);
+		globalThis.fetch = fetcher;
+		await api.apiGet("/tools/race/");
+		await vi.advanceTimersByTimeAsync(1500);
+		assert.equal(fetcher.mock.calls.length, 1);
+		assert.deepEqual(events, ["server-background"]);
+	} finally {
+		document.removeEventListener("toolhub:api-cache-refresh", handler);
+		vi.useRealTimers();
+	}
+});
+
+test("an invalidated background refresh cannot emit a completion event or erase newer data", async () => {
+	vi.useFakeTimers();
+	const events = [];
+	const handler = (event) => events.push(event.detail.state);
+	document.addEventListener("toolhub:api-cache-refresh", handler);
+	try {
+		const old = Promise.withResolvers();
+		globalThis.fetch = vi
+			.fn()
+			.mockResolvedValueOnce(Response.json({ v: 1 }))
+			.mockReturnValueOnce(old.promise)
+			.mockResolvedValueOnce(Response.json({ v: 2 }));
+		await api.apiGet("/tools/race/");
+		vi.setSystemTime(Date.now() + 7 * 3600 * 1000);
+		await api.apiGet("/tools/race/");
+		api.invalidateToolApiCache("race");
+		await api.apiGet("/tools/race/");
+		old.resolve(Response.json({ v: 0 }, { headers: { "Cache-Control": "no-store" } }));
+		await vi.advanceTimersByTimeAsync(1);
+		assert.deepEqual(events, ["start", "cancelled"]);
+		const settled4 = await api.apiGet("/tools/race/");
+		assert.equal(settled4.v, 2);
+	} finally {
+		document.removeEventListener("toolhub:api-cache-refresh", handler);
+		vi.useRealTimers();
+	}
+});
