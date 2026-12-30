@@ -192,7 +192,7 @@ export function formatMultilingualUrls(value) {
 
 /** @param {string} value @param {{ alwaysArray?: boolean }} [options] */
 export function parseMultilingualUrls(value, options = {}) {
-	const lines = String(value || "")
+	const lines = value
 		.split("\n")
 		.map((line) => line.trim())
 		.filter(Boolean);

@@ -760,6 +760,6 @@ export function syncStatusLabel(status) {
 			[SYNC_STATUS.localFallback]: "Saved locally after Toolhub rejected it",
 			[SYNC_STATUS.evolvedReal]: "Evolved data",
 			[SYNC_STATUS.syncError]: "Sync issue"
-		}[String(status || "")] || "Saved locally"
+		}[status] || "Saved locally"
 	);
 }

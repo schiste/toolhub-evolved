@@ -51,9 +51,9 @@ export function localCurationPatch(current, fields) {
 		["repository", current.repository || "", fields.repository || ""],
 		["license", current.license || "", fields.license || ""],
 		["tool_type", current.toolType || "", fields.toolType || ""],
-		["keywords", current.keywords || [], fields.keywords],
-		["for_wikis", current.forWikis || [], fields.forWikis],
-		["available_ui_languages", current.uiLanguages || [], fields.uiLanguages]
+		["keywords", current.keywords, fields.keywords],
+		["for_wikis", current.forWikis, fields.forWikis],
+		["available_ui_languages", current.uiLanguages, fields.uiLanguages]
 	];
 	/** @type {Record<string, string | string[]>} */
 	const changes = {};

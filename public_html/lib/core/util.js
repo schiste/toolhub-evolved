@@ -42,11 +42,11 @@ export function hasValue(v) {
 /* Generic list<->text conversion for comma-separated form fields. These were
    in store.js, which is the localStorage layer and never had anything to do
    with them. */
-/** @param {unknown[]} a @returns {string} */
+/** @param {unknown[] | null | undefined} a @returns {string} */
 export function toCsv(a) {
 	return (a || []).join(", ");
 }
-/** @param {string} s @returns {string[]} */
+/** @param {string | null | undefined} s @returns {string[]} */
 export function fromCsv(s) {
 	return String(s || "")
 		.split(",")

@@ -98,7 +98,7 @@ function renderInline(value, opts = {}) {
 
 /** @param {string} line */
 function isBlank(line) {
-	return !String(line || "").trim();
+	return !line.trim();
 }
 
 /** @param {string} line */
