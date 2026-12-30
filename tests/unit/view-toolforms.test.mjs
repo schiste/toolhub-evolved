@@ -94,7 +94,7 @@ vi.mock("../../public_html/lib/core/i18n.js", async (orig) => {
 const tf = await import("../../public_html/views/toolforms.js");
 const { viewNotFound } = await import("../../public_html/views/static.js");
 const { DEMO_KEYS } = await import("../../public_html/lib/core/store.js");
-const { BackendError } = await import("../../public_html/lib/core/api.js");
+const { BackendError } = await import("../../public_html/lib/core/backend-errors.js");
 const tick = () => new Promise((res) => setTimeout(res, 0));
 
 function localFallbackResponse(lastError, local = {}) {

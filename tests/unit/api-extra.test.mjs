@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { BackendError } from "../../public_html/lib/core/backend-errors.js";
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test, vi } from "vitest";
 import { installStorage } from "./_storage-setup.mjs";
@@ -48,34 +49,34 @@ test("isNewTool reflects the demo new-tool overlay", () => {
 
 test("backendErrorMessage prefers actionable backend payload details", () => {
 	assert.equal(
-		api.backendErrorMessage(new api.BackendError(400, "/v1/x", { details: { message: "Bad URL" } })),
+		api.backendErrorMessage(new BackendError(400, "/v1/x", { details: { message: "Bad URL" } })),
 		"Bad URL"
 	);
-	assert.equal(api.backendErrorMessage(new api.BackendError(403, "/v1/x", { error: "Denied" })), "Denied");
+	assert.equal(api.backendErrorMessage(new BackendError(403, "/v1/x", { error: "Denied" })), "Denied");
 	assert.equal(
-		api.backendErrorMessage(new api.BackendError(500, "/v1/x", { details: { code: "upstream" } })),
+		api.backendErrorMessage(new BackendError(500, "/v1/x", { details: { code: "upstream" } })),
 		'{"code":"upstream"}'
 	);
-	assert.equal(api.backendErrorMessage(new api.BackendError(500, "/v1/x", null)), "{}");
+	assert.equal(api.backendErrorMessage(new BackendError(500, "/v1/x", null)), "{}");
 	assert.equal(api.backendErrorMessage(new Error("Network down")), "Network down");
 	assert.equal(api.backendErrorMessage("plain failure"), "plain failure");
-	const backendError = new api.BackendError(422, "/v1/x", { field: "url" });
+	const backendError = new BackendError(422, "/v1/x", { field: "url" });
 	assert.deepEqual(api.backendErrorBody(backendError), { field: "url" });
 	assert.equal(api.backendErrorBody(new Error("not backend")), null);
 });
 
 test("backendErrorExplanation gives platform-independent next steps", () => {
 	assert.match(
-		api.backendErrorExplanation(new api.BackendError(401, "/v1/write/tools/", { reauth: true })),
+		api.backendErrorExplanation(new BackendError(401, "/v1/write/tools/", { reauth: true })),
 		/authorization has expired.*Sign in again.*write access/i
 	);
 	assert.match(
-		api.backendErrorExplanation(new api.BackendError(403, "/v1/write/tools/", { error: "bad CSRF token" })),
+		api.backendErrorExplanation(new BackendError(403, "/v1/write/tools/", { error: "bad CSRF token" })),
 		/security session is stale.*Reload the page/i
 	);
 	assert.match(
 		api.backendErrorExplanation(
-			new api.BackendError(422, "/v1/write/tools/", {
+			new BackendError(422, "/v1/write/tools/", {
 				validationErrors: [
 					{ field: "name", message: "This field is required" },
 					{ field: "url", message: "Enter a valid URL" }
@@ -139,7 +140,7 @@ test("backendWriteJson handles empty writes, invalid JSON bodies, and backend er
 	await assert.rejects(
 		() => api.backendWriteJson("POST", "/v1/bad/", { name: "x" }, "csrf"),
 		(error) => {
-			assert.ok(error instanceof api.BackendError);
+			assert.ok(error instanceof BackendError);
 			assert.equal(error.status, 400);
 			assert.deepEqual(error.body, { error: "Bad write" });
 			return true;
@@ -1212,7 +1213,7 @@ test("malformed collection responses never enter the read caches", async () => {
 
 test("backend error body and message preserve non-object JSON", () => {
 	const body = ["try later"];
-	const error = new api.BackendError(502, "/v1/example/", body);
+	const error = new BackendError(502, "/v1/example/", body);
 	assert.equal(api.backendErrorMessage(error), JSON.stringify(body));
 	assert.equal(api.backendErrorBody(error), body);
 });
