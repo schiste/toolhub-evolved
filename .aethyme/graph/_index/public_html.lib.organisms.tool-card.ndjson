@@ -1,5 +1,3 @@
-{"module":"public_html.lib.organisms.tool-card","symbol":"Array.isArray","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nrjc3rdgfnslnypu4rlkglfr7y","file":"public_html/lib/organisms/tool-card.js"}
-{"module":"public_html.lib.organisms.tool-card","symbol":"Array.isArray","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tfzmsoxpm64ha36munqtswtzju","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"Boolean","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:uuv2uha47gktbaudgxiua5zilq","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"CARD_AUTHOR_TEXT_LIMIT","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:76mpa24f6gwr5awlytsadgpl5i","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"CARD_TAG_LIMIT","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ut6o5lgbdk5ybyevr2blgmwhme","file":"public_html/lib/organisms/tool-card.js"}
@@ -17,7 +15,7 @@
 {"module":"public_html.lib.organisms.tool-card","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jtwxe2gckrmy2qmhenhiozdo6a","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:k4aat2cuphpdzcrl4vvsoqv7xm","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vbaopqrk27fmrgmt7bfef6zcja","file":"public_html/lib/organisms/tool-card.js"}
-{"module":"public_html.lib.organisms.tool-card","symbol":"allk.slice","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5ntbj2vp7upbcakfzosl4fm3ce","file":"public_html/lib/organisms/tool-card.js"}
+{"module":"public_html.lib.organisms.tool-card","symbol":"allk.slice","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6vczzxzdj5zcxsywbc4wy7lbqy","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"authorByline","kind":"function","node_id":"function:schiste/toolhub-evolved:lpwa3tramv2iops7vlh43ngjda","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"authorByline","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rlagqqxmoph4szogncqtsi2wra","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"authorHref","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:aqzlfs5gtqzlufuv25ujqv722u","file":"public_html/lib/organisms/tool-card.js"}
@@ -32,6 +30,8 @@
 {"module":"public_html.lib.organisms.tool-card","symbol":"byId.values","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7wunrzpekvrxwcspgfnjbqn7ze","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"cardHealthScore","kind":"function","node_id":"function:schiste/toolhub-evolved:zutgs7snrwq6rr5f6dd2vo6ez4","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"cardHealthScore","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jj32kdn3oxefumjkeleobwdhve","file":"public_html/lib/organisms/tool-card.js"}
+{"module":"public_html.lib.organisms.tool-card","symbol":"cardTags","kind":"function","node_id":"function:schiste/toolhub-evolved:m5i6benxi5alexgtlm2dqm2xqq","file":"public_html/lib/organisms/tool-card.js"}
+{"module":"public_html.lib.organisms.tool-card","symbol":"cardTags","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:v4wta4mkbm3oelx65eajybio7u","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"characterCount","kind":"function","node_id":"function:schiste/toolhub-evolved:45qsksmuznznfcseufo6ckhkae","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"characterCount","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ienz224mbh3tqfmbwdyfp6qldi","file":"public_html/lib/organisms/tool-card.js"}
 {"module":"public_html.lib.organisms.tool-card","symbol":"characters.slice","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ua2v3cttglqnfvy3tnlva4n3hi","file":"public_html/lib/organisms/tool-card.js"}
