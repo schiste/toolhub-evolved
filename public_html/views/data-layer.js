@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { readCoverageReport } from "../lib/core/reports.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { mountJsonReport } from "../lib/organisms/json-report.js";
@@ -287,7 +288,7 @@ const errorHTML = () =>
 
 const mountDataLayer = mountJsonReport({
 	name: "data-layer",
-	endpoint: "/v1/coverage/",
+	readReport: readCoverageReport,
 	render: dataLayerHTML,
 	renderLoading: loadingHTML,
 	renderError: errorHTML

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { readWorkers, readWorker } from "../lib/core/reports.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { mountJsonReport } from "../lib/organisms/json-report.js";
@@ -297,7 +298,7 @@ function onNoteToggle(event) {
 export function viewWorkers() {
 	const mountReport = mountJsonReport({
 		name: "workers",
-		endpoint: "/v1/workers/",
+		readReport: readWorkers,
 		render: workersHTML,
 		renderLoading: loadingHTML,
 		renderError: errorHTML
@@ -575,7 +576,7 @@ const workerErrorHTML = () =>
 export function viewWorker(name) {
 	const mountReport = mountJsonReport({
 		name: "worker",
-		endpoint: `/v1/workers/${encodeURIComponent(name)}/`,
+		readReport: () => readWorker(name),
 		render: workerHTML,
 		renderLoading: workerLoadingHTML,
 		renderError: workerErrorHTML

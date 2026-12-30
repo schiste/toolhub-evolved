@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { readStatistics } from "../lib/core/reports.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { mountJsonReport } from "../lib/organisms/json-report.js";
@@ -367,7 +368,7 @@ function mountStatistics() {
 	let lens = lensFromLocation();
 	mountJsonReport({
 		name: "statistics",
-		endpoint: "/v1/statistics/",
+		readReport: readStatistics,
 		render: (loaded) => {
 			payload = loaded;
 			// A snapshot that predates lenses refuses the requested one and is
