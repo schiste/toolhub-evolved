@@ -41,6 +41,7 @@
 {"module":"proxy.backend.models","symbol":"MaintainerBackfillState","kind":"class","node_id":"class:schiste/toolhub-evolved:qyhdxu4wtnikmfvmpxfq4ypv3i","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"Mapped","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:iu5zkrgvmzt5atyns2dw7v53da","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"MappingProxyType","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6vgfxdepzm7rxlhcqpif6w2xzy","file":"proxy/backend/models.py"}
+{"module":"proxy.backend.models","symbol":"MutationLease","kind":"class","node_id":"class:schiste/toolhub-evolved:iz2ayxqdnmeiq4lwrccy45zjli","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"Person","kind":"class","node_id":"class:schiste/toolhub-evolved:yghlxxxmuzpihfraehmtxorja4","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"PersonAccountBinding","kind":"class","node_id":"class:schiste/toolhub-evolved:6tzpyucxsk2zssbtdgh7wig3su","file":"proxy/backend/models.py"}
 {"module":"proxy.backend.models","symbol":"PersonActivitySummary","kind":"class","node_id":"class:schiste/toolhub-evolved:5kb2vytn2aoanojb5iuptqzpxq","file":"proxy/backend/models.py"}

@@ -5,6 +5,7 @@
 {"module":"proxy.backend.github_issues","symbol":"IssueNotConfiguredError","kind":"class","node_id":"class:schiste/toolhub-evolved:qjm4xkzpqhjq7tlrtgboauj7zi","file":"proxy/backend/github_issues.py"}
 {"module":"proxy.backend.github_issues","symbol":"IssuePublishError","kind":"class","node_id":"class:schiste/toolhub-evolved:lm4dj7axvcnirwbrz7llahtw2e","file":"proxy/backend/github_issues.py"}
 {"module":"proxy.backend.github_issues","symbol":"IssueRejectedError","kind":"class","node_id":"class:schiste/toolhub-evolved:h3d2ieeetkle42rnjsnf53753y","file":"proxy/backend/github_issues.py"}
+{"module":"proxy.backend.github_issues","symbol":"IssueUnconfirmedError","kind":"class","node_id":"class:schiste/toolhub-evolved:ghfmnandw2sljzutdscy7mdtxa","file":"proxy/backend/github_issues.py"}
 {"module":"proxy.backend.github_issues","symbol":"IssueUnreachableError","kind":"class","node_id":"class:schiste/toolhub-evolved:rqunfnd2lgrpmkq3ueo4bp3gz4","file":"proxy/backend/github_issues.py"}
 {"module":"proxy.backend.github_issues","symbol":"IssueUnreadableError","kind":"class","node_id":"class:schiste/toolhub-evolved:c27attp2lt3tngibaw5mg2aeei","file":"proxy/backend/github_issues.py"}
 {"module":"proxy.backend.github_issues","symbol":"MAX_BODY_CHARS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:gs4sbluk5ukpktkptxqlcnnol4","file":"proxy/backend/github_issues.py"}
