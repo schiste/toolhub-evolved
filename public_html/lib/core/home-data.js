@@ -4,12 +4,12 @@ import { apiGet, backendGetJson, cachedCanonicalTools, normalizeTool, normalizeL
 import { isAccountPerson } from "./tool-records.js";
 import { seedEvolvedSummaries } from "./signals.js";
 
-/** @typedef {{ tools: Tool[], error?: boolean, loading?: boolean }} PersonalTools */
+/** @typedef {{status: "ready", tools: Tool[]} | {status: "failed"}} PersonalTools */
 /** @returns {Promise<PersonalTools>} */
 export async function ownToolsForHome() {
 	const data = await backendGetJson("/v1/me/tools/");
 	if (!data || data.error || (!Array.isArray(data.verified) && !Array.isArray(data.possible))) {
-		return { tools: [], error: true };
+		return { status: "failed" };
 	}
 	// Shipped with the tools, so the score is present for the first render
 	// instead of arriving in a second round trip.
@@ -33,7 +33,7 @@ export async function ownToolsForHome() {
 		seen.add(tool.name);
 		tools.push(tool);
 	}
-	return { tools };
+	return { status: "ready", tools };
 }
 
 export async function featuredLists() {

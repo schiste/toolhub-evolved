@@ -1562,3 +1562,29 @@ test("the landing page still renders per-section when the composed endpoint is u
 	assert.ok(h.apiGet.mock.calls.length > 0, "falls back to fetching each section");
 	assert.match(r.html, /recent__title[^>]*>Charlie</);
 });
+
+test("failed refresh preserves usable owned tools even on a second home render", async () => {
+	setServerUser("Stale Ada");
+	h.apiGet.mockResolvedValue({});
+	const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 600000);
+	personalToolsCacheSet("Stale Ada", [rawTool("owned-stale")]);
+	clock.mockRestore();
+	h.backendGetJson.mockImplementation(async (path) => (path === "/v1/me/tools/" ? null : { results: {} }));
+	for (let render = 0; render < 2; render += 1) {
+		const page = await home.viewHome();
+		document.body.innerHTML = page.html;
+		page.mount();
+		await tick();
+		await tick();
+		assert.ok(document.querySelector('[data-tool="owned-stale"]'));
+		assert.doesNotMatch(document.body.textContent, /Your tools could not be loaded/);
+	}
+	assert.equal(h.backendGetJson.mock.calls.filter(([path]) => path === "/v1/me/tools/").length, 1);
+});
+
+test("personal panels distinguish an empty success from a failed read", async () => {
+	const { ownToolsForHome } = await import("../../public_html/lib/core/home-data.js");
+	h.backendGetJson.mockResolvedValueOnce({ verified: [], possible: [] }).mockResolvedValueOnce(null);
+	assert.deepEqual(await ownToolsForHome(), { status: "ready", tools: [] });
+	assert.deepEqual(await ownToolsForHome(), { status: "failed" });
+});

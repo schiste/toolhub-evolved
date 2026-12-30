@@ -82,10 +82,11 @@ const INTENT_AXES = {
 };
 
 /** @typedef {{ axis: string, term: string, wiki: string }} IntentState */
-/** @typedef {{ tools: Tool[], error?: boolean, loading?: boolean }} PersonalTools */
+/** @import {PersonalTools} from "../lib/core/home-data.js" */
+/** @typedef {PersonalTools | {status: "loading"}} PersonalSection */
 /** @typedef {{ favorites: PersonalTools, ownTools: PersonalTools }} PersonalHomeModel */
 /** @typedef {{ model: PersonalHomeModel, refresh?: Promise<PersonalHomeModel> }} PersonalHomeResult */
-/** @typedef {{ lists: ToolList[], featuredRanked: Tool[], mostListedRanked: Tool[], recentTools: Tool[], personal?: PersonalHomeModel, cacheFallback?: boolean, replica?: unknown }} HomeModel */
+/** @typedef {{ lists: ToolList[], featuredRanked: Tool[], mostListedRanked: Tool[], recentTools: Tool[], personal?: {favorites: PersonalSection, ownTools: PersonalSection}, cacheFallback?: boolean, replica?: unknown }} HomeModel */
 /** @typedef {Tool & { endorsement?: { count?: number } }} HomeTool */
 
 // Account resolution is substantially more expensive than the public catalog
@@ -271,7 +272,7 @@ function listsGridHTML(lists, empty) {
  */
 async function favoriteToolsForHome() {
 	const names = favNames();
-	if (names.length === 0) return { tools: [] };
+	if (names.length === 0) return { status: "ready", tools: [] };
 	/** @type {Tool[]} */
 	let cached = [];
 	let cacheFailed = false;
@@ -287,17 +288,27 @@ async function favoriteToolsForHome() {
 	if (missing.length > 0) live = /** @type {Tool[]} */ (await getToolsByName(missing));
 	const byName = new Map([...cached, ...live].map((tool) => [tool.name, tool]));
 	const tools = /** @type {Tool[]} */ (names.map((name) => byName.get(name)).filter(Boolean));
-	return { tools, error: cacheFailed && live.length === 0 && tools.length === 0 };
+	return cacheFailed && tools.length === 0 ? { status: "failed" } : { status: "ready", tools };
+}
+
+/** @returns {PersonalTools} */
+function unavailableTools() {
+	return { status: "failed" };
+}
+
+/** @param {PersonalTools} next @param {PersonalTools | undefined} previous */
+function preserveUsableTools(next, previous) {
+	return next.status === "failed" && previous?.status === "ready" && previous.tools.length > 0 ? previous : next;
 }
 
 /** @param {string} key @returns {Promise<PersonalHomeModel>} */
 async function resolvePersonalHomeModel(key) {
 	/** @type {[PersonalTools, PersonalTools]} */
 	const [favorites, ownTools] = await Promise.all([
-		favoriteToolsForHome().catch(() => ({ tools: [], error: true })),
-		ownToolsForHome().catch(() => ({ tools: [], error: true }))
+		favoriteToolsForHome().catch(unavailableTools),
+		ownToolsForHome().catch(unavailableTools)
 	]);
-	if (!ownTools.error) writePersonalToolsCache(key, ownTools.tools);
+	if (ownTools.status === "ready") writePersonalToolsCache(key, ownTools.tools);
 	return attachAndCachePersonalHome(key, favorites, ownTools);
 }
 
@@ -311,12 +322,19 @@ async function resolvePersonalHomeModel(key) {
  * @returns {Promise<PersonalHomeModel>}
  */
 async function attachAndCachePersonalHome(key, favorites, ownTools) {
-	const allTools = [...favorites.tools, ...ownTools.tools];
+	// Merge before caching so that a later repaint also retains usable results.
+	const previous = personalHomeCache.get(key)?.model;
+	const model = {
+		favorites: preserveUsableTools(favorites, previous?.favorites),
+		ownTools: preserveUsableTools(ownTools, previous?.ownTools)
+	};
+	const allTools = [model.favorites, model.ownTools].flatMap((section) =>
+		section.status === "ready" ? section.tools : []
+	);
 	await Promise.all([
 		attachEndorsements(allTools, { defer: true }),
 		attachEvolvedSummaries(allTools, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
 	]);
-	const model = { favorites, ownTools };
 	personalHomeCache.delete(key);
 	personalHomeCache.set(key, { model, expiresAt: Date.now() + PERSONAL_HOME_TTL_MS });
 	while (personalHomeCache.size > PERSONAL_HOME_CACHE_MAX) {
@@ -346,8 +364,8 @@ async function personalHomeModel() {
 	const stored = readPersonalToolsCache(key);
 	if (!stored) return { model: await startPersonalHomeRequest(key) };
 
-	const [favorites] = await Promise.all([favoriteToolsForHome().catch(() => ({ tools: [], error: true }))]);
-	const model = await attachAndCachePersonalHome(key, favorites, { tools: stored.tools });
+	const favorites = await favoriteToolsForHome().catch(unavailableTools);
+	const model = await attachAndCachePersonalHome(key, favorites, { status: "ready", tools: stored.tools });
 	if (Date.now() - stored.updatedAt > PERSONAL_TOOLS_CACHE_TTL_MS) {
 		return { model, refresh: startPersonalHomeRequest(key) };
 	}
@@ -357,16 +375,23 @@ async function personalHomeModel() {
 /**
  * @param {string} title
  * @param {string} href
- * @param {PersonalTools} section
+ * @param {PersonalSection} section
  * @param {string} empty
  * @param {string} error
  */
 function personalToolsSectionHTML(title, href, section, empty, error) {
-	const body = section.loading
-		? cardGridSkeleton("tool", 4)
-		: section.error
-			? `<p class="empty">${esc(error)}</p>`
-			: toolsGridHTML(section.tools, empty);
+	let body;
+	switch (section.status) {
+		case "loading":
+			body = cardGridSkeleton("tool", 4);
+			break;
+		case "failed":
+			body = `<p class="empty">${esc(error)}</p>`;
+			break;
+		case "ready":
+			body = toolsGridHTML(section.tools, empty);
+			break;
+	}
 	return `<div class="section-head"><h2>${esc(title)}</h2><a class="link" href="${href}">${t("home.viewAll", "View all")}</a></div>${body}`;
 }
 /**
@@ -542,8 +567,8 @@ export async function viewHome() {
 			]);
 	initialModel.personal = authenticated
 		? {
-				favorites: { tools: [], loading: true },
-				ownTools: { tools: [], loading: true }
+				favorites: { status: "loading" },
+				ownTools: { status: "loading" }
 			}
 		: undefined;
 	const replicaNote = replicaStatusHTML(home.replica);
@@ -687,9 +712,7 @@ export async function viewHome() {
 					renderHomeModel(initialModel);
 					if (refresh) {
 						refresh.then((next) => {
-							if (!homeMain.isConnected || (next.ownTools.error && personal.ownTools.tools.length > 0)) {
-								return;
-							}
+							if (!homeMain.isConnected) return;
 							initialModel.personal = next;
 							renderHomeModel(initialModel);
 						});
