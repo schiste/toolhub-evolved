@@ -101,3 +101,19 @@ test("workspace adds and removes structured author rows", () => {
 	document.querySelectorAll("[data-toolinfo-author-remove]")[1].click();
 	assert.equal(document.querySelectorAll("[data-toolinfo-author]").length, 1);
 });
+
+test("project prefills reject malformed developer handles and non-text project names", () => {
+	const entries = buildToolinfoGeneratorEntries([], {
+		toolforgeProjects: [
+			null,
+			{ name: {} },
+			{ name: 2 },
+			{ name: "example", developerUsernames: [{}, "ada", false] }
+		]
+	});
+	assert.deepEqual(
+		entries.map((entry) => entry.projectName),
+		["example"]
+	);
+	assert.deepEqual(entries[0].developerUsernames, ["ada"]);
+});

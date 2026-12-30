@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // cspell:ignore openhub
+import { isJsonArray, isJsonRecord } from "../core/json.js";
 import { $, $$, esc } from "../core/dom.js";
 import { t } from "../core/i18n.js";
 import {
@@ -19,7 +20,7 @@ import { fromCsv, toCsv } from "../core/util.js";
 import { button } from "../atoms/button.js";
 import { accountSection } from "./account-workbench.js";
 
-/** @typedef {{ key: string, toolName: string, projectName: string, label: string, record: Record<string, any>, developerUsernames: string[], sourceKind: string, identityVerified: boolean, isAuthor: boolean }} ToolinfoGeneratorEntry */
+/** @typedef {{ key: string, toolName: string, projectName: string, label: string, record: Record<string,unknown>, developerUsernames: string[], sourceKind: string, identityVerified: boolean, isAuthor: boolean }} ToolinfoGeneratorEntry */
 
 /** @param {unknown} value */
 function cleanValue(value) {
@@ -33,26 +34,42 @@ function toolProjects(tool) {
 		: [];
 }
 
-/** @param {any} payload @param {string} projectName */
-function projectDevelopers(payload, projectName) {
-	const project = (Array.isArray(payload?.toolforgeProjects) ? payload.toolforgeProjects : []).find(
-		(/** @type {any} */ item) => cleanValue(item?.name).toLowerCase() === projectName.toLowerCase()
-	);
-	return Array.isArray(project?.developerUsernames)
-		? project.developerUsernames.map((/** @type {unknown} */ username) => cleanValue(username)).filter(Boolean)
-		: [];
+/** @typedef {{displayName?: string,wikiUsername?: string}} GeneratorIdentity */
+
+/** Read account projects once, keeping the first occurrence of each project.
+ * @param {unknown} payload
+ */
+function accountProjects(payload) {
+	/** @type {Map<string,{name:string,developers:string[]}>} */
+	const projects = new Map();
+	if (!isJsonRecord(payload) || !isJsonArray(payload.toolforgeProjects)) return projects;
+	for (const item of payload.toolforgeProjects) {
+		if (!isJsonRecord(item) || typeof item.name !== "string") continue;
+		const name = item.name.trim();
+		const key = name.toLowerCase();
+		if (!name || projects.has(key)) continue;
+		const developers = isJsonArray(item.developerUsernames)
+			? item.developerUsernames
+					.filter((user) => typeof user === "string")
+					.map((user) => user.trim())
+					.filter(Boolean)
+			: [];
+		projects.set(key, { name, developers });
+	}
+	return projects;
 }
 
 /**
  * Build one deterministic choice per Toolforge project, preferring the record
  * whose canonical name already follows Toolhub's toolforge-$project convention.
  * @param {Tool[]} tools
- * @param {any} payload
+ * @param {unknown} payload
  * @returns {ToolinfoGeneratorEntry[]}
  */
 export function buildToolinfoGeneratorEntries(tools, payload) {
 	/** @type {Map<string, ToolinfoGeneratorEntry>} */
 	const byKey = new Map();
+	const account = accountProjects(payload);
 	const orderedTools = [...tools].sort((left, right) => {
 		const leftProject = toolProjects(left)[0] || "";
 		const rightProject = toolProjects(right)[0] || "";
@@ -71,7 +88,7 @@ export function buildToolinfoGeneratorEntries(tools, payload) {
 			projectName,
 			label: `${tool.title} (${projectName || tool.name})`,
 			record: structuredClone(tool.canonicalRecord || {}),
-			developerUsernames: projectName ? projectDevelopers(payload, projectName) : [],
+			developerUsernames: account.get(projectName.toLowerCase())?.developers ?? [],
 			sourceKind: tool.toolinfoSource?.sourceKind || "",
 			identityVerified: Boolean(tool.authorVerified || projectName),
 			isAuthor: (tool.accountRelationships || []).some(
@@ -81,9 +98,7 @@ export function buildToolinfoGeneratorEntries(tools, payload) {
 			)
 		});
 	}
-	for (const project of Array.isArray(payload?.toolforgeProjects) ? payload.toolforgeProjects : []) {
-		const projectName = cleanValue(project?.name);
-		if (!projectName) continue;
+	for (const { name: projectName, developers } of account.values()) {
 		const key = `project:${projectName.toLowerCase()}`;
 		if (byKey.has(key)) continue;
 		byKey.set(key, {
@@ -92,7 +107,7 @@ export function buildToolinfoGeneratorEntries(tools, payload) {
 			projectName,
 			label: t("toolinfoGenerator.unregisteredProjectOption", "$1 (not in Toolhub)", projectName),
 			record: {},
-			developerUsernames: projectDevelopers(payload, projectName),
+			developerUsernames: developers,
 			sourceKind: "unregistered",
 			identityVerified: true,
 			isAuthor: false
@@ -133,7 +148,7 @@ function check(label, field, checked) {
 
 let authorSequence = 0;
 
-/** @param {Record<string, any>} author */
+/** @param {Partial<import("../core/toolinfo-generator.js").ToolinfoAuthor>} [author] */
 function authorRow(author = {}) {
 	const idPrefix = `toolinfo-author-${authorSequence++}`;
 	return `<div class="toolinfo-generator__author" data-toolinfo-author>
@@ -146,7 +161,7 @@ function authorRow(author = {}) {
 	</div>`;
 }
 
-/** @param {ToolinfoGeneratorEntry} entry @param {any} identity */
+/** @param {ToolinfoGeneratorEntry} entry @param {GeneratorIdentity} identity */
 function initialRecord(entry, identity) {
 	return prefillToolinfo(entry.record, {
 		projectName: entry.projectName,
@@ -158,7 +173,7 @@ function initialRecord(entry, identity) {
 	});
 }
 
-/** @param {ToolinfoGeneratorEntry} entry @param {any} identity */
+/** @param {ToolinfoGeneratorEntry} entry @param {GeneratorIdentity} identity */
 function sourceNotice(entry, identity) {
 	const generated = initialRecord(entry, identity);
 	const renamed = entry.toolName && generated.name !== entry.toolName;
@@ -188,10 +203,10 @@ function sourceNotice(entry, identity) {
 	);
 }
 
-/** @param {ToolinfoGeneratorEntry} entry @param {any} identity */
+/** @param {ToolinfoGeneratorEntry} entry @param {GeneratorIdentity} identity */
 function formHtml(entry, identity) {
 	const value = initialRecord(entry, identity);
-	const authors = Array.isArray(value.author) && value.author.length > 0 ? value.author : [{}];
+	const authors = value.author.length > 0 ? value.author : [{}];
 	return `<div class="toolinfo-generator__notice" role="note">${esc(sourceNotice(entry, identity))}</div>
 	<form class="toolinfo-generator__form" data-toolinfo-form novalidate>
 		<fieldset><legend>${t("toolinfoGenerator.identityLegend", "Identity and description")}</legend>
@@ -266,7 +281,7 @@ function formHtml(entry, identity) {
 	</form>`;
 }
 
-/** @param {HTMLFormElement} form @param {ToolinfoGeneratorEntry} entry @param {any} identity */
+/** @param {HTMLFormElement} form @param {ToolinfoGeneratorEntry} entry @param {GeneratorIdentity} identity */
 function collect(form, entry, identity) {
 	/** @param {string} field */
 	const control = (field) =>
@@ -332,7 +347,7 @@ function collect(form, entry, identity) {
 	return base;
 }
 
-/** @param {HTMLElement} root @param {ToolinfoGeneratorEntry} entry @param {any} identity */
+/** @param {HTMLElement} root @param {ToolinfoGeneratorEntry} entry @param {GeneratorIdentity} identity */
 function mountForm(root, entry, identity) {
 	const form = /** @type {HTMLFormElement | null} */ (root.querySelector("[data-toolinfo-form]"));
 	if (!form) return;
@@ -393,7 +408,7 @@ function mountForm(root, entry, identity) {
 
 /**
  * @param {ToolinfoGeneratorEntry[]} entries
- * @param {{ displayName?: string, wikiUsername?: string }} identity
+ * @param {GeneratorIdentity} identity
  */
 export function toolinfoGeneratorWorkspace(entries, identity) {
 	const options = entries.map((entry) => `<option value="${esc(entry.key)}">${esc(entry.label)}</option>`).join("");

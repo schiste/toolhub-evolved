@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // cspell:ignore openhub pedia versity
+import { isJsonArray, isJsonRecord } from "./json.js";
 import { TOOLINFO_SCHEMA_VERSION, TOOLINFO_TOOL_TYPES } from "./toolinfo-docs.js";
 
 /** @typedef {{ name: string, wiki_username?: string, developer_username?: string, email?: string, url?: string }} ToolinfoAuthor */
@@ -63,7 +64,7 @@ function clean(value) {
 
 /** @param {unknown} value */
 function list(value) {
-	if (Array.isArray(value)) return value.map((item) => clean(item)).filter(Boolean);
+	if (isJsonArray(value)) return value.map((item) => clean(item)).filter(Boolean);
 	const scalar = clean(value);
 	return scalar ? [scalar] : [];
 }
@@ -81,21 +82,21 @@ function httpUrl(value) {
 /** @param {unknown} value @returns {ToolinfoAuthor | null} */
 function person(value) {
 	const raw = typeof value === "string" ? { name: value } : value;
-	if (!raw || typeof raw !== "object") return null;
-	const source = /** @type {Record<string, any>} */ (raw);
-	if (!clean(source.name)) return null;
-	/** @type {Record<string, string>} */
-	const result = { name: clean(source.name) };
-	for (const field of ["wiki_username", "developer_username", "email", "url"]) {
-		const fieldValue = clean(source[field]);
+	if (!isJsonRecord(raw) || typeof raw.name !== "string" || !raw.name.trim()) return null;
+	/** @type {ToolinfoAuthor} */
+	const result = { name: raw.name.trim() };
+	/** @type {Array<keyof ToolinfoAuthor>} */
+	const optional = ["wiki_username", "developer_username", "email", "url"];
+	for (const field of optional) {
+		const fieldValue = typeof raw[field] === "string" ? raw[field].trim() : "";
 		if (fieldValue) result[field] = fieldValue;
 	}
-	return /** @type {ToolinfoAuthor} */ (result);
+	return result;
 }
 
 /** @param {unknown} value @returns {ToolinfoAuthor[]} */
 export function normalizeToolinfoAuthors(value) {
-	const values = Array.isArray(value) ? value : value ? [value] : [];
+	const values = isJsonArray(value) ? value : value ? [value] : [];
 	/** @type {ToolinfoAuthor[]} */
 	const authors = [];
 	for (const item of values) {
@@ -121,38 +122,38 @@ function projectTitle(projectName) {
 }
 
 /**
- * @param {Record<string, any>} record
+ * @returns {Record<string,unknown> & {name:string, title:string, url:string, description:string, author: ToolinfoAuthor[], for_wikis:string[], available_ui_languages:string[], sponsor:string[], technology_used:string[]}}
+ * @param {Record<string,unknown>} record
  * @param {{ projectName?: string, displayName?: string, wikiUsername?: string, developerUsernames?: string[], identityVerified?: boolean, isAuthor?: boolean }} [context]
  */
 export function prefillToolinfo(record = {}, context = {}) {
 	const projectName = clean(context.projectName);
-	/** @type {Record<string, any>} */
-	const result = {};
+	/** @type {Record<string,unknown>} */
+	const core = {};
 	for (const field of CORE_TOOLINFO_FIELDS) {
 		if (record[field] !== undefined && record[field] !== null && record[field] !== "") {
-			result[field] = structuredClone(record[field]);
+			core[field] = structuredClone(record[field]);
 		}
 	}
-	result._schema = TOOLINFO_SCHEMA_VERSION;
-	result._language = clean(record._language) || "en";
-	result.name = projectName ? toolforgeToolinfoName(projectName) : clean(record.name);
-	result.title = clean(record.title) || projectTitle(projectName || result.name);
-	result.description = clean(record.description);
-	result.url = clean(record.url) || (projectName ? `https://${projectName}.toolforge.org/` : "");
-	result.for_wikis = list(record.for_wikis);
-	if (result.for_wikis.length === 0 && projectName) result.for_wikis = ["*"];
-	result.available_ui_languages = list(record.available_ui_languages);
-	if (result.available_ui_languages.length === 0) result.available_ui_languages = ["en"];
-	result.sponsor = list(record.sponsor);
-	result.technology_used = list(record.technology_used);
-	result.keywords = Array.isArray(record.keywords)
-		? record.keywords
-				.map((item) => clean(item))
-				.filter(Boolean)
-				.join(", ")
-		: clean(record.keywords);
-
+	const name = projectName ? toolforgeToolinfoName(projectName) : clean(record.name);
+	const wikis = list(record.for_wikis);
+	const languages = list(record.available_ui_languages);
 	const authors = normalizeToolinfoAuthors(record.author);
+	const result = {
+		...core,
+		_schema: TOOLINFO_SCHEMA_VERSION,
+		_language: clean(record._language) || "en",
+		name,
+		title: clean(record.title) || projectTitle(projectName || name),
+		description: clean(record.description),
+		url: clean(record.url) || (projectName ? `https://${projectName}.toolforge.org/` : ""),
+		for_wikis: wikis.length === 0 && projectName ? ["*"] : wikis,
+		available_ui_languages: languages.length > 0 ? languages : ["en"],
+		sponsor: list(record.sponsor),
+		technology_used: list(record.technology_used),
+		keywords: isJsonArray(record.keywords) ? list(record.keywords).join(", ") : clean(record.keywords),
+		author: authors
+	};
 	const displayName = clean(context.displayName);
 	const wikiUsername = clean(context.wikiUsername);
 	const developerUsernames = list(context.developerUsernames);
@@ -175,17 +176,14 @@ export function prefillToolinfo(record = {}, context = {}) {
 		if (wikiUsername && !ownAuthor.wiki_username) ownAuthor.wiki_username = wikiUsername;
 		if (developerUsername && !ownAuthor.developer_username) ownAuthor.developer_username = developerUsername;
 	}
-	result.author = authors;
 	return result;
 }
 
 /** @param {unknown} value */
 export function formatMultilingualUrls(value) {
-	if (Array.isArray(value)) {
+	if (isJsonArray(value)) {
 		return value
-			.map((item) =>
-				item && typeof item === "object" ? `${clean(item.language)} | ${clean(item.url)}` : clean(item)
-			)
+			.map((item) => (isJsonRecord(item) ? `${clean(item.language)} | ${clean(item.url)}` : clean(item)))
 			.filter(Boolean)
 			.join("\n");
 	}
@@ -211,14 +209,14 @@ export function parseMultilingualUrls(value, options = {}) {
 	});
 }
 
-/** @param {Record<string, any>} values */
+/** @param {Record<string,unknown>} values */
 export function buildToolinfo(values) {
-	/** @type {Record<string, any>} */
+	/** @type {Record<string,unknown>} */
 	const result = {};
 	for (const field of CORE_TOOLINFO_FIELDS) {
 		const value = values[field];
 		const empty =
-			value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
+			value === undefined || value === null || value === "" || (isJsonArray(value) && value.length === 0);
 		if (!empty) result[field] = value;
 	}
 	result._schema = TOOLINFO_SCHEMA_VERSION;
@@ -227,8 +225,9 @@ export function buildToolinfo(values) {
 	result.title = clean(values.title);
 	result.description = clean(values.description);
 	result.url = clean(values.url);
-	result.author = normalizeToolinfoAuthors(values.author);
-	if (result.author.length === 0) delete result.author;
+	const authors = normalizeToolinfoAuthors(values.author);
+	if (authors.length > 0) result.author = authors;
+	else delete result.author;
 	if (!values.deprecated) delete result.replaced_by;
 	if (!values.deprecated) delete result.deprecated;
 	if (!values.experimental) delete result.experimental;
@@ -237,10 +236,10 @@ export function buildToolinfo(values) {
 
 /** @param {unknown} value */
 function multilingualUrls(value) {
-	return Array.isArray(value) ? value : value ? [value] : [];
+	return isJsonArray(value) ? value : value ? [value] : [];
 }
 
-/** @param {Record<string, any>} value @param {{ projectName?: string }} context */
+/** @param {Record<string,unknown>} value @param {{ projectName?: string }} context */
 function basicErrors(value, context) {
 	const errors = [];
 	for (const field of ["name", "title", "description", "url"]) {
@@ -259,7 +258,7 @@ function basicErrors(value, context) {
 	return errors;
 }
 
-/** @param {Record<string, any>} value */
+/** @param {Record<string,unknown>} value */
 function urlErrors(value) {
 	const errors = [];
 	for (const field of URL_FIELDS) {
@@ -271,12 +270,12 @@ function urlErrors(value) {
 		}
 	}
 	for (const field of ["url_alternates", ...MULTILINGUAL_URL_FIELDS]) {
-		if (field === "url_alternates" && value[field] && !Array.isArray(value[field])) {
+		if (field === "url_alternates" && value[field] && !isJsonArray(value[field])) {
 			errors.push("url_alternates must be an array of language and URL objects.");
 		}
 		for (const item of multilingualUrls(value[field])) {
-			const url = typeof item === "string" ? item : item?.url;
-			const language = typeof item === "string" ? "" : item?.language;
+			const url = isJsonRecord(item) ? item.url : item;
+			const language = isJsonRecord(item) ? item.language : "";
 			if (!httpUrl(url)) {
 				errors.push(`${field} contains an invalid URL.`);
 			}
@@ -291,16 +290,16 @@ function urlErrors(value) {
 			}
 		}
 	}
-	if (value.icon && !/^https:\/\/commons\.wikimedia\.org\/wiki\/File:.+\..+$/.test(value.icon)) {
+	if (value.icon && !/^https:\/\/commons\.wikimedia\.org\/wiki\/File:.+\..+$/.test(clean(value.icon))) {
 		errors.push("icon must be a Wikimedia Commons File: page URL.");
 	}
 	return errors;
 }
 
-/** @param {Record<string, any>} value */
+/** @param {Record<string,unknown>} value */
 function classificationErrors(value) {
 	const errors = [];
-	if (value.tool_type && !TOOLINFO_TOOL_TYPES.includes(value.tool_type)) {
+	if (value.tool_type && (typeof value.tool_type !== "string" || !TOOLINFO_TOOL_TYPES.includes(value.tool_type))) {
 		errors.push("tool_type is not supported by schema 1.2.2.");
 	}
 	for (const wiki of list(value.for_wikis)) {
@@ -329,12 +328,14 @@ function classificationErrors(value) {
 	return errors;
 }
 
-/** @param {Record<string, any>} value */
+/** @param {Record<string,unknown>} value */
 function authorErrors(value) {
 	const errors = [];
+	/** @type {Array<keyof ToolinfoAuthor>} */
+	const fields = ["name", "wiki_username", "developer_username", "email"];
 	for (const author of normalizeToolinfoAuthors(value.author)) {
-		for (const field of ["name", "wiki_username", "developer_username", "email"]) {
-			if (clean(/** @type {Record<string, any>} */ (author)[field]).length > 255) {
+		for (const field of fields) {
+			if (clean(author[field]).length > 255) {
 				errors.push(`Author ${field} for ${author.name} must be 255 characters or fewer.`);
 			}
 		}
@@ -351,7 +352,7 @@ function authorErrors(value) {
 	return errors;
 }
 
-/** @param {Record<string, any>} value @param {{ projectName?: string }} [context] */
+/** @param {Record<string,unknown>} value @param {{ projectName?: string }} [context] */
 export function validateToolinfo(value, context = {}) {
 	return [
 		...new Set([
@@ -363,7 +364,7 @@ export function validateToolinfo(value, context = {}) {
 	];
 }
 
-/** @param {Record<string, any>} value */
+/** @param {Record<string,unknown>} value */
 export function toolinfoJson(value) {
 	return `${JSON.stringify(buildToolinfo(value), null, 2)}\n`;
 }

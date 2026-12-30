@@ -169,3 +169,15 @@ test("toolforge name helper removes a repeated prefix", () => {
 	assert.equal(toolforgeToolinfoName("toolforge-example"), "toolforge-example");
 	assert.equal(toolforgeToolinfoName(""), "");
 });
+
+test("toolinfo author records skip malformed names and optional profile values", () => {
+	assert.deepEqual(
+		normalizeToolinfoAuthors([
+			{ name: {} },
+			{ name: 2 },
+			{ name: "Ada", url: {}, email: false, wiki_username: "AdaWiki" },
+			"Ben"
+		]),
+		[{ name: "Ada", wiki_username: "AdaWiki" }, { name: "Ben" }]
+	);
+});
