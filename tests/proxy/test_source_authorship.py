@@ -164,3 +164,8 @@ def test_a_listing_entry_that_names_no_path_is_skipped_rather_than_matched():
     # nothing to match. Letting "" through would ask `MARKER_FILES` for the
     # empty name on every listing there is.
     assert _evidence(result) == ["CLAUDE.md"]
+
+
+def test_merging_unusable_signal_lists_keeps_the_known_verdict():
+    detected = source_authorship.detect(["CLAUDE.md"])
+    assert source_authorship.merge({"signals": None}, detected, {"signals": [False, 1, None]}) == detected

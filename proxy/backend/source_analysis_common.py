@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from typing import Any
 
 from backend import wiki_sources
 
@@ -1468,27 +1467,38 @@ GO_DIRECTIVE_RE = re.compile(r"^go\s+(\d[0-9.]*)$")
 YARN_VERSION_RE = re.compile(r"^\s+[\"']?version[\"']?:?\s+[\"']?([^\"'\s,]+)[\"']?\s*$")
 
 
-def _is_publishable_finding(item: dict[str, Any], min_confidence: float = EVOLVED_METADATA_MIN_CONFIDENCE) -> bool:
+def _finding_number(value: object) -> float:
+    if isinstance(value, int | float | str | bytes | bytearray):
+        return float(value)
+    message = "Expected a numeric finding weight or confidence"
+    raise TypeError(message)
+
+
+def _is_publishable_finding(item: dict[str, object], min_confidence: float = EVOLVED_METADATA_MIN_CONFIDENCE) -> bool:
     return (
-        float(item.get("confidence") or 0) >= min_confidence
-        and float(item.get("maxSourceWeight") or SOURCE_CLASS_WEIGHTS["unknown"]) >= SUGGESTION_MIN_SOURCE_WEIGHT
+        _finding_number(item.get("confidence") or 0) >= min_confidence
+        and _finding_number(item.get("maxSourceWeight") or SOURCE_CLASS_WEIGHTS["unknown"])
+        >= SUGGESTION_MIN_SOURCE_WEIGHT
     )
 
 
 def _publishable_rows(
-    rows: list[dict[str, Any]], min_confidence: float = EVOLVED_METADATA_MIN_CONFIDENCE
-) -> list[dict[str, Any]]:
+    rows: list[dict[str, object]], min_confidence: float = EVOLVED_METADATA_MIN_CONFIDENCE
+) -> list[dict[str, object]]:
     return [row for row in rows if _is_publishable_finding(row, min_confidence)]
 
 
-def _has_category(rows: list[dict[str, Any]], category: str, min_confidence: float = 0.0) -> bool:
-    return any(row.get("category") == category and float(row.get("confidence") or 0) >= min_confidence for row in rows)
+def _has_category(rows: list[dict[str, object]], category: str, min_confidence: float = 0.0) -> bool:
+    return any(
+        row.get("category") == category and _finding_number(row.get("confidence") or 0) >= min_confidence
+        for row in rows
+    )
 
 
-def _has_write_access(rows: list[dict[str, Any]], min_confidence: float = 0.0) -> bool:
+def _has_write_access(rows: list[dict[str, object]], min_confidence: float = 0.0) -> bool:
     return any(
         row.get("category") in {"administrator", "moderation", "write"}
-        and float(row.get("confidence") or 0) >= min_confidence
+        and _finding_number(row.get("confidence") or 0) >= min_confidence
         for row in rows
     )
 
@@ -1498,20 +1508,22 @@ def _clean_context_string(value: object) -> str | None:
     return text[:MAX_CONTEXT_STRING_CHARS] if text else None
 
 
-def _context_kinds(context: dict[str, Any], section: str) -> set[str]:
+def _context_kinds(context: dict[str, object], section: str) -> set[str]:
     rows = context.get(section)
     return {str(item.get("kind")) for item in rows if isinstance(item, dict)} if isinstance(rows, list) else set()
 
 
-def _declared_list(context: dict[str, Any], key: str) -> set[str]:
+def _declared_list(context: dict[str, object], key: str) -> set[str]:
     declared = context.get("declared")
     value = declared.get(key) if isinstance(declared, dict) else []
     return {str(item) for item in value} if isinstance(value, list) else set()
 
 
-def _category_counts(context: dict[str, Any]) -> dict[str, int]:
+def _category_counts(context: dict[str, object]) -> dict[str, int]:
     dependency_sources = context.get("dependencySources")
     rows = dependency_sources.get("categories") if isinstance(dependency_sources, dict) else []
+    if not isinstance(rows, list):
+        return {}
     return {
         str(row.get("category")): int(row.get("count") or 0)
         for row in rows

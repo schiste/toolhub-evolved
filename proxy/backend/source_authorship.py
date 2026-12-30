@@ -26,7 +26,8 @@ metadata git already holds -- so nothing below could measure that anyway.
 """
 
 import re
-from typing import Any
+from collections.abc import Mapping
+from typing import TypedDict
 
 #: Bumped when the shape of a result changes, so a stored report from an older
 #: scan can be told apart from read as a malformed current one.
@@ -263,7 +264,18 @@ def _dedupe(signals: list[dict[str, str]]) -> list[dict[str, str]]:
     return unique
 
 
-def summarize(signals: list[dict[str, str]]) -> dict[str, Any]:
+class Authorship(TypedDict):
+    """Assistant verdict and the signals supporting it."""
+
+    schemaVersion: int
+    llmAssisted: bool | None
+    provider: str
+    model: str
+    assistants: list[str]
+    signals: list[dict[str, str]]
+
+
+def summarize(signals: list[dict[str, str]]) -> Authorship:
     """Reduce a set of signals to the verdict, the vendor and the model."""
     signals = _dedupe(signals)
     provider = _settled_provider(signals)
@@ -283,7 +295,7 @@ def summarize(signals: list[dict[str, str]]) -> dict[str, Any]:
     }
 
 
-def detect(paths: list[str], commits: list[dict[str, str]] | None = None) -> dict[str, Any]:
+def detect(paths: list[str], commits: list[dict[str, str]] | None = None) -> Authorship:
     """Report assistant involvement from a path listing and commit metadata.
 
     `paths` are repository-relative, as `git ls-tree` prints them. `commits`
@@ -294,7 +306,7 @@ def detect(paths: list[str], commits: list[dict[str, str]] | None = None) -> dic
     return summarize(_marker_signals(list(paths)) + _commit_signals(list(commits or [])))
 
 
-def merge(*results: dict[str, Any] | None) -> dict[str, Any]:
+def merge(*results: Mapping[str, object] | None) -> Authorship:
     """Combine detections of the same repository made from different evidence.
 
     The analyzer sees the files it was budgeted to read; the scanner sees the
@@ -305,12 +317,13 @@ def merge(*results: dict[str, Any] | None) -> dict[str, Any]:
     """
     signals: list[dict[str, str]] = []
     for result in results:
-        if isinstance(result, dict) and isinstance(result.get("signals"), list):
-            signals += [signal for signal in result["signals"] if isinstance(signal, dict)]
-    return summarize([_clean(signal) for signal in signals])
+        rows = result.get("signals") if isinstance(result, dict) else None
+        if isinstance(rows, list):
+            signals.extend(_clean(signal) for signal in rows if isinstance(signal, dict))
+    return summarize(signals)
 
 
-def _clean(signal: dict[str, Any]) -> dict[str, str]:
+def _clean(signal: dict[str, object]) -> dict[str, str]:
     """Coerce one stored or supplied signal back to the shape summarize expects."""
     return {
         "kind": str(signal.get("kind") or ""),

@@ -458,7 +458,7 @@ def _permission_clarity_assessment(report: AnalysisReport, context: dict[str, ob
     raw_access = report["accessRights"]
     access = _publishable_rows(raw_access, SCORING_MIN_CONFIDENCE)
     auth = _publishable_rows(report["authentication"], SCORING_MIN_CONFIDENCE)
-    scopes = {item["value"] for item in _publishable_rows(report["oauthScopes"], SCORING_MIN_CONFIDENCE)}
+    scopes = {str(item["value"]) for item in _publishable_rows(report["oauthScopes"], SCORING_MIN_CONFIDENCE)}
     declared_scopes = _declared_list(context, "oauthScopes")
     admin_access = _has_category(access, "administrator", SCORING_MIN_CONFIDENCE)
     write_access = _has_write_access(access, SCORING_MIN_CONFIDENCE)

@@ -2573,3 +2573,14 @@ def test_source_ordering_keeps_original_records_with_duplicate_paths():
     assert [row[0] for row in ordered] == source_analyzer.order_sources_for_reading(
         [row[0] for row in records], budget=1
     )
+
+
+def test_publication_requires_numeric_evidence_weights():
+    evidence = {"confidence": "0.95", "maxSourceWeight": "1.0"}
+    assert source_analysis_common._is_publishable_finding(evidence)
+    with pytest.raises(TypeError):
+        source_analysis_common._is_publishable_finding({"confidence": [0.95]})
+
+
+def test_unavailable_source_categories_supply_no_dependency_counts():
+    assert source_analysis_common._category_counts({"dependencySources": {"categories": None}}) == {}
