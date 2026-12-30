@@ -20,7 +20,7 @@ from urllib.parse import quote, unquote, urlencode
 from xml.sax.saxutils import escape as xml_escape
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import select, text
+from sqlalchemy import text
 
 from backend import (
     activity_privacy,
@@ -33,6 +33,8 @@ from backend import (
     github_issues,
     graph_payload,
     home_payload,
+    moderation_repository,
+    publication_repository,
     recent_owners,
     security,
     tool_summaries,
@@ -45,10 +47,7 @@ from backend.author_claims import (
     ToolforgeMaintainerProvider,
 )
 from backend.models import (
-    IssueReport,
-    ToolMedia,
     ToolRecord,
-    User,
     utcnow,
 )
 from backend.oauth import configured as oauth_configured
@@ -79,7 +78,7 @@ ME_TOOLS_MAX_SEARCH_TERMS = policy.ME_TOOLS_MAX_SEARCH_TERMS
 SIGNATURE_PLACEHOLDER = policy.SIGNATURE_PLACEHOLDER
 EVENT_TYPES = policy.EVENT_TYPES
 CLAIM_METHODS = policy.CLAIM_METHODS
-MODERATION_MODELS = policy.MODERATION_MODELS
+MODERATION_MODELS = moderation_repository.MODERATION_MODELS
 PUBLIC_REVIEW_STATUSES = policy.PUBLIC_REVIEW_STATUSES
 MODERATION_KINDS = policy.MODERATION_KINDS
 TOOL_FALLBACK_KINDS = policy.TOOL_FALLBACK_KINDS
@@ -486,14 +485,14 @@ def v1_issue_report() -> Response | tuple[Response, int]:  # noqa: C901, PLR0911
     if context_size > github_issues.MAX_CONTEXT_CHARS:
         return common.bad("issue context is too large")
     with db.session_scope() as s:
-        existing = s.get(IssueReport, client_id)
+        existing = publication_repository.issue(s, client_id)
         if existing is not None:
             if existing.user_id != uid:
                 return common.deny(common.HTTP_CONFLICT, "issue report id already belongs to another user")
             return jsonify(
                 {"number": existing.issue_number, "url": existing.issue_url, "repository": existing.repository}
             )
-        user = s.get(User, uid)
+        user = publication_repository.reporter(s, uid)
         if user is None:
             return common.deny(common.HTTP_UNAUTHORIZED, "signed-in user not found")
         body = github_issues.render_body(description, context, user.username)
@@ -501,16 +500,7 @@ def v1_issue_report() -> Response | tuple[Response, int]:  # noqa: C901, PLR0911
             published = github_issues.publish_issue(title, body)
         except github_issues.IssuePublishError as exc:
             return common.deny(common.HTTP_BAD_GATEWAY, str(exc))
-        s.add(
-            IssueReport(
-                client_id=client_id,
-                user_id=uid,
-                title=title,
-                repository=published["repository"],
-                issue_number=published["number"],
-                issue_url=published["url"],
-            )
-        )
+        publication_repository.record_issue(s, client_id, uid, title, published)
     return jsonify(published), 201
 
 
@@ -583,7 +573,7 @@ def v1_tool_media_delete(media_id: int) -> Response:
     assert uid is not None  # noqa: S101 — write_guard guarantees this
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_DELETE, authz.Resource(owner_user_id=uid))
     with db.session_scope() as s:
-        row = s.get(ToolMedia, media_id)
+        row = publication_repository.media(s, media_id)
         if row is None or not authz.can(user, authz.ACTION_PRIVATE_DELETE, row):
             resp = jsonify({"error": "media not found"})
             resp.status_code = common.HTTP_NOT_FOUND
@@ -603,9 +593,7 @@ def v1_search() -> Response:
     with db.session_scope() as s:
         merged = {
             row.tool_name: _public_tool_record_payload(row)
-            for row in s.execute(
-                select(ToolRecord).where(ToolRecord.deleted_at.is_(None)).order_by(ToolRecord.modified_at)
-            ).scalars()
+            for row in publication_repository.active_records(s)
             if common.local_tool_is_public(row)
         }
 
@@ -651,9 +639,7 @@ def toolinfo_feed() -> Response:
     with db.session_scope() as s:
         merged = {
             row.tool_name: _public_tool_record_payload(row)
-            for row in s.execute(
-                select(ToolRecord).where(ToolRecord.deleted_at.is_(None)).order_by(ToolRecord.modified_at)
-            ).scalars()
+            for row in publication_repository.active_records(s)
             if common.local_tool_is_public(row)
         }
 

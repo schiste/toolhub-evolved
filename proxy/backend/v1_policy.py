@@ -6,13 +6,6 @@ them here gives each resource blueprint a stable dependency while preserving
 the old ``backend.v1`` names as compatibility re-exports.
 """
 
-from backend.models import (
-    CatalogCuration,
-    ToolHealthTarget,
-    ToolMedia,
-    ToolRecord,
-    ToolThanks,
-)
 from backend.sync import (
     AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME,
     AUTHOR_CLAIM_SIGNED_TOOLINFO,
@@ -43,15 +36,8 @@ CLAIM_METHODS = {
     AUTHOR_CLAIM_TOOLINFO_URL_CONTROL,
     AUTHOR_CLAIM_TOOLHUB_WRITE_ACCESS,
 }
-MODERATION_MODELS = {
-    "catalog-curations": CatalogCuration,
-    "tool-records": ToolRecord,
-    "health-targets": ToolHealthTarget,
-    "media": ToolMedia,
-    "thanks": ToolThanks,
-}
 PUBLIC_REVIEW_STATUSES = {REVIEW_PENDING, REVIEW_APPROVED, REVIEW_REJECTED}
-MODERATION_KINDS = set(MODERATION_MODELS)
+MODERATION_KINDS = {"catalog-curations", "tool-records", "health-targets", "media", "thanks"}
 TOOL_FALLBACK_KINDS = {"new", "edit", "annotations"}
 TOOL_OVERLAY_KIND_BY_FALLBACK = {"edit": "edits", "annotations": "annos"}
 OFFICIAL_STATUS_DISCARDED = "discarded"

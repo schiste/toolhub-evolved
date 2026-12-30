@@ -402,3 +402,10 @@ def test_owner_curation_approval_succeeds_when_census_values_are_unchanged(clien
     assert response.status_code == 200
     with db.session_scope() as session:
         assert session.get(CatalogCuration, curation_id).review_status == sync.REVIEW_APPROVED
+
+
+def test_moderation_policy_and_storage_support_the_same_kinds():
+    from backend import moderation_repository, v1, v1_policy
+
+    assert v1.MODERATION_MODELS is moderation_repository.MODERATION_MODELS
+    assert set(v1.MODERATION_MODELS) == v1_policy.MODERATION_KINDS

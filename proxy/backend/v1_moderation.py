@@ -9,26 +9,23 @@ adapter preserves provider patch points for existing integrations.
 from typing import TypeAlias
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend import (
     authz,
     catalog_projection,
     db,
+    moderation_repository,
     people_reconcile,
 )
 from backend import v1_common as common
 from backend.models import (
-    CanonicalToolCache,
     CatalogCuration,
     Person,
     PersonReconciliationConflict,
     PersonReconciliationMapping,
     ToolHealthTarget,
-    ToolMedia,
     ToolRecord,
-    ToolThanks,
     utcnow,
 )
 from backend.request_body import json_object
@@ -36,11 +33,10 @@ from backend.security import login_required, write_guard
 from backend.sync import (
     CURATION_KIND_WIKI_USERSCRIPT_OWNER,
     REVIEW_APPROVED,
-    REVIEW_PENDING,
     SOURCE_LOCAL,
     SYNC_EVOLVED_REAL,
 )
-from backend.v1_policy import MODERATION_KINDS, MODERATION_MODELS, PUBLIC_REVIEW_STATUSES
+from backend.v1_policy import MODERATION_KINDS, PUBLIC_REVIEW_STATUSES
 
 v1_moderation_bp = Blueprint("v1_moderation", __name__)
 PEOPLE_CONFLICT_STATUSES = {"pending", "resolved", "dismissed"}
@@ -84,33 +80,8 @@ def v1_moderation_people_candidates() -> Response:
         return common.bad("decision must be candidate, approved, rejected, or split")
     limit = min(max(common.clean_int(request.args.get("limit")) or 50, 1), 100)
     with db.session_scope() as s:
-        rows = list(
-            s.execute(
-                select(PersonReconciliationMapping)
-                .where(PersonReconciliationMapping.decision == decision)
-                .order_by(
-                    PersonReconciliationMapping.confidence.desc(),
-                    PersonReconciliationMapping.id,
-                )
-                .limit(limit)
-            ).scalars()
-        )
-        people = {
-            person.id: person
-            for person in s.execute(
-                select(Person).where(
-                    Person.id.in_(
-                        {
-                            person_id
-                            for row in rows
-                            for person_id in (row.source_person_id, row.target_person_id)
-                            if person_id is not None
-                        }
-                        or {-1}
-                    )
-                )
-            ).scalars()
-        }
+        rows = moderation_repository.mappings_by_decision(s, decision, limit)
+        people = {person.id: person for person in moderation_repository.people_for_mappings(s, rows)}
         results = [
             _people_mapping_payload(
                 row,
@@ -136,7 +107,7 @@ def v1_moderation_people_candidate_update(mapping_id: int) -> Response:
         return common.bad("decision must be approved, rejected, or split")
     notes = str(value.get("reviewNotes") or "").strip()[:2000]
     with db.session_scope() as s:
-        row = s.get(PersonReconciliationMapping, mapping_id)
+        row = moderation_repository.mapping_by_id(s, mapping_id)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "people candidate not found")
         if row.decision != people_reconcile.MAPPING_CANDIDATE:
@@ -153,8 +124,12 @@ def v1_moderation_people_candidate_update(mapping_id: int) -> Response:
         except people_reconcile.PersonReconciliationError as exc:
             s.rollback()
             return common.deny(common.HTTP_CONFLICT, str(exc))
-        source = s.get(Person, row.source_person_id) if row.source_person_id is not None else None
-        target = s.get(Person, row.target_person_id) if row.target_person_id is not None else None
+        source = (
+            moderation_repository.person_by_id(s, row.source_person_id) if row.source_person_id is not None else None
+        )
+        target = (
+            moderation_repository.person_by_id(s, row.target_person_id) if row.target_person_id is not None else None
+        )
         payload = _people_mapping_payload(row, source, target)
         common.emit_structured_activity(
             s,
@@ -194,17 +169,7 @@ def v1_moderation_people_conflicts() -> Response:
         return common.bad("status must be pending, resolved, or dismissed")
     limit = min(max(common.clean_int(request.args.get("limit")) or 50, 1), 100)
     with db.session_scope() as s:
-        rows = list(
-            s.execute(
-                select(PersonReconciliationConflict)
-                .where(PersonReconciliationConflict.status == status)
-                .order_by(
-                    PersonReconciliationConflict.last_seen_at.desc(),
-                    PersonReconciliationConflict.id.desc(),
-                )
-                .limit(limit)
-            ).scalars()
-        )
+        rows = moderation_repository.conflicts_by_status(s, status, limit)
         results = [_people_conflict_payload(row) for row in rows]
     return jsonify({"count": len(results), "results": results, "status": status})
 
@@ -222,7 +187,7 @@ def v1_moderation_people_conflict_update(conflict_id: int) -> Response:
         return common.bad("status must be pending, resolved, or dismissed")
     notes = str(value.get("reviewNotes") or "").strip()[:2000]
     with db.session_scope() as s:
-        row = s.get(PersonReconciliationConflict, conflict_id)
+        row = moderation_repository.conflict_by_id(s, conflict_id)
         if row is None:
             return common.deny(common.HTTP_NOT_FOUND, "people conflict not found")
         row.status = status
@@ -242,12 +207,8 @@ def v1_moderation_people_conflict_update(conflict_id: int) -> Response:
     return jsonify({"ok": True, "conflict": payload})
 
 
-_ModerationRow: TypeAlias = CatalogCuration | ToolRecord | ToolHealthTarget | ToolMedia | ToolThanks
-
-
-def _moderation_row(s: Session, kind: str, item_id: int) -> _ModerationRow | None:
-    row = s.get(MODERATION_MODELS[kind], item_id)
-    return row if isinstance(row, _ModerationRow) else None
+_ModerationRow: TypeAlias = moderation_repository.ModerationRow
+_moderation_row = moderation_repository.moderation_row
 
 
 def _apply_public_review_status(row: _ModerationRow, reviewer_id: int, review_status: str) -> None:
@@ -282,7 +243,7 @@ def _moderation_row_visible(kind: str, row: object | None) -> bool:
 def _public_moderation_item(session: Session, kind: str, row: _ModerationRow) -> dict[str, object]:
     item = common.moderation_item(kind, row)
     if isinstance(row, CatalogCuration) and row.edit_kind == CURATION_KIND_WIKI_USERSCRIPT_OWNER:
-        canonical = session.get(CanonicalToolCache, row.tool_name)
+        canonical = moderation_repository.canonical_tool(session, row.tool_name)
         item["data"]["conflictFields"] = catalog_projection.owner_curation_conflicts(canonical, row)
     return dict(item)
 
@@ -294,7 +255,7 @@ def _owner_curation_conflict_response(session: Session, row: _ModerationRow, rev
         or review_status != REVIEW_APPROVED
     ):
         return None
-    canonical = session.get(CanonicalToolCache, row.tool_name)
+    canonical = moderation_repository.canonical_tool(session, row.tool_name)
     conflict_fields = catalog_projection.owner_curation_conflicts(canonical, row)
     if not conflict_fields:
         return None
@@ -317,53 +278,12 @@ def v1_moderation_public_data() -> Response:
         items = [
             *[
                 _public_moderation_item(s, "catalog-curations", row)
-                for row in s.execute(
-                    select(CatalogCuration)
-                    .where(CatalogCuration.deleted_at.is_(None), CatalogCuration.review_status == REVIEW_PENDING)
-                    .order_by(CatalogCuration.modified_at.desc(), CatalogCuration.id.desc())
-                    .limit(50)
-                ).scalars()
+                for row in moderation_repository.pending_curations(s)
             ],
-            *[
-                common.moderation_item("tool-records", row)
-                for row in s.execute(
-                    select(ToolRecord)
-                    .where(
-                        ToolRecord.deleted_at.is_(None),
-                        ToolRecord.visibility == common.VISIBILITY_PUBLIC,
-                        ToolRecord.review_status == REVIEW_PENDING,
-                    )
-                    .order_by(ToolRecord.modified_at.desc(), ToolRecord.id.desc())
-                    .limit(50)
-                ).scalars()
-            ],
-            *[
-                common.moderation_item("health-targets", row)
-                for row in s.execute(
-                    select(ToolHealthTarget)
-                    .where(ToolHealthTarget.deleted_at.is_(None), ToolHealthTarget.review_status == REVIEW_PENDING)
-                    .order_by(ToolHealthTarget.created_at.desc(), ToolHealthTarget.id.desc())
-                    .limit(50)
-                ).scalars()
-            ],
-            *[
-                common.moderation_item("media", row)
-                for row in s.execute(
-                    select(ToolMedia)
-                    .where(ToolMedia.deleted_at.is_(None), ToolMedia.review_status == REVIEW_PENDING)
-                    .order_by(ToolMedia.created_at.desc(), ToolMedia.id.desc())
-                    .limit(50)
-                ).scalars()
-            ],
-            *[
-                common.moderation_item("thanks", row)
-                for row in s.execute(
-                    select(ToolThanks)
-                    .where(ToolThanks.review_status == REVIEW_PENDING)
-                    .order_by(ToolThanks.created_at.desc(), ToolThanks.id.desc())
-                    .limit(50)
-                ).scalars()
-            ],
+            *[common.moderation_item("tool-records", row) for row in moderation_repository.pending_tool_records(s)],
+            *[common.moderation_item("health-targets", row) for row in moderation_repository.pending_health_targets(s)],
+            *[common.moderation_item("media", row) for row in moderation_repository.pending_media(s)],
+            *[common.moderation_item("thanks", row) for row in moderation_repository.pending_thanks(s)],
         ]
     return jsonify(
         {
