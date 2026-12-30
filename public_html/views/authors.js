@@ -304,10 +304,12 @@ function relationshipCardSignal(role, summary) {
 function relationshipCardMetrics(summary) {
 	const counts = summary?.toolCountsByType || {};
 	const verifiedCounts = summary?.verifiedToolCountsByType || {};
-	return [
+	/** @type {[string, string][]} */
+	const roles = [
 		["author", t("authors.authorToolsMetric", "Tools authored")],
 		["maintainer", t("authors.maintainerToolsMetric", "Tools maintained")]
-	].map(([role, label]) => {
+	];
+	return roles.map(([role, label]) => {
 		const total = Number(counts[role]) || 0;
 		const verified = Math.min(total, Number(verifiedCounts[role]) || 0);
 		return {
@@ -706,35 +708,32 @@ function accountEvidenceNotice(sync) {
 	return `<p class="account-directory__notice account-directory__notice--warning" role="status">${t("authors.unavailableAccountEvidence", "Official Toolhub account corroboration is currently unavailable. Public identity and relationship results are still shown.")}</p>`;
 }
 
+/** @param {string} selected @param {[string, string][]} choices */
+function options(selected, choices) {
+	return choices.map(([value, label]) => option(value, selected, label)).join("");
+}
+
 /** @param {ReturnType<typeof peopleDirectoryState>} state */
 function directorySidebar(state) {
 	const roleOptions = [
-		["", t("authors.anyRole", "Any role")],
-		...Array.from(PEOPLE_ROLES, (role) => [role, relationshipLabel(role)])
-	]
-		.map(([value, label]) => option(value, state.role, label))
-		.join("");
-	const verificationOptions = [
+		option("", state.role, t("authors.anyRole", "Any role")),
+		...Array.from(PEOPLE_ROLES, (role) => option(role, state.role, relationshipLabel(role)))
+	].join("");
+	const verificationOptions = options(state.verification, [
 		["", t("authors.anyVerification", "Any verification")],
 		["verified", t("authors.filterVerified", "Currently verified")],
 		["unverified", t("authors.filterUnverified", "Unverified")]
-	]
-		.map(([value, label]) => option(value, state.verification, label))
-		.join("");
-	const activityOptions = [
+	]);
+	const activityOptions = options(state.activity, [
 		["", t("authors.anyActivity", "Any activity")],
 		["active", t("authors.activityActive", "Active")],
 		["quiet", t("authors.activityQuiet", "Quiet")],
 		["unknown", t("authors.activityUnknown", "Unknown")]
-	]
-		.map(([value, label]) => option(value, state.activity, label))
-		.join("");
-	const contributorOptions = [
+	]);
+	const contributorOptions = options(state.contributor ? "observed" : "", [
 		["", t("authors.anyContribution", "Any contribution evidence")],
 		["observed", t("authors.observedContributors", "Observed contributors only")]
-	]
-		.map(([value, label]) => option(value, state.contributor ? "observed" : "", label))
-		.join("");
+	]);
 	const clearFilters = button(t("authors.clearFilters", "Clear filters"), {
 		variant: "outline",
 		href: "/people",
@@ -756,14 +755,12 @@ function directorySidebar(state) {
 
 /** @param {ReturnType<typeof peopleDirectoryState>} state */
 function directoryResultControls(state) {
-	const orderingOptions = [
+	const orderingOptions = options(state.ordering, [
 		["relevance", t("authors.orderRelevance", "Most relevant")],
 		["relationship", t("authors.orderRelationship", "Strongest relationships")],
 		["recent", t("authors.orderRecent", "Recent activity")],
 		["name", t("authors.orderName", "Name (A–Z)")]
-	]
-		.map(([value, label]) => option(value, state.ordering, label))
-		.join("");
+	]);
 	const pageSizeOptions = PAGE_SIZE_OPTIONS.map((size) =>
 		option(String(size), String(state.pageSize), t("authors.peoplePerPage", "$1 per page", size))
 	).join("");

@@ -109,12 +109,12 @@ function accountResults(directory, state) {
 
 /** @param {ReturnType<typeof accountDirectoryState>} state */
 function accountForm(state) {
-	const ordering = [
+	/** @type {[string, string][]} */
+	const orders = [
 		["name", t("accounts.orderName", "Name (A–Z)")],
 		["recent", t("accounts.orderRecent", "Newest registrations")]
-	]
-		.map(([value, label]) => option(value, state.ordering, label))
-		.join("");
+	];
+	const ordering = orders.map(([value, label]) => option(value, state.ordering, label)).join("");
 	const sizes = PAGE_SIZE_OPTIONS.map((size) =>
 		option(String(size), String(state.pageSize), t("accounts.perPage", "$1 per page", size))
 	).join("");

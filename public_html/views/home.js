@@ -58,6 +58,8 @@ function initIntentCleanup() {
 	document.addEventListener("toolhub:route-render-start", cleanupIntentListeners);
 }
 
+/** @typedef {[string, string]} IntentOption */
+/** @type {IntentOption[]} */
 const WIKI_OPTIONS = [
 	// Stryker disable next-line StringLiteral: projectItems() overrides the label for the value="" row with "any project", so this "Any wiki" string is never rendered — equivalent.
 	["", "Any wiki"],
@@ -68,16 +70,18 @@ const WIKI_OPTIONS = [
 	["*.wikisource.org", t("home.wikiAnyWikisource", "Any Wikisource")],
 	["meta.wikimedia.org", t("home.wikiMetaWiki", "Meta-Wiki")]
 ];
+/** @typedef {{label: string, anyLabel: string, param: string, options: IntentOption[]}} IntentAxis */
+/** @type {{audiences: IntentAxis, tasks: IntentAxis}} */
 const INTENT_AXES = {
 	audiences: {
 		label: t("home.madeFor", "made for"),
-		any: t("home.anyone", "anyone"),
+		anyLabel: t("home.anyone", "anyone"),
 		param: "audiences__term",
 		options: PERSONAS.map(([, label, term]) => [term, label.toLowerCase()])
 	},
 	tasks: {
 		label: t("home.to", "to"),
-		any: t("home.doAnything", "do anything"),
+		anyLabel: t("home.doAnything", "do anything"),
 		param: "tasks__term",
 		options: NEEDS.map(([, label, term]) => [term, label.toLowerCase()])
 	}
@@ -118,19 +122,21 @@ function writePersonalToolsCache(username, tools) {
 	personalToolsCacheSet(username, tools);
 }
 
+/** @returns {IntentOption[]} */
 function intentAxisItems() {
 	return Object.entries(INTENT_AXES).map(([value, cfg]) => [value, cfg.label]);
 }
-/** @param {string} axis */
+/** @param {string} axis @returns {IntentOption[]} */
 function intentTermItems(axis) {
 	const cfg = INTENT_AXES[/** @type {keyof typeof INTENT_AXES} */ (axis)] || INTENT_AXES.audiences;
-	return [["", cfg.any], ...cfg.options];
+	return [["", cfg.anyLabel], ...cfg.options];
 }
+/** @returns {IntentOption[]} */
 function projectItems() {
 	return WIKI_OPTIONS.map(([value, label]) => [value, value ? label : t("home.anyProject", "any project")]);
 }
 /**
- * @param {string[][]} items
+ * @param {IntentOption[]} items
  * @param {string} value
  */
 function itemLabel(items, value) {
@@ -141,7 +147,7 @@ function itemLabel(items, value) {
 }
 /**
  * @param {string} kind
- * @param {string[][]} items
+ * @param {IntentOption[]} items
  * @param {string} [selected]
  */
 // Stryker disable next-line StringLiteral: every caller passes `selected`, so the default value is never used — equivalent.
@@ -156,7 +162,7 @@ function intentOptionButtons(kind, items, selected = "") {
 /**
  * @param {string} kind
  * @param {string} label
- * @param {string[][]} items
+ * @param {IntentOption[]} items
  * @param {string} selected
  */
 function intentChoice(kind, label, items, selected) {

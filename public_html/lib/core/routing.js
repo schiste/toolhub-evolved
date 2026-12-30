@@ -27,6 +27,7 @@ export function personHref(personOrId, publicSlug = "") {
 }
 /* ------------------------------------------------------------- static cfg */
 // Personas = WHO you are → real `audiences` facet values (audiences__term).
+/** @type {[string, string, string][]} */
 export const PERSONAS = [
 	["edit", "Editors", "editor"],
 	["code", "Developers", "developer"],
@@ -36,6 +37,7 @@ export const PERSONAS = [
 	["group", "Organizers", "organizer"]
 ];
 // Needs = WHAT you want to do → real `tasks` facet values (tasks__term).
+/** @type {[string, string, string][]} */
 export const NEEDS = [
 	["edit", "Edit content", "editing"],
 	["add", "Create content", "creating"],
