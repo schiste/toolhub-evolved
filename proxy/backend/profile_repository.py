@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sqlalchemy import select
+from sqlalchemy.orm import load_only
 
 from backend import people_index, wiki_user_script_edits
 from backend.models import (
@@ -46,6 +47,16 @@ def person_relationships(session: Session, person_id: int) -> list[ToolPersonRel
     return list(
         session.execute(
             select(ToolPersonRelationship)
+            .options(
+                load_only(
+                    ToolPersonRelationship.tool_name,
+                    ToolPersonRelationship.relationship_type,
+                    ToolPersonRelationship.verification_status,
+                    ToolPersonRelationship.confidence,
+                    ToolPersonRelationship.evidence_count,
+                    raiseload=True,
+                )
+            )
             .where(
                 ToolPersonRelationship.person_id == person_id,
                 ToolPersonRelationship.relationship_type.in_(people_index.PUBLIC_ROLES),
@@ -59,8 +70,10 @@ def canonical_records(session: Session, names: list[str]) -> dict[str, dict[str,
     return {
         row.tool_name: row.record
         for row in session.execute(
-            select(CanonicalToolCache).where(CanonicalToolCache.tool_name.in_(names or {""}))
-        ).scalars()
+            select(CanonicalToolCache.tool_name, CanonicalToolCache.record).where(
+                CanonicalToolCache.tool_name.in_(names or {""})
+            )
+        )
         if isinstance(row.record, dict)
     }
 
@@ -112,6 +125,14 @@ def owned_scripts(session: Session, usernames: set[str], limit: int) -> list[Use
     return list(
         session.execute(
             select(UserScriptDirectoryEntry)
+            .options(
+                load_only(
+                    UserScriptDirectoryEntry.wiki,
+                    UserScriptDirectoryEntry.owner,
+                    UserScriptDirectoryEntry.basename,
+                    raiseload=True,
+                )
+            )
             .where(UserScriptDirectoryEntry.owner.in_(usernames or {""}))
             .order_by(UserScriptDirectoryEntry.wiki, UserScriptDirectoryEntry.title)
             .limit(limit)
@@ -140,7 +161,16 @@ def script_records(
     canonical_by_name = {
         row.tool_name: row
         for row in session.execute(
-            select(CanonicalToolCache).where(
+            select(CanonicalToolCache)
+            .options(
+                load_only(
+                    CanonicalToolCache.tool_name,
+                    CanonicalToolCache.record,
+                    CanonicalToolCache.source_url,
+                    raiseload=True,
+                )
+            )
+            .where(
                 CanonicalToolCache.tool_name.in_(names or {""}),
                 CanonicalToolCache.source == SOURCE_WIKI_USERSCRIPT,
             )
@@ -149,7 +179,17 @@ def script_records(
     projection_by_name = {
         row.tool_name: row
         for row in session.execute(
-            select(CatalogToolProjection).where(CatalogToolProjection.tool_name.in_(names or {""}))
+            select(CatalogToolProjection)
+            .options(
+                load_only(
+                    CatalogToolProjection.tool_name,
+                    CatalogToolProjection.projection_version,
+                    CatalogToolProjection.effective_record,
+                    CatalogToolProjection.provenance,
+                    raiseload=True,
+                )
+            )
+            .where(CatalogToolProjection.tool_name.in_(names or {""}))
         ).scalars()
     }
     return canonical_by_name, projection_by_name

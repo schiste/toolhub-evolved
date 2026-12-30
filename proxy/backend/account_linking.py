@@ -79,8 +79,13 @@ def _toolforge_accounts(session: Session, external_ids: list[str]) -> dict[str, 
                 .group_by(ToolforgeMembershipProjection.uid_number)
             ).all()
         )
-        for account in session.scalars(
-            select(ToolforgeAccountProjection).where(ToolforgeAccountProjection.uid_number.in_(batch))
+        for account in session.execute(
+            select(
+                ToolforgeAccountProjection.uid_number,
+                ToolforgeAccountProjection.developer_username,
+                ToolforgeAccountProjection.uid,
+                ToolforgeAccountProjection.ssh_key_count,
+            ).where(ToolforgeAccountProjection.uid_number.in_(batch))
         ):
             summaries[account.uid_number] = {
                 "username": account.developer_username,
@@ -95,14 +100,19 @@ def _toolforge_accounts(session: Session, external_ids: list[str]) -> dict[str, 
 def link_state(session: Session, user: User) -> dict[str, object]:
     """Describe verified and candidate accounts for the signed-in person."""
     person = _person_for_user(session, user)
-    rows = list(
-        session.execute(
-            select(PersonAccountBinding).where(
-                PersonAccountBinding.person_id == person.id,
-                PersonAccountBinding.revoked_at.is_(None),
-            )
-        ).scalars()
-    )
+    rows = session.execute(
+        select(
+            PersonAccountBinding.provider,
+            PersonAccountBinding.external_id,
+            PersonAccountBinding.status,
+            PersonAccountBinding.proof_method,
+            PersonAccountBinding.confidence,
+            PersonAccountBinding.verified_at,
+        ).where(
+            PersonAccountBinding.person_id == person.id,
+            PersonAccountBinding.revoked_at.is_(None),
+        )
+    ).all()
     accounts = _toolforge_accounts(
         session, [row.external_id for row in rows if row.provider == identity_graph.PROVIDER_TOOLFORGE]
     )
@@ -144,9 +154,11 @@ def link_state(session: Session, user: User) -> dict[str, object]:
             "toolforgeSshSignature": Path(SSH_KEYGEN).is_file()
             and bool(
                 session.scalar(
-                    select(func.count())
-                    .select_from(ToolforgeAccountProjection)
-                    .where(ToolforgeAccountProjection.ssh_key_count > 0)
+                    select(
+                        select(ToolforgeAccountProjection.uid_number)
+                        .where(ToolforgeAccountProjection.ssh_key_count > 0)
+                        .exists()
+                    )
                 )
             ),
             "toolControl": False,

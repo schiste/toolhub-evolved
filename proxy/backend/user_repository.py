@@ -6,8 +6,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, func, select
+from sqlalchemy.orm import load_only
 
-from backend import maintainer_index
+from backend import maintainer_index, people_read
 from backend.models import (
     ActivityRow,
     CrawlerUrl,
@@ -40,15 +41,27 @@ if TYPE_CHECKING:
 
 
 def official_writes_enabled(s: Session, uid: int) -> bool:
-    return s.get(ToolhubToken, uid) is not None
+    return s.scalar(select(ToolhubToken.user_id).where(ToolhubToken.user_id == uid)) is not None
 
 
 def linked_person(s: Session, person_id: int | None) -> Person | None:
-    return s.get(Person, person_id) if person_id is not None else None
+    return (
+        s.scalar(
+            select(Person)
+            .options(load_only(Person.public_id, Person.display_name, raiseload=True))
+            .where(Person.id == person_id)
+        )
+        if person_id is not None
+        else None
+    )
 
 
 def activity_summary(s: Session, person: Person | None) -> PersonActivitySummary | None:
-    return s.get(PersonActivitySummary, person.id) if person is not None else None
+    return (
+        s.scalar(people_read.public_activities().where(PersonActivitySummary.person_id == person.id))
+        if person is not None
+        else None
+    )
 
 
 def export_claims(s: Session, owner: ColumnElement[bool]) -> Iterable[ToolAuthorClaim]:
@@ -64,7 +77,22 @@ def export_claims(s: Session, owner: ColumnElement[bool]) -> Iterable[ToolAuthor
 
 
 def export_keys(s: Session, owner: ColumnElement[bool]) -> Iterable[ToolAuthorKey]:
-    return s.execute(select(ToolAuthorKey).where(owner).order_by(ToolAuthorKey.created_at, ToolAuthorKey.id)).scalars()
+    return s.execute(
+        select(ToolAuthorKey)
+        .options(
+            load_only(
+                ToolAuthorKey.key_id,
+                ToolAuthorKey.algorithm,
+                ToolAuthorKey.public_key,
+                ToolAuthorKey.created_at,
+                ToolAuthorKey.revoked_at,
+                ToolAuthorKey.last_used_at,
+                raiseload=True,
+            )
+        )
+        .where(owner)
+        .order_by(ToolAuthorKey.created_at, ToolAuthorKey.id)
+    ).scalars()
 
 
 def ownership_challenges(s: Session, uid: int) -> Iterable[ToolinfoControlChallenge]:
@@ -86,6 +114,19 @@ def source_reports(s: Session, uid: int) -> Iterable[SourceAnalysisReport]:
 def subscriptions(s: Session, uid: int) -> Iterable[DigestSubscription]:
     return s.execute(
         select(DigestSubscription)
+        .options(
+            load_only(
+                DigestSubscription.channel,
+                DigestSubscription.cadence,
+                DigestSubscription.language_code,
+                DigestSubscription.wiki_domain,
+                DigestSubscription.wiki_username,
+                DigestSubscription.active,
+                DigestSubscription.confirmed_at,
+                DigestSubscription.created_at,
+                raiseload=True,
+            )
+        )
         .where(DigestSubscription.user_id == uid)
         .order_by(DigestSubscription.created_at, DigestSubscription.id)
     ).scalars()
@@ -94,6 +135,19 @@ def subscriptions(s: Session, uid: int) -> Iterable[DigestSubscription]:
 def claim_evidence(s: Session, person: Person | None) -> Iterable[ToolRelationshipEvidence]:
     return s.execute(
         select(ToolRelationshipEvidence)
+        .options(
+            load_only(
+                ToolRelationshipEvidence.tool_name,
+                ToolRelationshipEvidence.relationship_type,
+                ToolRelationshipEvidence.source,
+                ToolRelationshipEvidence.method,
+                ToolRelationshipEvidence.verification_status,
+                ToolRelationshipEvidence.confidence,
+                ToolRelationshipEvidence.checked_at,
+                ToolRelationshipEvidence.expires_at,
+                raiseload=True,
+            )
+        )
         .where(
             ToolRelationshipEvidence.person_id == (person.id if person is not None else -1),
             ToolRelationshipEvidence.source == maintainer_index.SOURCE_AUTHOR_CLAIM,

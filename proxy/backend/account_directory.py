@@ -6,7 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import Nullable, case, func, or_, select
+from sqlalchemy.orm import load_only
 
 from backend import paging, people_index
 from backend.models import Person, PersonIdentifier, ToolhubAccountProjection, ToolhubAccountSyncState
@@ -15,6 +16,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from sqlalchemy.orm import Session
+    from sqlalchemy.sql import Select
 
 STATE_KEY = "official_accounts"
 ORDER_NAME = "name"
@@ -82,32 +84,30 @@ class _Link(TypedDict):
 def _person_links(s: Session, accounts: list[ToolhubAccountProjection]) -> dict[str, _Link]:
     toolhub_ids = {row.toolhub_user_id for row in accounts}
     wikimedia_ids = {row.wikimedia_global_user_id for row in accounts if row.wikimedia_global_user_id}
-    identifiers = list(
-        s.execute(
-            select(PersonIdentifier).where(
-                PersonIdentifier.is_current.is_(True),
-                or_(
-                    (
-                        (PersonIdentifier.namespace == people_index.NS_TOOLHUB_USER_ID)
-                        & PersonIdentifier.value.in_(toolhub_ids or {""})
-                    ),
-                    (
-                        (PersonIdentifier.namespace == people_index.NS_WIKIMEDIA_GLOBAL_USER_ID)
-                        & PersonIdentifier.value.in_(wikimedia_ids or {""})
-                    ),
+    identifiers = s.execute(
+        select(
+            PersonIdentifier.namespace, PersonIdentifier.value, PersonIdentifier.person_id, Nullable(Person.public_id)
+        )
+        .outerjoin(Person, Person.id == PersonIdentifier.person_id)
+        .where(
+            PersonIdentifier.is_current.is_(True),
+            or_(
+                (
+                    (PersonIdentifier.namespace == people_index.NS_TOOLHUB_USER_ID)
+                    & PersonIdentifier.value.in_(toolhub_ids or {""})
                 ),
-            )
-        ).scalars()
+                (
+                    (PersonIdentifier.namespace == people_index.NS_WIKIMEDIA_GLOBAL_USER_ID)
+                    & PersonIdentifier.value.in_(wikimedia_ids or {""})
+                ),
+            ),
+        )
     )
-    people = {
-        row.id: row
-        for row in s.execute(
-            select(Person).where(Person.id.in_({identifier.person_id for identifier in identifiers} or {-1}))
-        ).scalars()
-    }
-    by_identifier: dict[tuple[str, str], list[PersonIdentifier]] = {}
-    for identifier in identifiers:
-        by_identifier.setdefault((identifier.namespace, identifier.value), []).append(identifier)
+    people: dict[int, str | None] = {}
+    by_identifier: dict[tuple[str, str], list[int]] = {}
+    for namespace, value, person_id, public_id in identifiers:
+        people[person_id] = public_id
+        by_identifier.setdefault((namespace, value), []).append(person_id)
     links: dict[str, _Link] = {}
     for account in accounts:
         matched: dict[int, set[str]] = {}
@@ -115,14 +115,14 @@ def _person_links(s: Session, accounts: list[ToolhubAccountProjection]) -> dict[
         if account.wikimedia_global_user_id:
             keys.append((people_index.NS_WIKIMEDIA_GLOBAL_USER_ID, account.wikimedia_global_user_id))
         for namespace, value in keys:
-            for identifier in by_identifier.get((namespace, value), []):
-                matched.setdefault(identifier.person_id, set()).add(namespace)
+            for person_id in by_identifier.get((namespace, value), []):
+                matched.setdefault(person_id, set()).add(namespace)
         if len(matched) == 1:
             person_id, bases = next(iter(matched.items()))
-            person = people.get(person_id)
+            public_id = people[person_id]
             links[account.toolhub_user_id] = {
-                "personId": person.public_id if person is not None else None,
-                "identityLinkStatus": "linked" if person is not None else "unlinked",
+                "personId": public_id,
+                "identityLinkStatus": "linked" if public_id is not None else "unlinked",
                 "identityLinkBasis": sorted(bases),
             }
         elif len(matched) > 1:
@@ -180,11 +180,45 @@ def _account_payload(row: ToolhubAccountProjection, link: _Link) -> DirectoryAcc
     }
 
 
+def _accounts() -> Select[ToolhubAccountProjection]:
+    return select(ToolhubAccountProjection).options(
+        load_only(
+            ToolhubAccountProjection.toolhub_user_id,
+            ToolhubAccountProjection.username,
+            ToolhubAccountProjection.groups,
+            ToolhubAccountProjection.date_joined,
+            ToolhubAccountProjection.wikimedia_global_user_id,
+            ToolhubAccountProjection.wikimedia_registered_at,
+            ToolhubAccountProjection.source,
+            ToolhubAccountProjection.sync_status,
+            raiseload=True,
+        )
+    )
+
+
+def _sync_state(s: Session) -> ToolhubAccountSyncState | None:
+    return s.scalar(
+        select(ToolhubAccountSyncState)
+        .options(
+            load_only(
+                ToolhubAccountSyncState.status,
+                ToolhubAccountSyncState.cycles_completed,
+                ToolhubAccountSyncState.cycle_started_at,
+                ToolhubAccountSyncState.last_completed_at,
+                ToolhubAccountSyncState.last_success_at,
+                ToolhubAccountSyncState.last_error,
+                raiseload=True,
+            )
+        )
+        .where(ToolhubAccountSyncState.key == STATE_KEY)
+    )
+
+
 def search_accounts(s: Session, query: AccountDirectoryQuery) -> _Page:
     """Search the complete local official-account projection."""
     clean_query = _clean(query.query)
     clean_group = _clean(query.group).casefold()
-    statement = select(ToolhubAccountProjection)
+    statement = _accounts()
     if clean_query:
         statement = statement.where(
             ToolhubAccountProjection.normalized_username.like(
@@ -196,7 +230,14 @@ def search_accounts(s: Session, query: AccountDirectoryQuery) -> _Page:
         statement = statement.where(
             ToolhubAccountProjection.groups_search.like(f"%\n{_like_literal(clean_group)}\n%", escape="\\")
         )
-    total = int(s.scalar(select(func.count()).select_from(statement.order_by(None).subquery())) or 0)
+    total = int(
+        s.scalar(
+            select(func.count()).select_from(
+                statement.with_only_columns(ToolhubAccountProjection.toolhub_user_id).subquery()
+            )
+        )
+        or 0
+    )
     page_size = max(1, min(query.page_size, paging.MAX_PAGE_SIZE))
     page_count = max(1, (total + page_size - 1) // page_size)
     page = min(max(1, query.page), page_count)
@@ -212,7 +253,7 @@ def search_accounts(s: Session, query: AccountDirectoryQuery) -> _Page:
     )
     accounts = list(s.execute(statement.order_by(*order).offset((page - 1) * page_size).limit(page_size)).scalars())
     links = _person_links(s, accounts)
-    state = s.get(ToolhubAccountSyncState, STATE_KEY)
+    state = _sync_state(s)
     return {
         "count": total,
         "page": page,
@@ -227,9 +268,9 @@ def search_accounts(s: Session, query: AccountDirectoryQuery) -> _Page:
 
 def account_detail(s: Session, toolhub_user_id: str) -> dict[str, object] | None:
     """Return one projected official account with only stable person linking."""
-    account = s.get(ToolhubAccountProjection, _clean(toolhub_user_id, 64))
+    account = s.scalar(_accounts().where(ToolhubAccountProjection.toolhub_user_id == _clean(toolhub_user_id, 64)))
     if account is None:
         return None
     link = _person_links(s, [account])[account.toolhub_user_id]
-    state = s.get(ToolhubAccountSyncState, STATE_KEY)
+    state = _sync_state(s)
     return {**_account_payload(account, link), "sync": _sync_payload(state)}
