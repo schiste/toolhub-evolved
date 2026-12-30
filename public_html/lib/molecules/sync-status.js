@@ -2,8 +2,8 @@
 import { isJsonArray, isJsonRecord } from "../core/json.js";
 import { esc } from "../core/dom.js";
 import { t } from "../core/i18n.js";
-import { backendErrorExplanation } from "../core/api.js";
-import { SYNC_STATUS, syncStatusLabel } from "../core/store.js";
+import { backendErrorExplanation } from "../core/backend-errors.js";
+import { SYNC_STATUS, syncStatusLabel } from "../core/sync-labels.js";
 import { button } from "../atoms/button.js";
 
 const STATUS_CLASS = {

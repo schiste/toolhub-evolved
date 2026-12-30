@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { SYNC_STATUS, syncStatusLabel } from "./sync-labels.js";
+export { SYNC_STATUS } from "./sync-labels.js";
 import { isJsonArray, isJsonRecord, parseJson } from "./json.js";
 import { signedIn, USER } from "./session.js";
 
@@ -14,13 +16,6 @@ export const DEMO_KEYS = {
 };
 export const FEED_LOG_CAP = 100;
 const PUBLIC_API_CACHE_KEY = "toolhub-api-cache:v1";
-export const SYNC_STATUS = {
-	official: "official",
-	localDraft: "local_draft",
-	localFallback: "local_fallback",
-	evolvedReal: "evolved_real",
-	syncError: "sync_error"
-};
 export const SOURCE = {
 	official: "official",
 	local: "local"
@@ -746,20 +741,4 @@ export function ingestToolinfo(text) {
 	});
 	demoStore.set(DEMO_KEYS.toolNew, m);
 	return { added, updated, errors };
-}
-// CSV helpers for array form fields.
-
-/* Used by the record assembler below as well as by the sync-status molecule,
-   so it stays here: core must not import from lib/molecules. */
-/** @param {string} status @returns {string} */
-export function syncStatusLabel(status) {
-	return (
-		{
-			[SYNC_STATUS.official]: "Published to Toolhub",
-			[SYNC_STATUS.localDraft]: "Saved locally",
-			[SYNC_STATUS.localFallback]: "Saved locally after Toolhub rejected it",
-			[SYNC_STATUS.evolvedReal]: "Evolved data",
-			[SYNC_STATUS.syncError]: "Sync issue"
-		}[status] || "Saved locally"
-	);
 }
