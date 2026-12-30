@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { applyGroupAttraction, integrateNode } from "../core/graph-layout.js";
+import { applyGroupAttraction, integrateNode, isLayoutPoint } from "../core/graph-layout.js";
 
 const TWO_PI = Math.PI * 2;
 const THETA = 0.75;
@@ -191,9 +191,81 @@ export function simulate(payload) {
 	return nodes.map((node) => ({ x: node.x, y: node.y }));
 }
 
+/** @param {unknown} value @returns {value is Record<string, unknown>} */
+function record(value) {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** @param {unknown} value */
+function identifier(value) {
+	return typeof value === "string" || Number.isFinite(value);
+}
+
+/** @param {unknown} value */
+function optionalNumber(value) {
+	return value === undefined || Number.isFinite(value);
+}
+
+/** Check every ordinal, including holes that Array.every skips.
+ * @param {unknown} values
+ * @param {(value:unknown)=>boolean} valid
+ * @returns {values is unknown[]}
+ */
+function denseArray(values, valid) {
+	if (!Array.isArray(values)) return false;
+	for (const value of values) {
+		if (!valid(value)) return false;
+	}
+	return true;
+}
+
+/** @param {unknown} value */
+function layoutNode(value) {
+	return (
+		record(value) &&
+		(value.pinned === undefined || typeof value.pinned === "boolean") &&
+		(value.groupValues === undefined || denseArray(value.groupValues, identifier)) &&
+		isLayoutPoint(value)
+	);
+}
+
+/** @param {unknown} value @param {number} count */
+function nodeIndex(value, count) {
+	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value < count;
+}
+
+/** @param {unknown} value @returns {value is LayoutPayload & {requestId: string | number}} */
+function layoutRequest(value) {
+	if (!record(value) || !identifier(value.requestId) || value.requestId === "") return false;
+	const { nodes, width, height, ticks, groupBy, groupMeta, edges } = value;
+	if (!denseArray(nodes, layoutNode)) return false;
+	if (![width, height, ticks].every((n) => optionalNumber(n))) return false;
+	if (groupBy !== undefined && typeof groupBy !== "string") return false;
+	if (
+		groupMeta !== undefined &&
+		!denseArray(groupMeta, (group) => record(group) && identifier(group.id) && optionalNumber(group.size))
+	) {
+		return false;
+	}
+	return (
+		edges === undefined ||
+		denseArray(
+			edges,
+			(edge) =>
+				record(edge) &&
+				nodeIndex(edge.source, nodes.length) &&
+				nodeIndex(edge.target, nodes.length) &&
+				optionalNumber(edge.weight)
+		)
+	);
+}
+
 if (typeof self !== "undefined") {
 	self.onmessage = (event) => {
-		const payload = event.data || {};
+		/** @type {unknown} */
+		const payload = event.data;
+		// A worker error triggers the same grouped layout as a failed simulation.
+		if (!layoutRequest(payload)) throw new TypeError("Invalid graph layout request");
 		self.postMessage({ requestId: payload.requestId, positions: simulate(payload) });
 	};
 }

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from "node:assert/strict";
 import { cpuUsage } from "node:process";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { simulate } from "../../public_html/lib/workers/graph-layout-worker.js";
 
 // CPU time measures the layout cost when the test host is shared. Keep the
@@ -88,3 +88,59 @@ test(
 	},
 	TEST_TIMEOUT_MS
 );
+
+test("worker messages keep the request ID and emit one finite position per node", () => {
+	const post = vi.spyOn(self, "postMessage").mockImplementation(() => {});
+	try {
+		const payload = {
+			requestId: "render-3",
+			nodes: seededNodes(2),
+			groupBy: "project",
+			groupMeta: [{ id: 0, size: 2 }, { id: "other" }],
+			edges: [{ source: 0, target: 1, weight: 0.6 }],
+			ticks: 1
+		};
+		self.onmessage({ data: payload });
+		assert.deepEqual(post.mock.calls, [[{ requestId: "render-3", positions: simulate(payload) }]]);
+	} finally {
+		post.mockRestore();
+	}
+});
+
+test("worker rejects malformed layout requests before simulation", () => {
+	const post = vi.spyOn(self, "postMessage").mockImplementation(() => {});
+	const valid = { requestId: 1, nodes: seededNodes(2), ticks: 1 };
+	const sparse = [...valid.nodes];
+	delete sparse[0];
+	try {
+		for (const data of [
+			null,
+			{},
+			[],
+			{ ...valid, requestId: undefined },
+			{ ...valid, requestId: NaN },
+			{ ...valid, requestId: "" },
+			{ ...valid, width: Infinity },
+			{ ...valid, height: "120" },
+			{ ...valid, ticks: NaN },
+			{ ...valid, groupBy: 42 },
+			{ ...valid, nodes: {} },
+			{ ...valid, nodes: sparse },
+			{ ...valid, nodes: [{ x: Infinity, y: 0 }] },
+			{ ...valid, nodes: [{ x: 1, y: "1" }] },
+			{ ...valid, nodes: [{ x: 1, y: 1, pinned: 1 }] },
+			{ ...valid, nodes: [{ x: 1, y: 1, groupValues: [null] }] },
+			{ ...valid, groupMeta: [{ id: false }] },
+			{ ...valid, groupMeta: [{ id: 2, size: NaN }] },
+			{ ...valid, edges: [null] },
+			{ ...valid, edges: [{ source: 0, target: 2 }] },
+			{ ...valid, edges: [{ source: 0.5, target: 1 }] },
+			{ ...valid, edges: [{ source: 1, target: 0, weight: "1" }] }
+		]) {
+			assert.throws(() => self.onmessage({ data }), /Invalid graph layout request/);
+		}
+		assert.equal(post.mock.calls.length, 0);
+	} finally {
+		post.mockRestore();
+	}
+});

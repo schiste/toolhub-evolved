@@ -41,3 +41,16 @@ export function integrateNode(node, centerX, centerY, width, height) {
 	node.x = Math.max(10, Math.min(width - 10, node.x + node.vx));
 	node.y = Math.max(10, Math.min(height - 10, node.y + node.vy));
 }
+
+/** @param {unknown} value @returns {value is {x: number, y: number}} */
+export function isLayoutPoint(value) {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		!Array.isArray(value) &&
+		"x" in value &&
+		"y" in value &&
+		Number.isFinite(value.x) &&
+		Number.isFinite(value.y)
+	);
+}
