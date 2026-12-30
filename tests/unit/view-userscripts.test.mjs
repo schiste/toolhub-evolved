@@ -470,3 +470,16 @@ test("choosing All wikis from the picker widens the reading", async () => {
 	select.dispatchEvent(new Event("change"));
 	assert.equal(new URLSearchParams(location.search).has("wiki"), false);
 });
+
+test("malformed wiki, directory and member data offer a retry", async () => {
+	respond({ wikiList: { results: [{ wiki: 42 }] } });
+	const wikiView = await viewUserScripts();
+	assert.match(wikiView.html, /data-userscript-retry/);
+	respond({ directory: { ...listing, results: [{ ...listing.results[0], title: {} }] } });
+	const directoryView = await viewUserScripts();
+	assert.match(directoryView.html, /data-userscript-retry/);
+	window.history.replaceState({}, "", "/userscripts?wiki=fr.wikipedia.org&script=A.js");
+	respond({ script: { body: { ...listing.results[0], members: [{ title: [], relation: "copy" }] } } });
+	const memberView = await viewUserScripts();
+	assert.match(memberView.html, /data-userscript-retry/);
+});

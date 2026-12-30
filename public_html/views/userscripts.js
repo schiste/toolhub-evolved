@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { $, esc } from "../lib/core/dom.js";
+import { isJsonRecord } from "../lib/core/json.js";
+import { readWikis, readCoverage, readDirectory, readScript } from "../lib/core/user-script-data.js";
+/** @typedef {import("../lib/core/user-script-data.js").Coverage} Coverage */
+/** @typedef {import("../lib/core/user-script-data.js").ScriptRow} ScriptRow */
 import { fetchRead } from "../lib/core/api.js";
 import { fmt, t, timeTag } from "../lib/core/i18n.js";
 import { navigateTo } from "../lib/core/routing.js";
@@ -57,7 +61,11 @@ export function userScriptHref(state, changes = {}) {
  */
 async function readJson(path) {
 	const response = await fetchRead(path, { headers: { Accept: "application/json" } });
-	const data = await response.json().catch(() => null);
+	/** @type {unknown} */
+	const data = await response.json();
+	if (!isJsonRecord(data) || (!response.ok && response.status && response.status !== 404)) {
+		throw new TypeError("Invalid userscript response");
+	}
 	return { ok: response.ok, data };
 }
 
@@ -75,14 +83,14 @@ async function readJson(path) {
  * The two partial-coverage notices become counts for the same reason. One wiki
  * saying "these counts are a floor" is a fact about what you are reading; a
  * thousand wikis saying it is a fact about how much of the roster is provisional.
- * @param {Array<any>} wikis
+ * @param {Coverage[]} wikis
  */
 function aggregateCoverage(wikis) {
-	/** @param {string} key */
+	/** @param {keyof Coverage} key */
 	const sum = (key) => wikis.reduce((total, entry) => total + Number(entry?.[key] || 0), 0);
 	// ISO-8601 in UTC sorts lexicographically, so the first is the oldest. Wikis
 	// that have no such date yet are never-swept ones, disclosed by their own count.
-	const oldest = (/** @type {string} */ key) =>
+	const oldest = (/** @type {keyof Coverage} */ key) =>
 		wikis
 			.map((entry) => String(entry?.[key] || ""))
 			.filter(Boolean)
@@ -121,7 +129,7 @@ function relationLabel(relation) {
  * cheap to know. A wiki swept in July and caught up to the first week of August
  * is a perfectly healthy hourly job over month-old data, and a reader shown one
  * timestamp would have no way to tell.
- * @param {any} coverage
+ * @param {Coverage|null} coverage
  */
 function coverageStrip(coverage) {
 	if (!coverage) return "";
@@ -155,7 +163,7 @@ function coverageStrip(coverage) {
 
 /**
  * The same disclosure as `coverageStrip`, for a reading that spans every wiki.
- * @param {any} summary
+ * @param {ReturnType<typeof aggregateCoverage>} summary
  */
 function rosterStrip(summary) {
 	if (!summary) return "";
@@ -187,7 +195,7 @@ function rosterStrip(summary) {
 	</div>`;
 }
 
-/** @param {ReturnType<typeof userScriptState>} state @param {any} coverage */
+/** @param {ReturnType<typeof userScriptState>} state @param {Coverage|null} coverage */
 function tierTabs(state, coverage) {
 	const counts = {
 		active: Number(coverage?.active || 0),
@@ -204,7 +212,7 @@ function tierTabs(state, coverage) {
 	).join("")}</nav>`;
 }
 
-/** @param {ReturnType<typeof userScriptState>} state @param {Array<any>} wikis */
+/** @param {ReturnType<typeof userScriptState>} state @param {Coverage[]} wikis */
 function controls(state, wikis) {
 	const options = [
 		`<option value=""${state.wiki ? "" : " selected"}>${esc(t("userscripts.allWikis", "All wikis"))}</option>`,
@@ -227,7 +235,7 @@ function controls(state, wikis) {
 }
 
 /**
- * @param {any} entry @param {ReturnType<typeof userScriptState>} state @param {number} rank
+ * @param {ScriptRow} entry @param {ReturnType<typeof userScriptState>} state @param {number} rank
  */
 function directoryRow(entry, state, rank) {
 	// The script link must name the wiki even when the reading does not, because
@@ -249,9 +257,9 @@ function directoryRow(entry, state, rank) {
 	</tr>`;
 }
 
-/** @param {any} listing @param {ReturnType<typeof userScriptState>} state */
+/** @param {ReturnType<typeof readDirectory>} listing @param {ReturnType<typeof userScriptState>} state */
 function directoryTable(listing, state) {
-	const results = Array.isArray(listing?.results) ? listing.results : [];
+	const results = listing.results;
 	if (results.length === 0) {
 		return `<p class="empty">${esc(
 			state.owner
@@ -279,7 +287,7 @@ function directoryTable(listing, state) {
 			<th scope="col">${esc(t("userscripts.instances", "Pages filed under it"))}</th>
 		</tr></thead>
 		<tbody>${results
-			.map((/** @type {any} */ entry, /** @type {number} */ index) =>
+			.map((entry, /** @type {number} */ index) =>
 				directoryRow(entry, state, state.wiki ? Number(entry.position || 0) : offset + index + 1)
 			)
 			.join("")}</tbody>
@@ -287,9 +295,9 @@ function directoryTable(listing, state) {
 	<div class="pager" data-userscript-pager>${renderPager(state.page, pages)}</div>`;
 }
 
-/** @param {any} script @param {ReturnType<typeof userScriptState>} state */
+/** @param {ReturnType<typeof readScript>} script @param {ReturnType<typeof userScriptState>} state */
 function memberTable(script, state) {
-	const members = Array.isArray(script?.members) ? script.members : [];
+	const members = script.members;
 	if (members.length === 0) {
 		return `<p class="empty">${esc(t("userscripts.noMembers", "No other page was folded into this script."))}</p>`;
 	}
@@ -301,14 +309,14 @@ function memberTable(script, state) {
 		</tr></thead>
 		<tbody>${members
 			.map(
-				(/** @type {any} */ member) =>
+				(member) =>
 					`<tr><td><a href="${esc(wikiPageHref(state.wiki, member.title))}" target="_blank" rel="noopener nofollow" dir="auto">${esc(member.title)}</a></td><td>${esc(relationLabel(member.relation))}</td></tr>`
 			)
 			.join("")}</tbody>
 	</table>`;
 }
 
-/** @param {any} script @param {ReturnType<typeof userScriptState>} state */
+/** @param {ReturnType<typeof readScript>} script @param {ReturnType<typeof userScriptState>} state */
 function scriptDetail(script, state) {
 	const back = userScriptHref(state, { script: "" });
 	return `<section class="userscripts__detail">
@@ -324,9 +332,9 @@ function scriptDetail(script, state) {
 	</section>`;
 }
 
-/** @param {any} body @param {ReturnType<typeof userScriptState>} state */
+/** @param {Record<string,unknown>} body @param {ReturnType<typeof userScriptState>} state */
 function scriptMiss(body, state) {
-	const filedUnder = String(body?.filedUnder || "");
+	const filedUnder = typeof body.filedUnder === "string" ? body.filedUnder : "";
 	if (!filedUnder) {
 		return `<p class="empty" role="status">${esc(t("userscripts.unknownScript", "This wiki's directory has no such script."))}</p>`;
 	}
@@ -344,12 +352,13 @@ function requestError() {
 
 export async function viewUserScripts() {
 	const requested = userScriptState();
-	/** @type {Array<any>} */
+	/** @type {Coverage[]} */
 	let wikis = [];
 	let failed = false;
 	try {
 		const listing = await readJson("/v1/userscripts/wikis/");
-		wikis = Array.isArray(listing.data?.results) ? listing.data.results : [];
+		if (!listing.ok) throw new TypeError("Wiki roster unavailable");
+		wikis = readWikis(listing.data);
 	} catch {
 		failed = true;
 	}
@@ -359,7 +368,8 @@ export async function viewUserScripts() {
 	const state = { ...requested };
 	/** @type {string} */
 	let body;
-	let coverage = state.wiki ? wikis.find((entry) => entry.wiki === state.wiki) || null : aggregateCoverage(wikis);
+	const summary = aggregateCoverage(wikis);
+	let coverage = state.wiki ? wikis.find((entry) => entry.wiki === state.wiki) || null : summary;
 	if (failed) {
 		body = requestError();
 	} else if (wikis.length === 0) {
@@ -372,8 +382,8 @@ export async function viewUserScripts() {
 			const response = await readJson(
 				`/v1/userscripts/script/?wiki=${encodeURIComponent(state.wiki)}&title=${encodeURIComponent(state.script)}`
 			);
-			coverage = response.data?.coverage || coverage;
-			body = response.ok ? scriptDetail(response.data, state) : scriptMiss(response.data, state);
+			coverage = readCoverage(response.data) || coverage;
+			body = response.ok ? scriptDetail(readScript(response.data), state) : scriptMiss(response.data, state);
 		} catch {
 			body = requestError();
 		}
@@ -386,8 +396,10 @@ export async function viewUserScripts() {
 			);
 			// A cross-wiki read discloses no coverage of its own -- there is no one
 			// sweep to describe -- so the roster summary computed above stands.
-			coverage = response.data?.coverage || coverage;
-			body = response.ok ? `${tierTabs(state, coverage)}${directoryTable(response.data, state)}` : requestError();
+			coverage = readCoverage(response.data) || coverage;
+			body = response.ok
+				? `${tierTabs(state, coverage)}${directoryTable(readDirectory(response.data), state)}`
+				: requestError();
 		} catch {
 			body = requestError();
 		}
@@ -409,7 +421,7 @@ export async function viewUserScripts() {
 						)
 			)}</p>
 			${wikis.length > 0 ? controls(state, wikis) : ""}
-			${state.wiki ? coverageStrip(coverage) : rosterStrip(coverage)}
+			${state.wiki ? coverageStrip(coverage) : rosterStrip(summary)}
 			<div data-userscript-results>${body}</div>
 		</div>`,
 		mount() {
