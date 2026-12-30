@@ -504,3 +504,22 @@ export function normalizeList(l) {
 		featured: Boolean(l.featured)
 	};
 }
+
+/**
+ * @param {string} fallbackId
+ * @param {unknown} raw
+ * @returns {{ id: string, title: string, description: string, tools: string[] } | null}
+ */
+export function officialListSource(fallbackId, raw) {
+	if (!isJsonRecord(raw)) return null;
+	return {
+		id: typeof raw.id === "string" || Number.isSafeInteger(raw.id) ? String(raw.id) : fallbackId,
+		title: typeof raw.title === "string" ? raw.title : "",
+		description: typeof raw.description === "string" ? raw.description : "",
+		tools: (isJsonArray(raw.tools) ? raw.tools : [])
+			.map((tool) =>
+				typeof tool === "string" ? tool : isJsonRecord(tool) && typeof tool.name === "string" ? tool.name : ""
+			)
+			.filter(Boolean)
+	};
+}

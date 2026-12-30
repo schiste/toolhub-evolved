@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
+import { officialListSource } from "../lib/core/tool-normalizer.js";
+import { isJsonRecord } from "../lib/core/json.js";
 import { $, $input, dirAttrs, esc, textAttrs } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
 import {
@@ -352,25 +353,6 @@ export function viewListEdit(id) {
 			});
 	}
 	return viewNotFound();
-}
-
-/**
- * @param {string} fallbackId
- * @param {unknown} raw
- * @returns {{ id: string, title: string, description: string, tools: string[] } | null}
- */
-function officialListSource(fallbackId, raw) {
-	if (!isJsonRecord(raw)) return null;
-	return {
-		id: String(raw.id ?? fallbackId),
-		title: typeof raw.title === "string" ? raw.title : "",
-		description: typeof raw.description === "string" ? raw.description : "",
-		tools: (isJsonArray(raw.tools) ? raw.tools : [])
-			.map((tool) =>
-				typeof tool === "string" ? tool : isJsonRecord(tool) && typeof tool.name === "string" ? tool.name : ""
-			)
-			.filter(Boolean)
-	};
 }
 
 /**

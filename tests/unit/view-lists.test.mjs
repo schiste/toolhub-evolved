@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { officialListSource } from "../../public_html/lib/core/tool-normalizer.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { test, vi, beforeEach } from "vitest";
@@ -1419,11 +1420,14 @@ test("mount edit: clicking a non-action spot in the first row is a no-op (no reo
 	assert.equal(firstRow.isConnected, true, "list was not re-rendered for a no-op click");
 });
 
-test("malformed list tool rows cannot displace valid entries", async () => {
-	h.demoListGet.mockReturnValue(null);
-	h.apiGet.mockResolvedValue({ tools: [null, { name: {} }, { name: "alpha" }, "bravo"] });
-	const view = await lists.viewListEdit("5");
-	document.body.innerHTML = view.html;
-	view.mount();
-	assert.equal(document.querySelector("[data-le-count]").textContent, "2 tools");
+test("malformed list tool rows cannot displace valid entries", () => {
+	const input = { id: {}, title: false, description: [], tools: [null, { name: {} }, { name: "alpha" }, "bravo"] };
+	assert.deepEqual(officialListSource("5", input), {
+		id: "5",
+		title: "",
+		description: "",
+		tools: ["alpha", "bravo"]
+	});
+	assert.equal(officialListSource("5", { id: 12 })?.id, "12");
+	assert.equal(officialListSource("5", { id: "local" })?.id, "local");
 });
