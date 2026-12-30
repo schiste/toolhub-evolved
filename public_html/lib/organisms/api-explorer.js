@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { runTask } from "../core/failures.js";
 import { $, $$, esc } from "../core/dom.js";
 import { API_EXPLORER_ENDPOINTS, buildExplorerRequest, endpointById, runExplorerRequest } from "../core/explorer.js";
 import { t } from "../core/i18n.js";
@@ -228,7 +229,7 @@ export function mountApiExplorer() {
 		form.addEventListener("input", () => updateFormExamples(form));
 		form.addEventListener("submit", (event) => {
 			event.preventDefault();
-			runForm(form).catch(() => undefined);
+			runTask("run-api-example", runForm(form));
 		});
 	});
 	root.addEventListener("click", (event) => {
@@ -237,6 +238,6 @@ export function mountApiExplorer() {
 		);
 		if (!(copy instanceof HTMLButtonElement)) return;
 		event.preventDefault();
-		copyExample(copy).catch(() => undefined);
+		runTask("copy-api-example", copyExample(copy));
 	});
 }

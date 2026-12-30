@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { runTask } from "../core/failures.js";
 import { publishApprovedIssue } from "../core/issue-report-api.js";
 import { $, $$, $input, esc } from "../core/dom.js";
 import { backendErrorExplanation } from "../core/api.js";
@@ -286,7 +287,7 @@ export function initIssueDrawer() {
 			return;
 		}
 		if (target?.closest("[data-issue-publish]") && issueDrawerState.phase === "review") {
-			publish({ phase: "publishing", draft: issueDrawerState.draft });
+			runTask("publish-issue", publish({ phase: "publishing", draft: issueDrawerState.draft }));
 		}
 	});
 	root.addEventListener("submit", (event) => {

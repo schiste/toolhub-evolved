@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { actionHandler } from "../core/failures.js";
 import { claimOptions, submitClaim, verifyClaim, revokeClaim } from "../core/claim-api.js";
 import { isJsonArray, isJsonRecord } from "../core/json.js";
 import { esc, safeUrl, wrapTabFocus } from "../core/dom.js";
@@ -73,8 +74,8 @@ function ensureDrawer() {
 		</div>`
 	);
 	const drawer = root();
-	drawer?.addEventListener("click", handleClick);
-	drawer?.addEventListener("submit", handleSubmit);
+	drawer?.addEventListener("click", actionHandler("manage-claim", handleClick));
+	drawer?.addEventListener("submit", actionHandler("submit-claim", handleSubmit));
 }
 
 /** @param {string} method */

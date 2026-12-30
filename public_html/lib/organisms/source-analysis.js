@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { actionHandler, runTask } from "../core/failures.js";
 import { recentSourceReports, analyzeSource, reviewSourceReport } from "../core/source-analysis-api.js";
 import { isJsonArray, isJsonRecord, parseJson } from "../core/json.js";
 import { $, dirAttrs, esc, safeUrl } from "../core/dom.js";
@@ -752,10 +753,19 @@ export function sourceAnalysisWorkspace() {
 				</div>`
 		}),
 		mount() {
-			$("[data-source-analysis-form]")?.addEventListener("submit", submitAnalysis);
-			$("[data-source-analysis-current]")?.addEventListener("click", handleSourceAnalysisAction);
-			$("[data-source-analysis-list]")?.addEventListener("click", handleSourceAnalysisAction);
-			loadReports();
+			$("[data-source-analysis-form]")?.addEventListener(
+				"submit",
+				actionHandler("submit-analysis", submitAnalysis)
+			);
+			$("[data-source-analysis-current]")?.addEventListener(
+				"click",
+				actionHandler("review-analysis", handleSourceAnalysisAction)
+			);
+			$("[data-source-analysis-list]")?.addEventListener(
+				"click",
+				actionHandler("review-analysis", handleSourceAnalysisAction)
+			);
+			runTask("load-source-reports", loadReports());
 		}
 	};
 }
