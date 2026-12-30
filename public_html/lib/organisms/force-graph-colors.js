@@ -74,7 +74,7 @@ function paletteFromTokens(styles) {
 }
 
 /**
- * @param {{ id: string | number }[] | null | undefined} communityMeta
+ * @param {Array<{ id: string | number } | null> | null | undefined} communityMeta
  * @param {{ palette?: string[]; neutral?: string }} [opts]
  * @returns {Map<string | number, string>}
  */
@@ -105,12 +105,12 @@ export function communityColors(communityMeta, opts = {}) {
 export function colorForNode(node, colors) {
 	if (node.center) return colors.center;
 	const group = node.group ?? node.community;
-	if (group !== null && group !== undefined) {
+	if (group !== undefined) {
 		if (typeof colors.communityColor === "function") {
 			const custom = colors.communityColor(group);
 			if (custom) return custom;
 		}
-		const colorMap = (node.group !== null && node.group !== undefined && colors.groupMap) || colors.communityMap;
+		const colorMap = (node.group !== undefined && colors.groupMap) || colors.communityMap;
 		const mapped = colorMap.get(group) ?? colorMap.get(String(group));
 		if (mapped !== undefined) return mapped;
 		const index = Number(group);
@@ -118,7 +118,7 @@ export function colorForNode(node, colors) {
 			return colors.palette[index % colors.palette.length] ?? colors.palette[0] ?? FALLBACK_COLORS.center;
 		}
 	}
-	if (node.score !== null && node.score !== undefined) return colors.score;
+	if (node.score !== undefined) return colors.score;
 	return colors.palette[0] ?? FALLBACK_COLORS.center;
 }
 
@@ -139,8 +139,8 @@ export function buildColors(data, opts) {
 		fit: cssVar(styles, "--color-progressive", FALLBACK_COLORS.center),
 		labelBg: cssVar(styles, "--color-surface", FALLBACK_COLORS.labelBg),
 		labelText: cssVar(styles, "--color-text", FALLBACK_COLORS.labelText),
-		communityMap: communityColors(data?.communityMeta || [], { palette, neutral }),
-		groupMap: communityColors(data?.groupMeta || data?.communityMeta || [], { palette, neutral }),
+		communityMap: communityColors(data.communityMeta || [], { palette, neutral }),
+		groupMap: communityColors(data.groupMeta || data.communityMeta || [], { palette, neutral }),
 		communityColor: typeof opts.communityColor === "function" ? opts.communityColor : null,
 		other: neutral,
 		score: cssVar(styles, "--wmf-green-aaa", FALLBACK_COLORS.score),

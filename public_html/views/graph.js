@@ -153,11 +153,11 @@ function validGraph(data) {
  */
 function communityLegend(communityMeta) {
 	const colors = communityColors(communityMeta);
-	const items = (communityMeta || []).map((community) => {
+	const items = communityMeta.map((community) => {
 		const color = colors.get(community.id) || colors.get(String(community.id));
 		return `<span class="graph__legend-item"><span class="graph__swatch" style="background: ${esc(color)}"></span><span class="graph__legend-text">${esc(community.label)} <span class="graph__legend-count">(${esc(String(community.size))})</span></span></span>`;
 	});
-	if (!(communityMeta || []).some((community) => community.label === "Other")) {
+	if (!communityMeta.some((community) => community.label === "Other")) {
 		items.push(
 			`<span class="graph__legend-item"><span class="graph__swatch" style="background: ${esc(colors.get("other"))}"></span><span class="graph__legend-text">${t("graph.other", "Other")}</span></span>`
 		);
@@ -204,7 +204,7 @@ function graphOptions(state) {
 function updateGroupingOptions(graph, metadata) {
 	const select = /** @type {HTMLSelectElement | null} */ (graph.querySelector('[data-graph-option="groupBy"]'));
 	if (!select) return;
-	const byId = new Map((metadata || []).map((item) => [item.id, item]));
+	const byId = new Map(metadata.map((item) => [item.id, item]));
 	for (const option of select.options) {
 		const item = byId.get(option.value);
 		if (!item) continue;
@@ -235,7 +235,7 @@ function graphToolbar() {
  * @returns {string[]}
  */
 function graphFacetValues(nodes, key) {
-	return [...new Set(nodes.flatMap((node) => (Array.isArray(node[key]) ? node[key] : [])))]
+	return [...new Set(nodes.flatMap((node) => node[key] ?? []))]
 		.filter(Boolean)
 		.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }

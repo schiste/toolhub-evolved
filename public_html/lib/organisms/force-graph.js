@@ -41,7 +41,8 @@ function layoutPositions(value, count) {
 // eslint-disable-next-line max-lines-per-function
 export function forceGraph(container, data, opts = {}) {
 	const { canvas, tooltip, ctx } = createGraphSurface(container);
-	const reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+	const reducedMotion =
+		typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 	let width = 0;
 	// Stryker disable next-line ConditionalExpression,LogicalOperator: this initial height is overwritten by resize() (called during init, before any layout or draw) which recomputes it from opts.height — so this initializer is never observed. The height option is asserted via resize's canvas-size tests.
 	let height = Number(opts.height) || 480;
@@ -81,8 +82,8 @@ export function forceGraph(container, data, opts = {}) {
 
 	/** @param {FGNode} node */
 	function matchesFilters(node) {
-		const projects = Array.isArray(node.projects) ? node.projects : [];
-		const languages = Array.isArray(node.languages) ? node.languages : [];
+		const projects = node.projects ?? [];
+		const languages = node.languages ?? [];
 		return (
 			(!filters.projects || projects.includes(filters.projects)) &&
 			(!filters.languages || languages.includes(filters.languages))
@@ -715,7 +716,7 @@ export function forceGraph(container, data, opts = {}) {
 	window.addEventListener("resize", onResize);
 	window.addEventListener("mouseup", onMouseUp);
 	// Stryker disable next-line ConditionalExpression: window.MutationObserver is always defined in browsers and happy-dom, so forcing this guard true is equivalent. (Forcing it false is killed by the auto-stop test, which then never detaches.)
-	if (window.MutationObserver) {
+	if (typeof window.MutationObserver === "function") {
 		detachObserver = new MutationObserver(() => {
 			if (!document.body.contains(canvas)) stop();
 		});
