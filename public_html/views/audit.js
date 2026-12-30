@@ -3,7 +3,7 @@ import { isJsonRecord } from "../lib/core/json.js";
 import { esc } from "../lib/core/dom.js";
 import { publicActivityRows } from "../lib/core/activity-privacy.js";
 import { t, timeTag } from "../lib/core/i18n.js";
-import { apiGet } from "../lib/core/api.js";
+import { recentAudit } from "../lib/core/history.js";
 import { listHref, toolHref } from "../lib/core/routing.js";
 import { DEMO_KEYS, demoFeed } from "../lib/core/store.js";
 import { icon } from "../lib/atoms/icon.js";
@@ -20,8 +20,7 @@ export function targetHref(target) {
 	return null;
 }
 export async function viewAudit() {
-	// Stryker disable next-line ObjectLiteral: the catch shape is unobservable — the only read is `data.results || []`, which coerces a missing `results` to the same [] as the {results:[]} fallback.
-	const data = await apiGet("/auditlogs/", { page_size: "25" }).catch(() => ({ results: [] }));
+	const data = await recentAudit();
 	const merged = publicActivityRows(demoFeed(DEMO_KEYS.auditlogs, publicActivityRows(data.results || [])));
 	const rows = merged
 		.map((a) => {

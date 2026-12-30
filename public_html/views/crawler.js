@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { fmt, t, tWithElements, timeTag } from "../lib/core/i18n.js";
-import { isJsonRecord } from "../lib/core/json.js";
-import { apiGet } from "../lib/core/api.js";
+import { recentCrawls } from "../lib/core/history.js";
 import { esc } from "../lib/core/dom.js";
 import { metaItem } from "../lib/atoms/labels.js";
 import { skeletonLine, tableSkeleton } from "../lib/molecules/skeleton.js";
@@ -169,11 +168,11 @@ export function viewCrawler() {
 			<div data-crawler-history-content aria-live="polite" aria-busy="true">${crawlerLoadingContent()}</div>
 		</div>`,
 		mount() {
-			apiGet("/crawler/runs/", { page_size: "12" })
-				.then((data) => {
+			recentCrawls()
+				.then((runs) => {
 					const target = document.querySelector("[data-crawler-history-content]");
 					if (!target) return;
-					const runs = Array.isArray(data.results) ? data.results.filter(isJsonRecord) : [];
+
 					target.innerHTML = crawlerContent(runs);
 					target.setAttribute("aria-busy", "false");
 				})
