@@ -23,6 +23,7 @@
 {"module":".github.workflows.ci","symbol":"jobs.commitlint.steps.with.node-version","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:anumolooxuo5im3xx5gdpixjxm","file":".github/workflows/ci.yml"}
 {"module":".github.workflows.ci","symbol":"jobs.js.name","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:4rrcbrnkxtjb7lg6nh576wmh3q","file":".github/workflows/ci.yml"}
 {"module":".github.workflows.ci","symbol":"jobs.js.runs-on","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:b4tto7wkcuonog6duspxdyykt4","file":".github/workflows/ci.yml"}
+{"module":".github.workflows.ci","symbol":"jobs.js.steps.env.NODE_OPTIONS","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:mqgeoqjz5vluzc74gv62dtl3bq","file":".github/workflows/ci.yml"}
 {"module":".github.workflows.ci","symbol":"jobs.js.steps.run","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:56dtjcp5wnjtzrcm2yxa7l5roe","file":".github/workflows/ci.yml"}
 {"module":".github.workflows.ci","symbol":"jobs.js.steps.uses","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:hygmvqnguchsmn5mwp6peuscce","file":".github/workflows/ci.yml"}
 {"module":".github.workflows.ci","symbol":"jobs.js.steps.with.cache","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:uzziddakg5mizdfbqyhargoqge","file":".github/workflows/ci.yml"}

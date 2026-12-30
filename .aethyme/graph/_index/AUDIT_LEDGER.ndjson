@@ -56,6 +56,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phases B and C — Browser state","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tc2sivwjhtn32kdb5dljjjwffy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–C — Backend controller and policy boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dqvy2pb4q7hh2ybvebug7i3v5y","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Backend import cycles","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a7y2ap2us3yc75s6lkjonh3ewe","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B–D — Browser request, component and tooling lifetimes","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tjkrwcyj2f7pfdyfkjyq2qytcm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Python resource owners","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wgzruizhtmet43mi2it7ctm72m","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — backend admission and settlement","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tppomeyx5f3ktg5kr2trl3sbzy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — browser actions and stale responses","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:i3baqy7pefgige4vl2zremyoxe","file":"AUDIT_LEDGER.md"}
