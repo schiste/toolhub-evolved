@@ -155,6 +155,8 @@ jobs:
               run: time python tools/check_failures.py
             - name: Check resource lifetimes
               run: time python tools/check_resources.py
+            - name: Check database reads in jobs
+              run: time python -S tools/check_job_queries.py
             - name: Check shared policies
               run: |
                   time python tools/check_policies.py
