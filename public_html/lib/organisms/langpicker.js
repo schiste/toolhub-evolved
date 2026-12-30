@@ -13,6 +13,8 @@ const ACTIVE = appLocale();
 // translatewiki.net. Each entry is [code, autonym (native name), English name].
 // Ordered to put the most-used Wikimedia content languages first; the list is
 // illustrative, not exhaustive (translatewiki carries 300+).
+/** @typedef {[string, string, string]} LanguageEntry */
+/** @type {[LanguageEntry, ...LanguageEntry[]]} */
 const LANGUAGES = [
 	["en", "English", "English"],
 	["en-x-pseudo", "[Ƥşḗŭḓǿ]", "Pseudolocalization"],

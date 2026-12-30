@@ -58,7 +58,7 @@ export const wikiShort = (a) =>
 		? t("labels.anyWiki", "Any wiki")
 		: a.includes("*")
 			? t("labels.allWikis", "All wikis")
-			: a.length === 1
+			: a.length === 1 && a[0] !== undefined
 				? a[0]
 				: t("labels.wikiCount", "$1 {{PLURAL:$2|wiki|wikis}}", fmt(a.length), a.length);
 /**

@@ -357,7 +357,7 @@ function expandMagicWords(text, params) {
 		const name = colon < 0 ? "" : body.slice(0, colon).trim().toLowerCase();
 		const args = colon < 0 ? [] : splitMagicArgs(body.slice(colon + 1));
 		let replacement = null;
-		if (name === "plural" && args.length > 1) {
+		if (name === "plural" && args[0] !== undefined && args.length > 1) {
 			const count = Number(resolveParams(args[0], params));
 			replacement = selectPluralForm(Number.isFinite(count) ? count : 0, args.slice(1));
 		} else if (name === "bidi" && args.length > 0) {
@@ -471,7 +471,7 @@ export function localizedField(value, fallbackLang) {
 	const fallback = cleanLangCode(fallbackLang) || null;
 	if (value && typeof value === "object" && !Array.isArray(value)) {
 		const map = /** @type {Record<string, unknown>} */ (value);
-		const keys = [LOCALE, LOCALE.split("-")[0], DEFAULT_LOCALE, ...Object.keys(map)];
+		const keys = [LOCALE, LOCALE.replace(/-.*/s, ""), DEFAULT_LOCALE, ...Object.keys(map)];
 		for (const key of keys) {
 			if (Object.prototype.hasOwnProperty.call(map, key)) {
 				return { value: map[key], lang: cleanLangCode(key) || fallback };
@@ -502,7 +502,7 @@ export function calendarDate(iso) {
 }
 /** @param {string} locale */
 export function localeDir(locale) {
-	return RTL_LANGS.has(String(locale).split("-")[0].toLowerCase()) ? "rtl" : "ltr";
+	return RTL_LANGS.has(String(locale).replace(/-.*/s, "").toLowerCase()) ? "rtl" : "ltr";
 }
 export function applyLocaleAttrs() {
 	document.documentElement.lang = LOCALE;

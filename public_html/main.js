@@ -108,6 +108,7 @@ function syncCommandPaletteIfLoaded() {
 	commandPaletteModule.then((m) => m.syncCommandPaletteChrome()).catch(() => undefined);
 }
 
+/** @type {[string, string][]} */
 const SHELL_I18N_ATTRS = [
 	["aria-label", "data-i18n-aria-label"],
 	["placeholder", "data-i18n-placeholder"],
@@ -228,6 +229,7 @@ afterFirstPaint(() => {
 // "System" is a default picker, not a toggle option: it is the implicit default used
 // while nothing is stored in localStorage (theme.js then follows the OS preference).
 // The toggle therefore exposes only Light and Dark.
+/** @returns {[string, string, string][]} */
 function themeOptions() {
 	return [
 		["light", t("theme.light", "Light theme"), "sun"],

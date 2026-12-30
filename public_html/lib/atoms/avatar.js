@@ -44,7 +44,7 @@ function avatarMarkup(title, cls, attrs = "") {
 export function commonsThumb(fileUrl, w) {
 	// Stryker disable next-line StringLiteral: the `|| ""` fallback only fires for a falsy fileUrl; the sentinel string contains no "file:"/"file%3a", so exec() returns null exactly like exec("") does — equivalent.
 	const m = /file(?::|%3a)(.+)$/i.exec(fileUrl || "");
-	if (!m) return null;
+	if (!m?.[1]) return null;
 	let fileName = m[1];
 	// Stryker disable BlockStatement: the catch body `fileName = m[1]` is a provable no-op — on a decode failure the assignment in the try never lands, so fileName is still m[1] — making the empty-catch mutant equivalent. (The region also spans the try; the decode behaviour stays verified by the commonsThumb decode/percent-encoding assertions.)
 	try {
@@ -58,7 +58,7 @@ export function commonsThumb(fileUrl, w) {
 /** @param {string | null | undefined} url */
 function isCommonsFilePageUrl(url) {
 	// Stryker disable next-line StringLiteral: the only caller passes the already http-validated `s`, so url is never falsy here and the `|| ""` fallback is unreachable — equivalent.
-	return /\/wiki\/file(?::|%3a)/i.test(String(url || "").split(/[#?]/, 1)[0]);
+	return /\/wiki\/file(?::|%3a)/i.test(String(url || "").replace(/[#?].*/s, ""));
 }
 /** @param {string | null | undefined} url */
 function isDirectImageUrl(url) {
