@@ -14,10 +14,9 @@ from __future__ import annotations
 
 from typing import Literal, NotRequired, TypedDict
 
+from backend.scoring import bounded_score as _bounded_score
+from backend.scoring import score_grade as _score_grade
 from backend.source_analysis_common import (
-    ASSESSMENT_ATTENTION_SCORE,
-    ASSESSMENT_GOOD_SCORE,
-    ASSESSMENT_STRONG_SCORE,
     BROWSER_PERMISSION_EVERY_SITE,
     BROWSER_PERMISSION_REACH_BROWSER,
     BROWSER_PERMISSION_REACH_DEVICE,
@@ -178,20 +177,6 @@ def _first_context_evidence(
                 "excerpt": row.get("kind", ""),
             }
     return None
-
-
-def _score_grade(score: int) -> str:
-    if score >= ASSESSMENT_STRONG_SCORE:
-        return "strong"
-    if score >= ASSESSMENT_GOOD_SCORE:
-        return "good"
-    if score >= ASSESSMENT_ATTENTION_SCORE:
-        return "needs-attention"
-    return "high-risk"
-
-
-def _bounded_score(value: int) -> int:
-    return max(0, min(100, value))
 
 
 def _assessment_signal(

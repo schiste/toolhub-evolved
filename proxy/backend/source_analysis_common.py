@@ -128,9 +128,6 @@ SUGGESTION_MIN_SOURCE_WEIGHT = 0.55
 # (documentation, CI, unclassified) has to be corroborated by a second file
 # before it reaches a caller's catalogue record. See _is_corroborated().
 PUBLICATION_TRUSTED_SOURCE_WEIGHT = 0.85
-ASSESSMENT_STRONG_SCORE = 85
-ASSESSMENT_GOOD_SCORE = 70
-ASSESSMENT_ATTENTION_SCORE = 50
 ACTIVE_REPOSITORY_DAYS = 90
 QUIET_REPOSITORY_DAYS = 365
 STALE_REPOSITORY_DAYS = 730

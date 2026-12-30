@@ -51,6 +51,7 @@ from backend.models import (
     utcnow,
 )
 from backend.request_body import json_object
+from backend.scoring import HEALTH_GRADE_ATTENTION, HEALTH_GRADE_STRONG, bounded_score, score_grade
 from backend.security import current_user_id
 from backend.sync import (
     AUTHOR_CLAIM_TOOLINFO_URL_CONTROL,
@@ -77,6 +78,7 @@ from backend.toolinfo_control import (
     new_token,
 )
 from backend.v1_contracts import VISIBILITY_PRIVATE, VISIBILITY_PUBLIC
+from backend.v1_policy import TOOLINFO_CREATE_LIST_FIELDS, TOOLINFO_CREATE_OPT_FIELDS
 from backend.v1_serializers import (
     author_key_payload,
     claim_payload,
@@ -170,15 +172,6 @@ TOOLHUB_WRITE_PROVIDER = ToolhubWriteProvider()
 
 
 TOOL_SUMMARY_MAX_NAMES = 50
-
-
-HEALTH_GRADE_STRONG = 85
-
-
-HEALTH_GRADE_GOOD = 70
-
-
-HEALTH_GRADE_ATTENTION = 50
 
 
 RUNTIME_HEALTH_SCORES = {"healthy": 95, "ok": 90, "degraded": 55, "down": 15, "error": 20}
@@ -277,18 +270,6 @@ def deny(status: int, error: str) -> Response:
     return resp
 
 
-def score_grade(score: int | None) -> str:
-    if score is None:
-        return "unknown"
-    if score >= HEALTH_GRADE_STRONG:
-        return "strong"
-    if score >= HEALTH_GRADE_GOOD:
-        return "good"
-    if score >= HEALTH_GRADE_ATTENTION:
-        return "needs-attention"
-    return "high-risk"
-
-
 def health_status(score: int | None) -> str:
     if score is None:
         return "unknown"
@@ -297,10 +278,6 @@ def health_status(score: int | None) -> str:
     if score >= HEALTH_GRADE_ATTENTION:
         return "watch"
     return "at-risk"
-
-
-def bounded_score(value: int) -> int:
-    return max(0, min(100, value))
 
 
 def summary_dimension(  # noqa: PLR0913, PLR0917 - explicit fields keep scoring dimensions auditable.
@@ -1087,13 +1064,20 @@ MAX_DESCRIPTION = write_policy.MAX_DESCRIPTION
 MAX_URL = write_policy.MAX_URL
 
 
-STR_LIST_FIELDS = ("keywords", "forWikis", "uiLanguages")
+STR_LIST_FIELDS = TOOLINFO_CREATE_LIST_FIELDS
 
 
-OPT_STR_FIELDS = ("repository", "license", "toolType")
+OPT_STR_FIELDS = TOOLINFO_CREATE_OPT_FIELDS
 
 
-def _tool_flag(value: object) -> bool | None:
+def bounded_strings(value: object, *, limit: int = 50) -> list[str]:
+    """Apply the publication limits to list-valued tool and annotation fields."""
+    if not isinstance(value, list):
+        return []
+    return [str(item)[:MAX_NAME] for item in value[:limit] if isinstance(item, str | int | float)]
+
+
+def tool_flag(value: object) -> bool | None:
     """Accept JSON booleans and legacy zero/one, treating omitted or null flags as off."""
     if value is None:
         return False
@@ -1115,17 +1099,17 @@ def clean_tool_record(rec: dict[str, object]) -> dict[str, object] | None:
         and title.strip()
         and isinstance(description, str)
         and isinstance(url, str)
-        and url.startswith("https://")
+        and url_validation_message(url, label="tool URL") is None
     ):
         return None
-    deprecated = _tool_flag(rec.get("deprecated"))
-    experimental = _tool_flag(rec.get("experimental"))
+    deprecated = tool_flag(rec.get("deprecated"))
+    experimental = tool_flag(rec.get("experimental"))
     if deprecated is None or experimental is None:
         return None
     clean: dict[str, object] = {
         "title": title[:MAX_NAME],
         "description": description[:MAX_DESCRIPTION],
-        "url": url[:MAX_URL],
+        "url": url.strip(),
         "deprecated": deprecated,
         "experimental": experimental,
         "origin": "crawler" if rec.get("origin") == "crawler" else "api",
@@ -1134,7 +1118,5 @@ def clean_tool_record(rec: dict[str, object]) -> dict[str, object] | None:
         raw = rec.get(field)
         clean[field] = raw[:MAX_NAME] if isinstance(raw, str) and raw else None
     for field in STR_LIST_FIELDS:
-        raw = rec.get(field)
-        items = raw if isinstance(raw, list) else []
-        clean[field] = [str(item)[:MAX_NAME] for item in items[:50] if isinstance(item, str | int | float)]
+        clean[field] = bounded_strings(rec.get(field))
     return clean
