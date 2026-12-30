@@ -788,7 +788,8 @@ function skillMetadataSection(tool) {
 							skill.title ||
 							skill.slug ||
 							t("tool.skillNumber", "Skill $1", String(index + 1));
-						const values = [
+						/** @type {[string, string][]} */
+						const details = [
 							[t("tool.skillProjects", "Projects / wikis"), skillProjects(skill, tool)],
 							[t("tool.skillRoot", "Skill root"), skillValue(skill, ["root", "path"])],
 							[t("tool.skillEntrypoint", "Entrypoint"), skillValue(skill, ["entrypoint", "entry_point"])],
@@ -801,7 +802,8 @@ function skillMetadataSection(tool) {
 								t("tool.skillResources", "Resources"),
 								skillValue(skill, ["resources", "resource_uris", "resourceUris"])
 							]
-						]
+						];
+						const values = details
 							.filter(([, value]) => value)
 							.map(([label, value]) => metaItem(label, esc(value)))
 							.join("");
@@ -1440,6 +1442,7 @@ function diffValueHTML(value) {
 	const text = typeof value === "string" ? value : JSON.stringify(value, null, 1);
 	return `<span class="tool-diff__value" dir="auto">${esc(String(text))}</span>`;
 }
+/** @type {Record<string, () => string>} */
 const DIFF_OP_LABELS = {
 	add: () => t("tool.diffOpAdd", "Added"),
 	remove: () => t("tool.diffOpRemove", "Removed"),
@@ -1451,9 +1454,8 @@ const DIFF_OP_LABELS = {
 /** @param {string} op */
 function diffOpLabel(op) {
 	const key = String(op || "").toLowerCase();
-	return Object.hasOwn(DIFF_OP_LABELS, key)
-		? /** @type {Record<string, () => string>} */ (DIFF_OP_LABELS)[key]()
-		: key || t("tool.diffOpOther", "Changed");
+	const label = Object.hasOwn(DIFF_OP_LABELS, key) ? DIFF_OP_LABELS[key] : undefined;
+	return label ? label() : key || t("tool.diffOpOther", "Changed");
 }
 /** @param {any[]} operations */
 function diffRowsHTML(operations) {

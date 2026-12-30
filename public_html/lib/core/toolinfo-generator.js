@@ -198,9 +198,10 @@ export function parseMultilingualUrls(value, options = {}) {
 		.split("\n")
 		.map((line) => line.trim())
 		.filter(Boolean);
-	if (lines.length === 0) return "";
-	if (lines.length === 1 && !lines[0].includes("|")) {
-		return options.alwaysArray ? [{ language: "en", url: lines[0] }] : lines[0];
+	const first = lines[0];
+	if (first === undefined) return "";
+	if (lines.length === 1 && !first.includes("|")) {
+		return options.alwaysArray ? [{ language: "en", url: first }] : first;
 	}
 	return lines.map((line) => {
 		const separator = line.indexOf("|");

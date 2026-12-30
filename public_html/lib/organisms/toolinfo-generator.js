@@ -62,7 +62,7 @@ export function buildToolinfoGeneratorEntries(tools, payload) {
 	});
 	for (const tool of orderedTools) {
 		const projects = toolProjects(tool);
-		const projectName = projects.length === 1 ? projects[0] : "";
+		const projectName = projects.length === 1 && projects[0] !== undefined ? projects[0] : "";
 		const key = projectName ? `project:${projectName.toLowerCase()}` : `tool:${tool.name}`;
 		if (byKey.has(key)) continue;
 		byKey.set(key, {

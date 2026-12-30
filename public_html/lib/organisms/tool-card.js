@@ -75,7 +75,8 @@ function truncateCharacters(value, limit) {
 /** @param {string[]} names */
 function compactAuthorNames(names) {
 	const complete = names.join(", ");
-	if (characterCount(complete) <= CARD_AUTHOR_TEXT_LIMIT) return complete;
+	const first = names[0];
+	if (first === undefined || characterCount(complete) <= CARD_AUTHOR_TEXT_LIMIT) return complete;
 	const visible = [];
 	for (const name of names) {
 		const candidate = [...visible, name].join(", ");
@@ -86,7 +87,7 @@ function compactAuthorNames(names) {
 	const remaining = names.length - visible.length;
 	if (visible.length > 0) return `${visible.join(", ")} +${remaining}`;
 	const suffix = ` +${Math.max(0, names.length - 1)}`;
-	return `${truncateCharacters(names[0], CARD_AUTHOR_TEXT_LIMIT - characterCount(suffix))}${suffix}`;
+	return `${truncateCharacters(first, CARD_AUTHOR_TEXT_LIMIT - characterCount(suffix))}${suffix}`;
 }
 
 /** @param {any} summary */

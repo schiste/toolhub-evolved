@@ -160,10 +160,10 @@ function backendFieldError(error, fields) {
 		const record = /** @type {Record<string, any>} */ (item);
 		const field = String(record.field || record.name || "");
 		if (!wanted.has(field)) continue;
-		const messages = validationErrorMessages(item);
-		if (messages.length === 0) return "";
+		const [message] = validationErrorMessages(item);
+		if (message === undefined) return "";
 		const prefix = `${field}: `;
-		return messages[0].startsWith(prefix) ? messages[0].slice(prefix.length) : messages[0];
+		return message.startsWith(prefix) ? message.slice(prefix.length) : message;
 	}
 	return "";
 }
