@@ -132,3 +132,11 @@ def test_publish_issue_preserves_canonical_github_path_case(monkeypatch):
     assert github_issues.publish_issue("Title", "Body") == {
         "number": 1, "url": reply["html_url"], "repository": "acme/docs",
     }
+
+
+def test_provider_gateway_failure_is_not_definite_rejection(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TOOLHUB_GITHUB_TOKEN", "test-token")
+    monkeypatch.setattr(github_issues.requests, "post", lambda *_args, **_kwargs: FakeResponse(502, {}))
+    with pytest.raises(github_issues.IssuePublishError) as error:
+        github_issues.publish_issue("Title", "Body")
+    assert not isinstance(error.value, github_issues.IssueRejectedError)

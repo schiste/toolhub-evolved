@@ -12,6 +12,8 @@ are driven through the test client.
 """
 
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier, Event
 from pathlib import Path
 
 import pytest
@@ -400,3 +402,114 @@ def test_issue_report_publish_error_is_reported_as_bad_gateway(client, monkeypat
     monkeypatch.setattr(v1_api.github_issues, "publish_issue", boom)
     resp = issue_report(client, base_report_payload(clientId="e" * 16))
     assert resp.status_code == 502
+
+
+def test_issue_report_ten_simultaneous_requests(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    application = Flask(__name__)
+    backend.register(
+        application,
+        db_url=f"sqlite:///{tmp_path / 'reports.sqlite'}",
+        secret_key="test-secret",
+        trusted_hosts=backend.LOCAL_TRUSTED_HOSTS + backend.DEFAULT_TRUSTED_HOSTS,
+    )
+    application.config.update(TESTING=True, SESSION_COOKIE_SECURE=False)
+    security.clear_rate_limits()
+    uid = add_user()
+    other = add_user("Bob", "43")
+    workers = 10
+    start = Barrier(workers)
+    publishing = Event()
+    release = Event()
+    calls: list[str] = []
+    result: github_issues.PublishedIssue = {"number": 17, "url": "https://github.com/acme/docs/issues/17", "repository": "acme/docs"}
+
+    def publish(title: str, body: str) -> github_issues.PublishedIssue:
+        calls.append(title)
+        publishing.set()
+        assert release.wait(timeout=30)
+        return result
+
+    def submit() -> int:
+        client = application.test_client()
+        sign_in(client, uid)
+        start.wait(timeout=30)
+        response = issue_report(client, base_report_payload())
+        if response.status_code == 409:
+            assert set(response.get_json()) == {"error"}
+        return response.status_code
+
+    monkeypatch.setattr(github_issues, "publish_issue", publish)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(submit) for _ in range(workers)]
+        try:
+            assert publishing.wait(timeout=30)
+            with db.session_scope() as s:
+                pending = s.get(IssueReport, "a" * 16)
+                assert pending is not None and pending.issue_number == 0
+            outsider = application.test_client()
+            sign_in(outsider, other)
+            assert issue_report(outsider, base_report_payload()).status_code == 409
+        finally:
+            release.set()
+        statuses = [future.result() for future in futures]
+    assert len(calls) == 1
+    assert statuses.count(201) == 1
+    assert set(statuses) <= {200, 201, 409}
+    client = application.test_client()
+    sign_in(client, uid)
+    replay = issue_report(client, base_report_payload())
+    assert replay.status_code == 200 and replay.get_json() == result
+
+
+@pytest.mark.parametrize("failure", [github_issues.IssueNotConfiguredError, github_issues.IssueRejectedError])
+def test_definite_publication_failure_releases_reservation(client, monkeypatch, failure):
+    sign_in(client, add_user())
+
+    def fail(_title: str, _body: str) -> None:
+        raise failure
+
+    monkeypatch.setattr(github_issues, "publish_issue", fail)
+    assert issue_report(client, base_report_payload()).status_code == 502
+    with db.session_scope() as s:
+        assert s.get(IssueReport, "a" * 16) is None
+    monkeypatch.setattr(github_issues, "publish_issue", lambda *_args: {"number": 17, "url": "url", "repository": "acme/docs"})
+    assert issue_report(client, base_report_payload()).status_code == 201
+
+
+@pytest.mark.parametrize("failure", [github_issues.IssueUnreachableError, github_issues.IssueIncompleteError, github_issues.IssueUnreadableError])
+def test_uncertain_publication_failure_blocks_replay(client, monkeypatch, failure):
+    sign_in(client, add_user())
+
+    def fail(_title: str, _body: str) -> None:
+        raise failure
+
+    monkeypatch.setattr(github_issues, "publish_issue", fail)
+    assert issue_report(client, base_report_payload()).status_code == 502
+    replay = issue_report(client, base_report_payload())
+    assert replay.status_code == 409
+    assert set(replay.get_json()) == {"error"}
+
+
+def test_issue_lost_reservation_does_not_create_a_new_receipt(client, monkeypatch):
+    uid = add_user()
+    sign_in(client, uid)
+
+    def publish(_title: str, _body: str) -> github_issues.PublishedIssue:
+        v1_api.publication_repository.release_issue("a" * 16, uid)
+        return {"number": 123, "url": "url", "repository": "acme/docs"}
+
+    monkeypatch.setattr(github_issues, "publish_issue", publish)
+    response = issue_report(client, base_report_payload())
+    assert response.status_code == 409
+    assert set(response.get_json()) == {"error"}
+
+
+def test_issue_reservation_does_not_swallow_non_duplicate_errors(app: Flask, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy.exc import IntegrityError
+
+    def fail(_session: OrmSession) -> None:
+        raise IntegrityError("insert", {}, ValueError("unrelated integrity failure"))
+
+    monkeypatch.setattr(OrmSession, "commit", fail)
+    with pytest.raises(IntegrityError, match="unrelated integrity failure"):
+        v1_api.publication_repository.reserve_issue("a" * 16, 123, "title")

@@ -51,6 +51,12 @@ class IssueRejectedError(IssuePublishError):
     message = "GitHub did not accept the issue."
 
 
+class IssueUnconfirmedError(IssuePublishError):
+    """Unexpected provider or gateway status with an unknown remote outcome."""
+
+    message = "GitHub did not confirm issue publication."
+
+
 class IssueUnreadableError(IssuePublishError):
     """GitHub's response was not JSON."""
 
@@ -152,8 +158,18 @@ def publish_issue(title: str, body: str) -> PublishedIssue:
     except requests.RequestException as exc:
         raise IssueUnreachableError from exc
     try:
-        if response.status_code != HTTPStatus.CREATED:
+        if response.status_code in {
+            HTTPStatus.BAD_REQUEST,
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.FORBIDDEN,
+            HTTPStatus.NOT_FOUND,
+            HTTPStatus.GONE,
+            HTTPStatus.UNPROCESSABLE_ENTITY,
+            HTTPStatus.TOO_MANY_REQUESTS,
+        }:
             raise IssueRejectedError
+        if response.status_code != HTTPStatus.CREATED:
+            raise IssueUnconfirmedError
         try:
             result = response.json()
         except ValueError as exc:

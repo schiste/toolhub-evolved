@@ -459,6 +459,17 @@ def v1_debug_forwarded() -> Response:
     )
 
 
+def _replay_issue(client_id: str, uid: int) -> Response:
+    with db.session_scope() as s:
+        existing = publication_repository.issue(s, client_id)
+    if existing is not None and existing.user_id != uid:
+        return common.deny(common.HTTP_CONFLICT, "issue report id already belongs to another user")
+    # A definite failure can release the reservation before this read.
+    if existing is None or existing.issue_number == 0:
+        return common.deny(common.HTTP_CONFLICT, "issue publication is pending confirmation")
+    return jsonify({"number": existing.issue_number, "url": existing.issue_url, "repository": existing.repository})
+
+
 @v1_bp.route("/v1/issue-reports/", methods=["POST"])
 @write_guard
 def v1_issue_report() -> Response | tuple[Response, int]:  # noqa: C901, PLR0911 - validation exits keep publication guard explicit
@@ -487,22 +498,22 @@ def v1_issue_report() -> Response | tuple[Response, int]:  # noqa: C901, PLR0911
     if context_size > github_issues.MAX_CONTEXT_CHARS:
         return common.bad("issue context is too large")
     with db.session_scope() as s:
-        existing = publication_repository.issue(s, client_id)
-        if existing is not None:
-            if existing.user_id != uid:
-                return common.deny(common.HTTP_CONFLICT, "issue report id already belongs to another user")
-            return jsonify(
-                {"number": existing.issue_number, "url": existing.issue_url, "repository": existing.repository}
-            )
         user = publication_repository.reporter(s, uid)
         if user is None:
             return common.deny(common.HTTP_UNAUTHORIZED, "signed-in user not found")
         body = github_issues.render_body(description, context, user.username)
-        try:
-            published = github_issues.publish_issue(title, body)
-        except github_issues.IssuePublishError as exc:
-            return common.deny(common.HTTP_BAD_GATEWAY, str(exc))
-        publication_repository.record_issue(s, client_id, uid, title, published)
+    if not publication_repository.reserve_issue(client_id, uid, title):
+        return _replay_issue(client_id, uid)
+    try:
+        published = github_issues.publish_issue(title, body)
+    except github_issues.IssuePublishError as exc:
+        # A timeout or unreadable success can follow a completed GitHub write.
+        # Leave that receipt pending until the remote outcome is reconciled.
+        if isinstance(exc, github_issues.IssueNotConfiguredError | github_issues.IssueRejectedError):
+            publication_repository.release_issue(client_id, uid)
+        return common.deny(common.HTTP_BAD_GATEWAY, str(exc))
+    if not publication_repository.record_issue(client_id, uid, published):
+        return common.deny(common.HTTP_CONFLICT, "issue publication could not be confirmed")
     return jsonify(published), 201
 
 
