@@ -8,6 +8,7 @@
 {"module":"proxy.backend.__init__","symbol":"ProxyFix","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:x2tgvdmysafuklpxu34lsvptxm","file":"proxy/backend/__init__.py"}
 {"module":"proxy.backend.__init__","symbol":"SESSION_DAYS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:smxffjh4lidltdxb4r2ygndswm","file":"proxy/backend/__init__.py"}
 {"module":"proxy.backend.__init__","symbol":"Sequence","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4js5cqrnbiyeyzd7e32iyilt4y","file":"proxy/backend/__init__.py"}
+{"module":"proxy.backend.__init__","symbol":"app.__setattr__","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:u4guth4rk73dokxj7hocjax3km","file":"proxy/backend/__init__.py"}
 {"module":"proxy.backend.__init__","symbol":"app.config.update","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3iapnroxf25wlusbp24f2kyaza","file":"proxy/backend/__init__.py"}
 {"module":"proxy.backend.__init__","symbol":"app.register_blueprint","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:v3stjh2ropdy5mcysapzsub2xi","file":"proxy/backend/__init__.py"}
 {"module":"proxy.backend.__init__","symbol":"config","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:l2w7ny37pf4256jkgcd2t5fley","file":"proxy/backend/__init__.py"}

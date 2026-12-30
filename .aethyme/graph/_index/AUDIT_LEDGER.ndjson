@@ -22,6 +22,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phase D · Python constants and CI prerequisite","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5toy2zrpau2ar5qahdkh36tqxi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Private Python helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q6ytkb4xk2jrzgdmavsjmcqtgm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Provider responses and replica records","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:22lwgir3xkuqbad6vdniffi52e","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Python accounts, scripts, projections and write paths","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:uekz7vuca227o3f5bgi6ijnhwa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Python cache decoding, stored records and write callbacks","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:757l4nxsjvi2udya77njksyxaa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Python catalog, source evidence and identity records","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:44qocssrqz3edghnx2puqmptxa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"REST and protocol boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:p3uv6ibtzcajawxnwyzgml6axm","file":"AUDIT_LEDGER.md"}

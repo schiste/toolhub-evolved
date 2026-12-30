@@ -1,4 +1,3 @@
-{"module":"proxy.analyze_source","symbol":"Any","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:l7n2sf5qh7vgzrlwtszvs5dyxa","file":"proxy/analyze_source.py"}
 {"module":"proxy.analyze_source","symbol":"GIT_TIMEOUT_SECONDS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:jmoi4ko52a6u7jg3wa3zieexmy","file":"proxy/analyze_source.py"}
 {"module":"proxy.analyze_source","symbol":"IGNORED_SOURCE_DIRS","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:eh64jwxhn7kffzyts4fq2prsly","file":"proxy/analyze_source.py"}
 {"module":"proxy.analyze_source","symbol":"MAX_FILES","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vamx7gppibtft6hnaiyi5dq2gm","file":"proxy/analyze_source.py"}
