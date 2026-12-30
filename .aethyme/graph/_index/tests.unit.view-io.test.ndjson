@@ -1,0 +1,7 @@
+{"module":"tests.unit.view-io.test","symbol":"allows endpoint reads to depend on the catalog client alone","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:nswvn463zuw35mm7ury22ofowy","file":"tests/unit/view-io.test.mjs"}
+{"module":"tests.unit.view-io.test","symbol":"check","kind":"function","node_id":"function:schiste/toolhub-evolved:cdqsktsceolukenotcg3cagzsu","file":"tests/unit/view-io.test.mjs"}
+{"module":"tests.unit.view-io.test","symbol":"expect","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:np6oxngsxkprkbpuyj5aslyv4q","file":"tests/unit/view-io.test.mjs"}
+{"module":"tests.unit.view-io.test","symbol":"includes the members alias in the early stylesheet lookup","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:o25utpatqotweqlf3zeal45m7q","file":"tests/unit/view-io.test.mjs"}
+{"module":"tests.unit.view-io.test","symbol":"it","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nfav4xngiqaje7cntdqhdimvii","file":"tests/unit/view-io.test.mjs"}
+{"module":"tests.unit.view-io.test","symbol":"viewIoViolations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2m6r5ri3fgg6ohxill6mclt6he","file":"tests/unit/view-io.test.mjs"}
+{"module":"tests.unit.view-io.test","symbol":"viewIoViolations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:f6lablmvqrjnuokyrg4vh4iy64","file":"tests/unit/view-io.test.mjs"}
