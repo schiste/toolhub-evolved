@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { sectionResult } from "../lib/core/section-result.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, dirAttrs, esc } from "../lib/core/dom.js";
 import { accountById, searchAccounts } from "../lib/core/accounts.js";
@@ -176,33 +177,29 @@ function accountDetail(account, state) {
 /** @param {{canonicalize?: boolean}} [options] */
 export async function viewAccounts(options = {}) {
 	const state = accountDirectoryState();
-	let detail = null;
-	let detailError = false;
-	let directory = null;
-	let directoryError = false;
+	let title = t("accounts.docTitle", "Accounts — Toolhub");
+	let body;
 	if (state.accountId) {
-		try {
-			detail = await accountById(state.accountId);
-		} catch {
-			detailError = true;
+		const result = await sectionResult(() => accountById(state.accountId));
+		if (result.status === "ready") {
+			const detail = result.data;
+			if (typeof detail.username === "string" && detail.username) {
+				title = t("accounts.detailDocTitle", "$1 — Accounts — Toolhub", detail.username);
+			}
+			body = accountDetail(detail, state);
+		} else {
+			body = accountRequestError();
 		}
 	} else {
-		try {
-			directory = await searchAccounts(state);
-		} catch {
-			directoryError = true;
-		}
+		const result = await sectionResult(() => searchAccounts(state));
+		const results =
+			result.status === "ready"
+				? `${syncNotice(result.data.sync)}${accountResults(result.data, state)}`
+				: accountRequestError();
+		body = `${accountForm(state)}<div data-account-results>${results}</div>`;
 	}
-	const body = state.accountId
-		? detailError || !detail
-			? accountRequestError()
-			: accountDetail(detail, state)
-		: `${accountForm(state)}<div data-account-results>${directoryError || !directory ? accountRequestError() : `${syncNotice(directory.sync)}${accountResults(directory, state)}`}</div>`;
 	return {
-		title:
-			state.accountId && typeof detail?.username === "string" && detail.username
-				? t("accounts.detailDocTitle", "$1 — Accounts — Toolhub", detail.username)
-				: t("accounts.docTitle", "Accounts — Toolhub"),
+		title,
 		html: `<div class="container page people-page community-directory account-directory">${communityHeader()}${body}</div>`,
 		mount() {
 			if (options.canonicalize && location.pathname === "/members") {

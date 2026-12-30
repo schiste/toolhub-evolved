@@ -206,3 +206,14 @@ test("account query and group labels remain escaped in quoted fields", async () 
 	assert.equal(html.includes(term), false);
 	assert.ok(html.includes('value="&quot;&lt;example&gt;&amp;&#39;&quot;"'));
 });
+
+test("a failed directory keeps its search while unavailable details stay on their route", async () => {
+	h.backendGetJson.mockRejectedValueOnce(null).mockResolvedValueOnce(null);
+	const directory = await viewAccounts();
+	assert.match(directory.html, /data-account-search/);
+	assert.match(directory.html, /role="alert"/);
+	window.history.replaceState({}, "", "/people?view=accounts&account=42");
+	const detail = await viewAccounts();
+	assert.match(detail.html, /role="alert"/);
+	assert.doesNotMatch(detail.html, /data-account-search/);
+});

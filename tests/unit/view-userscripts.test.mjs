@@ -483,3 +483,11 @@ test("malformed wiki, directory and member data offer a retry", async () => {
 	const memberView = await viewUserScripts();
 	assert.match(memberView.html, /data-userscript-retry/);
 });
+
+test("an unavailable all-wiki roster does not claim zero script pages", async () => {
+	window.history.replaceState({}, "", "/userscripts");
+	h.fetchRead.mockRejectedValueOnce(false);
+	const view = await viewUserScripts();
+	assert.match(view.html, /role="alert"/);
+	assert.doesNotMatch(view.html, /Script pages seen|Wikis holding scripts|No wiki has been swept/);
+});

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { sectionResult } from "../lib/core/section-result.js";
 import { $, esc } from "../lib/core/dom.js";
 import { wikiRoster, scriptPage, directoryPage, USER_SCRIPT_PAGE_SIZE } from "../lib/core/user-script-directory.js";
 /** @import {readDirectory, readScript} from "../lib/core/user-script-data.js" */
@@ -329,24 +330,17 @@ function requestError() {
 }
 
 export async function viewUserScripts() {
-	const requested = userScriptState();
-	/** @type {Coverage[]} */
-	let wikis = [];
-	let failed = false;
-	try {
-		wikis = await wikiRoster();
-	} catch {
-		failed = true;
-	}
+	const state = userScriptState();
+	const roster = await sectionResult(wikiRoster);
+	const wikis = roster.status === "ready" ? roster.data : [];
 	// No wiki named means every wiki, not "pick one for me". The census covers
 	// close to a thousand projects and no single one of them is the obvious place
 	// to open; a reader who wants one narrows to it from the roster above.
-	const state = { ...requested };
 	/** @type {string} */
 	let body;
 	const summary = aggregateCoverage(wikis);
 	let coverage = state.wiki ? wikis.find((entry) => entry.wiki === state.wiki) || null : summary;
-	if (failed) {
+	if (roster.status === "failed") {
 		body = requestError();
 	} else if (wikis.length === 0) {
 		body = `<p class="empty" role="status">${esc(t("userscripts.noWikis", "No wiki has been swept for user scripts yet."))}</p>`;
@@ -389,7 +383,7 @@ export async function viewUserScripts() {
 						)
 			)}</p>
 			${wikis.length > 0 ? controls(state, wikis) : ""}
-			${state.wiki ? coverageStrip(coverage) : rosterStrip(summary)}
+			${roster.status === "failed" ? "" : state.wiki ? coverageStrip(coverage) : rosterStrip(summary)}
 			<div data-userscript-results>${body}</div>
 		</div>`,
 		mount() {
