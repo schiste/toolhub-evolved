@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 import { parseJson } from "./json.js";
 import { t } from "./i18n.js";
 import { apiGetResponse, apiGet } from "./api.js";
 
 export async function catalogEndpoints() {
-	const root = await apiGet("/").catch(() => ({}));
+	const root = await apiGet("/").catch(() => {
+		reportFailure("catalog-endpoints", true);
+		return {};
+	});
 	return Object.keys(root)
 		.filter((path) => path.startsWith("/v1/catalog/"))
 		.sort();

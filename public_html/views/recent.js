@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "../lib/core/failures.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc } from "../lib/core/dom.js";
 import { publicActivityRows } from "../lib/core/activity-privacy.js";
@@ -602,9 +603,11 @@ export async function viewRecent() {
 						if (recentToolName(row) === name) row._recentOwner = owner;
 					}
 					if (!needsOwnerRerender) updateRecentOwnerCells(table, name, owner);
-				}).then(() => {
-					if (needsOwnerRerender) rerenderOwnerSensitiveRows();
-				});
+				})
+					.then(() => {
+						if (needsOwnerRerender) rerenderOwnerSensitiveRows();
+					})
+					.catch(() => reportFailure("recent-owners"));
 			}
 			table?.addEventListener("click", (event) => {
 				const toggle =

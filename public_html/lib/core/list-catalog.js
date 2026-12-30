@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 import { apiGet, normalizeList, normalizeTool } from "./api.js";
 import { isJsonRecord } from "./json.js";
 import { officialListSource } from "./tool-normalizer.js";
 
 export async function publicLists() {
-	const data = await apiGet("/lists/", { page_size: "30" }).catch(() => ({ results: [] }));
+	const data = await apiGet("/lists/", { page_size: "30" }).catch(() => {
+		reportFailure("list-catalog", true);
+		return { results: [] };
+	});
 	return (data.results || []).filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
 }
 
