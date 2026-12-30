@@ -9,7 +9,7 @@ reads while live Toolhub data is stale or unavailable.
 
 import re
 from datetime import UTC, datetime
-from typing import Any, ClassVar
+from types import MappingProxyType
 from uuid import uuid4
 
 from sqlalchemy import (
@@ -50,7 +50,7 @@ SEARCH_TEXT_MAX_CHARS = 4000
 _SEARCH_TOKEN_BREAK = re.compile(r"[\W_]+")
 
 
-def search_tokens(value: Any) -> str:  # noqa: ANN401 - raw toolinfo JSON
+def search_tokens(value: object) -> str:
     """Casefold `value` into single-space-separated word tokens.
 
     The tokens are what search matches against: `x-tools-xtools` becomes
@@ -67,7 +67,7 @@ def search_tokens(value: Any) -> str:  # noqa: ANN401 - raw toolinfo JSON
     return " ".join(part for part in _SEARCH_TOKEN_BREAK.split(str(value).casefold()) if part)
 
 
-def search_field(*values: Any) -> str:  # noqa: ANN401 - raw toolinfo JSON
+def search_field(*values: object) -> str:
     """Tokenize `values` and pad the result with one space on each side.
 
     The padding is what makes a whole-word test expressible as
@@ -820,7 +820,7 @@ class ToolSummaryCache(Base):
     # because for an entity table it usually signals a lost update; for a cache
     # keyed only by tool name there is nothing to lose, and the warning was
     # arriving in production stderr as though it were a fault.
-    __mapper_args__: ClassVar[dict[str, Any]] = {"confirm_deleted_rows": False}
+    __mapper_args__ = MappingProxyType({"confirm_deleted_rows": False})
     tool_name: Mapped[str] = mapped_column(String(255), primary_key=True)
     summary: Mapped[dict] = mapped_column(JSON, default=dict)
     source: Mapped[str] = mapped_column(String(32), default=SOURCE_LOCAL)

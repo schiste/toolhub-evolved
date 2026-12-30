@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 import time
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import requests
 from sqlalchemy import select
@@ -55,7 +55,7 @@ RETRY_MAX_AGE = timedelta(days=7)
 RETRYABLE_STATUSES = {408, 429, *range(500, 600)}
 
 
-def _is_list_row(row: Any) -> bool:  # noqa: ANN401 - untrusted activity JSON
+def _is_list_row(row: object) -> bool:
     """Return whether one activity row is an upstream Toolhub list revision.
 
     An Evolved row is excluded even though it is a list row.  It records this
@@ -78,7 +78,7 @@ def _utc_moment(raw: str) -> datetime | None:
         return None
 
 
-def _utc_day(value: Any) -> str:  # noqa: ANN401 - untrusted activity JSON
+def _utc_day(value: object) -> str:
     """Return the UTC calendar day a revision belongs to, as an ISO date."""
     raw = str(value or "").strip()
     moment = _utc_moment(raw)
@@ -90,14 +90,14 @@ def _utc_day(value: Any) -> str:  # noqa: ANN401 - untrusted activity JSON
     return moment.date().isoformat()
 
 
-def _editor(row: dict[str, Any]) -> str:
+def _editor(row: dict[str, object]) -> str:
     user = row.get("user")
     if isinstance(user, dict):
         return str(user.get("id") or user.get("username") or "").strip()
     return str(user or "").strip()
 
 
-def group_list_activity(rows: object) -> list[dict[str, Any]]:
+def group_list_activity(rows: object) -> list[dict[str, object]]:
     """Collapse each list's revisions into one row per editor per UTC day.
 
     The editor is part of the key because the Recent table has a "Last updated
@@ -112,7 +112,7 @@ def group_list_activity(rows: object) -> list[dict[str, Any]]:
     """
     if not isinstance(rows, list):
         return []
-    grouped: list[dict[str, Any]] = []
+    grouped: list[dict[str, object]] = []
     position_by_key: dict[tuple[str, str, str], int] = {}
     for row in rows:
         if not _is_list_row(row):
@@ -126,9 +126,9 @@ def group_list_activity(rows: object) -> list[dict[str, Any]]:
             position_by_key[key] = len(grouped)
             grouped.append({**row, "revisionIds": identifiers})
             continue
-        collapsed = grouped[position]
-        if identifiers and len(collapsed["revisionIds"]) < MAX_GROUP_REVISIONS:
-            collapsed["revisionIds"].extend(identifiers)
+        ids = grouped[position]["revisionIds"]
+        if identifiers and isinstance(ids, list) and len(ids) < MAX_GROUP_REVISIONS:
+            ids.extend(identifiers)
     return grouped
 
 
@@ -172,7 +172,7 @@ def _net_change(
     return added[:MAX_NAMES], removed[:MAX_NAMES]
 
 
-def attach_tool_changes(rows: object) -> list[dict[str, Any]]:
+def attach_tool_changes(rows: object) -> list[dict[str, object]]:
     """Name the tools each collapsed list row added or removed over its day."""
     if not isinstance(rows, list):
         return []
@@ -184,7 +184,7 @@ def attach_tool_changes(rows: object) -> list[dict[str, Any]]:
         if isinstance(revision_id, int)
     ]
     changes = _changes_by_revision(wanted)
-    enriched: list[dict[str, Any]] = []
+    enriched: list[dict[str, object]] = []
     for row in rows:
         if not isinstance(row, dict) or "revisionIds" not in row:
             enriched.append(row)
@@ -197,13 +197,13 @@ def attach_tool_changes(rows: object) -> list[dict[str, Any]]:
     return enriched
 
 
-def _diff_operations(list_id: int, from_id: int, to_id: int) -> list[dict[str, Any]]:
+def _diff_operations(list_id: int, from_id: int, to_id: int) -> list[dict[str, object]]:
     payload = toolhub.public_api_get(f"/api/lists/{list_id}/revisions/{from_id}/diff/{to_id}/", read_cache=False)
     operations = payload.get("operations") if isinstance(payload, dict) else None
     return [op for op in operations if isinstance(op, dict)] if isinstance(operations, list) else []
 
 
-def _named_tools(operations: list[dict[str, Any]]) -> list[str]:
+def _named_tools(operations: list[dict[str, object]]) -> list[str]:
     """Return the tool names a patch introduces, in the order it applies them."""
     names: list[str] = []
     for operation in operations:
@@ -218,7 +218,7 @@ def _named_tools(operations: list[dict[str, Any]]) -> list[str]:
     return names
 
 
-def _drops_a_tool(operations: list[dict[str, Any]]) -> bool:
+def _drops_a_tool(operations: list[dict[str, object]]) -> bool:
     return any(
         operation.get("op") in DROPPING_OPERATIONS and TOOLS_PATH.match(str(operation.get("path") or ""))
         for operation in operations
@@ -248,7 +248,7 @@ def _store(
         )
 
 
-def resolve_revision(list_id: int, revision_id: int, parent_id: Any) -> str:  # noqa: ANN401 - untrusted JSON
+def resolve_revision(list_id: int, revision_id: int, parent_id: object) -> str:
     """Record which tools one revision added or removed, and return its reason.
 
     An addition carries its tool name in the forward diff.  A removal does not
@@ -278,9 +278,9 @@ def resolve_revision(list_id: int, revision_id: int, parent_id: Any) -> str:  # 
     return reason
 
 
-def pending_revisions(rows: object, limit: int = DEFAULT_INGEST_LIMIT) -> list[tuple[int, int, Any]]:
+def pending_revisions(rows: object, limit: int = DEFAULT_INGEST_LIMIT) -> list[tuple[int, int, object]]:
     """Return unseen replica revisions first, followed by eligible retries."""
-    candidates: dict[int, tuple[int, Any]] = {}
+    candidates: dict[int, tuple[int, object]] = {}
     timestamps: dict[int, str] = {}
     for row in rows if isinstance(rows, list) else []:
         if not _is_list_row(row):

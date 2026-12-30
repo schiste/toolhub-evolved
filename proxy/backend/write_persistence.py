@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 from sqlalchemy import func, select
 
 from backend import v1_common as common
@@ -22,7 +24,7 @@ from backend.sync import (
 
 
 def _sync_metadata(
-    row: Any,  # noqa: ANN401 - the supported models share these lifecycle columns
+    row: CrawlerUrl | ToolList | ToolOverlay | ToolRecord,
     *,
     sync_status: str,
     failure: dict | None,
@@ -39,7 +41,7 @@ def _sync_metadata(
     row.validation_errors = failure["validationErrors"] if failure else None
 
 
-def store_tool_record_fallback(s: Any, user: User, name: str, fields: dict, failure: dict) -> dict:  # noqa: ANN401
+def store_tool_record_fallback(s: Session, user: User, name: str, fields: dict, failure: dict) -> dict:
     """Create or update one local net-new tool fallback."""
     row = s.execute(
         select(ToolRecord).where(ToolRecord.tool_name == name, ToolRecord.user_id == user.id)
@@ -58,7 +60,7 @@ def store_tool_record_fallback(s: Any, user: User, name: str, fields: dict, fail
 
 
 def store_tool_overlay_fallback(  # noqa: PLR0913, PLR0917 - the adapter keeps persistence inputs explicit
-    s: Any,  # noqa: ANN401 - SQLAlchemy Session
+    s: Session,
     user: User,
     name: str,
     kind: str,
@@ -86,7 +88,7 @@ def store_tool_overlay_fallback(  # noqa: PLR0913, PLR0917 - the adapter keeps p
 
 
 def store_list_row(  # noqa: PLR0913 - lifecycle metadata is explicit at this boundary
-    s: Any,  # noqa: ANN401 - SQLAlchemy Session
+    s: Session,
     user: User,
     fields: dict,
     *,
@@ -118,7 +120,7 @@ def store_list_row(  # noqa: PLR0913 - lifecycle metadata is explicit at this bo
 
 
 def store_crawler_url_row(  # noqa: PLR0913 - lifecycle metadata is explicit at this boundary
-    s: Any,  # noqa: ANN401 - SQLAlchemy Session
+    s: Session,
     user: User,
     url: str,
     *,
@@ -141,7 +143,7 @@ def store_crawler_url_row(  # noqa: PLR0913 - lifecycle metadata is explicit at 
 
 
 def upsert_favorite(
-    s: Any,  # noqa: ANN401 - SQLAlchemy Session
+    s: Session,
     user: User,
     name: str,
     *,

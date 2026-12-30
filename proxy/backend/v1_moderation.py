@@ -6,7 +6,7 @@ own blueprint. Shared policy has an explicit owner, while the compatibility
 adapter preserves provider patch points for existing integrations.
 """
 
-from typing import Any, TypeAlias
+from typing import TypeAlias
 
 from flask import Blueprint, Response, jsonify, request
 from sqlalchemy import select
@@ -50,7 +50,7 @@ def _people_mapping_payload(
     row: PersonReconciliationMapping,
     source: Person | None,
     target: Person | None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     return {
         "id": row.id,
         "decision": row.decision,
@@ -112,7 +112,11 @@ def v1_moderation_people_candidates() -> Response:
             ).scalars()
         }
         results = [
-            _people_mapping_payload(row, people.get(row.source_person_id), people.get(row.target_person_id))
+            _people_mapping_payload(
+                row,
+                people.get(row.source_person_id) if row.source_person_id is not None else None,
+                people.get(row.target_person_id) if row.target_person_id is not None else None,
+            )
             for row in rows
         ]
     return jsonify({"count": len(results), "results": results, "decision": decision})
@@ -164,7 +168,7 @@ def v1_moderation_people_candidate_update(mapping_id: int) -> Response:
     return jsonify({"ok": True, "candidate": payload, "affectedTools": affected_tools})
 
 
-def _people_conflict_payload(row: PersonReconciliationConflict) -> dict[str, Any]:
+def _people_conflict_payload(row: PersonReconciliationConflict) -> dict[str, object]:
     return {
         "id": row.id,
         "type": row.conflict_type,
@@ -242,7 +246,8 @@ _ModerationRow: TypeAlias = CatalogCuration | ToolRecord | ToolHealthTarget | To
 
 
 def _moderation_row(s: Session, kind: str, item_id: int) -> _ModerationRow | None:
-    return s.get(MODERATION_MODELS[kind], item_id)
+    row = s.get(MODERATION_MODELS[kind], item_id)
+    return row if isinstance(row, _ModerationRow) else None
 
 
 def _apply_public_review_status(row: _ModerationRow, reviewer_id: int, review_status: str) -> None:
@@ -274,7 +279,7 @@ def _moderation_row_visible(kind: str, row: object | None) -> bool:
     return True
 
 
-def _public_moderation_item(session: Session, kind: str, row: _ModerationRow) -> dict[str, Any]:
+def _public_moderation_item(session: Session, kind: str, row: _ModerationRow) -> dict[str, object]:
     item = common.moderation_item(kind, row)
     if isinstance(row, CatalogCuration) and row.edit_kind == CURATION_KIND_WIKI_USERSCRIPT_OWNER:
         canonical = session.get(CanonicalToolCache, row.tool_name)
