@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { actionHandler } from "../lib/core/failures.js";
 import {
 	digestArchive,
 	digestEdition,
@@ -198,39 +199,46 @@ function mountSubscriptions() {
 	form.addEventListener("change", () => {
 		if (domain instanceof HTMLElement) domain.hidden = new FormData(form).get("channel") !== "talk";
 	});
-	form.addEventListener("submit", async (event) => {
-		event.preventDefault();
-		const status = form.querySelector("[data-subscribe-status]");
-		const submit = form.querySelector('button[type="submit"]');
-		const data = new FormData(form);
-		if (submit instanceof HTMLButtonElement) submit.disabled = true;
-		try {
-			await subscribeToDigest({
-				channel: data.get("channel"),
-				cadence: data.get("cadence"),
-				wikiDomain: data.get("wikiDomain")
-			});
-			if (status) status.textContent = t("digests.subscribe.active", "Subscription active.");
-		} catch (error) {
-			if (status) status.textContent = backendErrorMessage(error);
-		} finally {
-			if (submit instanceof HTMLButtonElement) submit.disabled = false;
-		}
-	});
-	document.querySelectorAll("[data-delete-subscription]").forEach((button) => {
-		button.addEventListener("click", async () => {
-			const id = button.getAttribute("data-delete-subscription");
-			if (!id) {
-				return;
-			}
-			button.setAttribute("disabled", "");
+	form.addEventListener(
+		"submit",
+		actionHandler("subscribe-to-digest", async (event) => {
+			event.preventDefault();
+			const status = form.querySelector("[data-subscribe-status]");
+			const submit = form.querySelector('button[type="submit"]');
+			const data = new FormData(form);
+			if (submit instanceof HTMLButtonElement) submit.disabled = true;
 			try {
-				await removeDigestSubscription(id);
-				document.querySelector(`[data-subscription-row="${CSS.escape(id)}"]`)?.remove();
-			} catch {
-				button.removeAttribute("disabled");
+				await subscribeToDigest({
+					channel: data.get("channel"),
+					cadence: data.get("cadence"),
+					wikiDomain: data.get("wikiDomain")
+				});
+				if (status) status.textContent = t("digests.subscribe.active", "Subscription active.");
+			} catch (error) {
+				if (status) status.textContent = backendErrorMessage(error);
+			} finally {
+				if (submit instanceof HTMLButtonElement) submit.disabled = false;
 			}
-		});
+		})
+	);
+	document.querySelectorAll("[data-delete-subscription]").forEach((button) => {
+		button.addEventListener(
+			"click",
+			actionHandler("remove-digest-subscription", async () => {
+				const id = button.getAttribute("data-delete-subscription");
+				if (!id) {
+					return;
+				}
+				button.setAttribute("disabled", "");
+				try {
+					await removeDigestSubscription(id);
+					document.querySelector(`[data-subscription-row="${CSS.escape(id)}"]`)?.remove();
+				} catch (error) {
+					button.removeAttribute("disabled");
+					throw error;
+				}
+			})
+		);
 	});
 }
 
@@ -241,25 +249,28 @@ function mountArchive(cadence) {
 	const list = document.querySelector("[data-digest-list]");
 	if (!(button instanceof HTMLButtonElement) || !(list instanceof HTMLElement)) return;
 	let page = 2;
-	button.addEventListener("click", async () => {
-		button.disabled = true;
-		button.textContent = t("digests.archive.loading", "Loading…");
-		try {
-			const archive = await digestArchive(cadence, page);
-			const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
-			list.insertAdjacentHTML("beforeend", editions.map((edition) => editionRow(edition)).join(""));
-			page += 1;
-			if (!isJsonRecord(archive?.pagination) || archive.pagination.hasMore !== true) {
-				button.remove();
-				return;
+	button.addEventListener(
+		"click",
+		actionHandler("load-older-digests", async () => {
+			button.disabled = true;
+			button.textContent = t("digests.archive.loading", "Loading…");
+			try {
+				const archive = await digestArchive(cadence, page);
+				const editions = isJsonArray(archive?.editions) ? archive.editions.filter((row) => isEdition(row)) : [];
+				list.insertAdjacentHTML("beforeend", editions.map((edition) => editionRow(edition)).join(""));
+				page += 1;
+				if (!isJsonRecord(archive?.pagination) || archive.pagination.hasMore !== true) {
+					button.remove();
+					return;
+				}
+				button.textContent = t("digests.archive.more", "Load older editions");
+			} catch {
+				button.textContent = t("digests.archive.loadError", "Try loading older editions again");
+			} finally {
+				button.disabled = false;
 			}
-			button.textContent = t("digests.archive.more", "Load older editions");
-		} catch {
-			button.textContent = t("digests.archive.loadError", "Try loading older editions again");
-		} finally {
-			button.disabled = false;
-		}
-	});
+		})
+	);
 }
 
 /** @param {string | undefined} cadence @param {string | undefined} editionKey @param {string | undefined} action */

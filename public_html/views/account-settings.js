@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { actionHandler, runTask } from "../lib/core/failures.js";
 import {
 	accountLinks,
 	startToolforgeProof,
@@ -222,6 +223,92 @@ function updateAvatarPreview(value) {
 	else image.removeAttribute("src");
 }
 
+async function loadAccountLinks() {
+	try {
+		const state = await accountLinks();
+		const target = $("[data-account-links]");
+		if (!target) return;
+		target.innerHTML = accountLinksHTML(state);
+		const result = /** @type {HTMLElement | null} */ (target.querySelector("[data-account-link-result]"));
+		const startForm = /** @type {HTMLFormElement | null} */ (target.querySelector("[data-account-link-start]"));
+		startForm?.addEventListener(
+			"submit",
+			actionHandler("start-account-proof", async (event) => {
+				event.preventDefault();
+				const username = String(new FormData(startForm).get("username") || "").trim();
+				if (result) {
+					result.className = "at__result";
+					result.textContent = t("accountData.startingProof", "Preparing secure proof…");
+				}
+				try {
+					const challenge = await startToolforgeProof(username);
+					const challengeNode = /** @type {HTMLElement | null} */ (
+						target.querySelector("[data-account-link-challenge]")
+					);
+					if (!challengeNode) return;
+					challengeNode.innerHTML = accountChallengeHTML(challenge);
+					challengeNode.hidden = false;
+					challengeNode.querySelector("[data-account-link-copy]")?.addEventListener(
+						"click",
+						actionHandler("copy-account-proof", async () => {
+							const command = /** @type {HTMLTextAreaElement | null} */ (
+								challengeNode.querySelector("[data-account-link-command]")
+							)?.value;
+							if (command) await navigator.clipboard.writeText(command);
+						})
+					);
+					const verifyForm = /** @type {HTMLFormElement | null} */ (
+						challengeNode.querySelector("[data-account-link-verify]")
+					);
+					verifyForm?.addEventListener(
+						"submit",
+						actionHandler("verify-account-proof", async (verifyEvent) => {
+							verifyEvent.preventDefault();
+							const signature = String(new FormData(verifyForm).get("signature") || "");
+							if (result) {
+								result.textContent = t("accountData.verifyingAccount", "Verifying account…");
+							}
+							try {
+								await verifyToolforgeProof(challenge, signature);
+								if ($("[data-account-links]") !== target) return;
+								await loadAccountLinks();
+								const out = $("[data-account-result]");
+								if (!out || !target.isConnected) return;
+								out.className = "at__result at__result--ok";
+								out.textContent = t(
+									"accountData.accountConnected",
+									"Toolforge account connected. Its maintainer relationships are now reconciled."
+								);
+							} catch (error) {
+								if (result) {
+									result.className = "at__result at__result--err";
+									result.textContent = backendErrorExplanation(error);
+								}
+							}
+						})
+					);
+					if (result) {
+						result.textContent = t(
+							"accountData.challengeReady",
+							"Challenge ready. It expires in 10 minutes."
+						);
+					}
+				} catch (error) {
+					if (result) {
+						result.className = "at__result at__result--err";
+						result.textContent = backendErrorExplanation(error);
+					}
+				}
+			})
+		);
+	} catch (error) {
+		const currentTarget = $("[data-account-links]");
+		if (currentTarget) {
+			currentTarget.innerHTML = `<p class="at__result at__result--err">${esc(backendErrorExplanation(error))}</p>`;
+		}
+	}
+}
+
 export function viewAccountSettings() {
 	const html = accountWorkbenchPage({
 		active: "preferences",
@@ -295,81 +382,8 @@ export function viewAccountSettings() {
 	});
 	function mount() {
 		const out = /** @type {HTMLElement} */ ($("[data-account-result]"));
-		async function loadAccountLinks() {
-			try {
-				const state = await accountLinks();
-				const target = $("[data-account-links]");
-				if (!target) return;
-				target.innerHTML = accountLinksHTML(state);
-				const result = /** @type {HTMLElement | null} */ (target.querySelector("[data-account-link-result]"));
-				const startForm = /** @type {HTMLFormElement | null} */ (
-					target.querySelector("[data-account-link-start]")
-				);
-				startForm?.addEventListener("submit", async (event) => {
-					event.preventDefault();
-					const username = String(new FormData(startForm).get("username") || "").trim();
-					if (result) {
-						result.className = "at__result";
-						result.textContent = t("accountData.startingProof", "Preparing secure proof…");
-					}
-					try {
-						const challenge = await startToolforgeProof(username);
-						const challengeNode = /** @type {HTMLElement | null} */ (
-							target.querySelector("[data-account-link-challenge]")
-						);
-						if (!challengeNode) return;
-						challengeNode.innerHTML = accountChallengeHTML(challenge);
-						challengeNode.hidden = false;
-						challengeNode.querySelector("[data-account-link-copy]")?.addEventListener("click", async () => {
-							const command = /** @type {HTMLTextAreaElement | null} */ (
-								challengeNode.querySelector("[data-account-link-command]")
-							)?.value;
-							if (command && "clipboard" in navigator) await navigator.clipboard.writeText(command);
-						});
-						const verifyForm = /** @type {HTMLFormElement | null} */ (
-							challengeNode.querySelector("[data-account-link-verify]")
-						);
-						verifyForm?.addEventListener("submit", async (verifyEvent) => {
-							verifyEvent.preventDefault();
-							const signature = String(new FormData(verifyForm).get("signature") || "");
-							if (result) result.textContent = t("accountData.verifyingAccount", "Verifying account…");
-							try {
-								await verifyToolforgeProof(challenge, signature);
-								await loadAccountLinks();
-								out.className = "at__result at__result--ok";
-								out.textContent = t(
-									"accountData.accountConnected",
-									"Toolforge account connected. Its maintainer relationships are now reconciled."
-								);
-							} catch (error) {
-								if (result) {
-									result.className = "at__result at__result--err";
-									result.textContent = backendErrorExplanation(error);
-								}
-							}
-						});
-						if (result) {
-							result.textContent = t(
-								"accountData.challengeReady",
-								"Challenge ready. It expires in 10 minutes."
-							);
-						}
-					} catch (error) {
-						if (result) {
-							result.className = "at__result at__result--err";
-							result.textContent = backendErrorExplanation(error);
-						}
-					}
-				});
-			} catch (error) {
-				const currentTarget = $("[data-account-links]");
-				if (currentTarget) {
-					currentTarget.innerHTML = `<p class="at__result at__result--err">${esc(backendErrorExplanation(error))}</p>`;
-				}
-			}
-		}
 		window.setTimeout(() => {
-			loadAccountLinks();
+			runTask("load-account-links", loadAccountLinks());
 			profileAndClaims()
 				.then(([profileData, claimData]) => {
 					populateProfile(profileData?.profile);
@@ -390,69 +404,88 @@ export function viewAccountSettings() {
 		avatarInput?.addEventListener("input", (event) => {
 			updateAvatarPreview(/** @type {HTMLInputElement} */ (event.target).value);
 		});
-		profileFormNode?.addEventListener("submit", async (event) => {
-			event.preventDefault();
-			const values = new FormData(profileFormNode);
-			out.className = "at__result";
-			out.textContent = t("accountData.savingProfile", "Saving profile…");
-			try {
-				const data = await saveProfile({
-					bio: String(values.get("bio") || ""),
-					location: String(values.get("location") || ""),
-					websiteUrl: String(values.get("websiteUrl") || ""),
-					avatarUrl: String(values.get("avatarUrl") || ""),
-					links: String(values.get("links") || "")
-						.split(/\r?\n/)
-						.map((value) => value.trim())
-						.filter(Boolean),
-					visibility: values.get("private") ? "private" : "public"
-				});
-				populateProfile(data?.profile);
-				out.className = "at__result at__result--ok";
-				out.textContent = t("accountData.profileSaved", "Profile saved.");
-			} catch (error) {
-				out.className = "at__result at__result--err";
-				out.textContent = t(
-					"accountData.profileSaveFailed",
-					"Profile could not be saved: $1",
-					backendErrorExplanation(error)
-				);
-			}
-		});
-		$("[data-export]")?.addEventListener("click", async () => {
-			out.className = "at__result";
-			out.textContent = t("accountData.exporting", "Generating export...");
-			try {
-				const data = await exportAccountData();
-				/** @type {HTMLElement} */ ($("[data-export-box]")).innerHTML = exportTextarea(
-					JSON.stringify(data, null, 2)
-				);
-				out.className = "at__result at__result--ok";
-				out.textContent = t("accountData.exportReady", "Export generated.");
-			} catch (error) {
-				out.className = "at__result at__result--err";
-				out.textContent = t("accountData.exportFailed", "Export failed: $1", backendErrorExplanation(error));
-			}
-		});
-		$("[data-delete-evolved]")?.addEventListener("click", async () => {
-			// eslint-disable-next-line no-alert -- destructive local-data deletion requires explicit user confirmation.
-			if (!window.confirm(t("accountData.confirmDelete", "Delete Evolved-local data for this account?"))) return;
-			out.className = "at__result";
-			out.textContent = t("accountData.deleting", "Deleting Evolved-local data...");
-			try {
-				const data = await deleteEvolvedData();
-				demoStore.clearAll();
-				out.className = "at__result at__result--ok";
-				out.textContent = t(
-					"accountData.deleted",
-					"Deleted Evolved-local data: $1 rows.",
-					String(Object.values(data?.deleted || {}).reduce((sum, n) => sum + Number(n || 0), 0))
-				);
-			} catch (error) {
-				out.className = "at__result at__result--err";
-				out.textContent = t("accountData.deleteFailed", "Delete failed: $1", backendErrorExplanation(error));
-			}
-		});
+		profileFormNode?.addEventListener(
+			"submit",
+			actionHandler("save-profile", async (event) => {
+				event.preventDefault();
+				const values = new FormData(profileFormNode);
+				out.className = "at__result";
+				out.textContent = t("accountData.savingProfile", "Saving profile…");
+				try {
+					const data = await saveProfile({
+						bio: String(values.get("bio") || ""),
+						location: String(values.get("location") || ""),
+						websiteUrl: String(values.get("websiteUrl") || ""),
+						avatarUrl: String(values.get("avatarUrl") || ""),
+						links: String(values.get("links") || "")
+							.split(/\r?\n/)
+							.map((value) => value.trim())
+							.filter(Boolean),
+						visibility: values.get("private") ? "private" : "public"
+					});
+					populateProfile(data?.profile);
+					out.className = "at__result at__result--ok";
+					out.textContent = t("accountData.profileSaved", "Profile saved.");
+				} catch (error) {
+					out.className = "at__result at__result--err";
+					out.textContent = t(
+						"accountData.profileSaveFailed",
+						"Profile could not be saved: $1",
+						backendErrorExplanation(error)
+					);
+				}
+			})
+		);
+		$("[data-export]")?.addEventListener(
+			"click",
+			actionHandler("export-account-data", async () => {
+				out.className = "at__result";
+				out.textContent = t("accountData.exporting", "Generating export...");
+				try {
+					const data = await exportAccountData();
+					/** @type {HTMLElement} */ ($("[data-export-box]")).innerHTML = exportTextarea(
+						JSON.stringify(data, null, 2)
+					);
+					out.className = "at__result at__result--ok";
+					out.textContent = t("accountData.exportReady", "Export generated.");
+				} catch (error) {
+					out.className = "at__result at__result--err";
+					out.textContent = t(
+						"accountData.exportFailed",
+						"Export failed: $1",
+						backendErrorExplanation(error)
+					);
+				}
+			})
+		);
+		$("[data-delete-evolved]")?.addEventListener(
+			"click",
+			actionHandler("delete-account-data", async () => {
+				// eslint-disable-next-line no-alert -- destructive local-data deletion requires explicit user confirmation.
+				if (!window.confirm(t("accountData.confirmDelete", "Delete Evolved-local data for this account?"))) {
+					return;
+				}
+				out.className = "at__result";
+				out.textContent = t("accountData.deleting", "Deleting Evolved-local data...");
+				try {
+					const data = await deleteEvolvedData();
+					demoStore.clearAll();
+					out.className = "at__result at__result--ok";
+					out.textContent = t(
+						"accountData.deleted",
+						"Deleted Evolved-local data: $1 rows.",
+						String(Object.values(data?.deleted || {}).reduce((sum, n) => sum + Number(n || 0), 0))
+					);
+				} catch (error) {
+					out.className = "at__result at__result--err";
+					out.textContent = t(
+						"accountData.deleteFailed",
+						"Delete failed: $1",
+						backendErrorExplanation(error)
+					);
+				}
+			})
+		);
 	}
 	return { title: t("accountData.docTitle", "Preferences - Toolhub"), html, mount, styles: [STYLESHEET] };
 }

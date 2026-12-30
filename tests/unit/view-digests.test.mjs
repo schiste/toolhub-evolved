@@ -151,3 +151,23 @@ test("older editions and signed-in subscription removal preserve their endpoints
 	assert.deepEqual(h.serverWrite.mock.calls, [["DELETE", "/v1/digests/subscriptions/a%2Fb/"]]);
 	assert.equal(h.backendWriteJson.mock.calls.length, 0);
 });
+
+test("failed subscription removal leaves the action available and requests visible feedback", async () => {
+	h.signedIn.mockReturnValue(true);
+	h.backendGetJson.mockResolvedValueOnce({ editions: [edition] }).mockResolvedValueOnce({
+		subscriptions: [{ id: "private", cadence: "daily", active: true, channel: "email" }]
+	});
+	h.serverWrite.mockRejectedValueOnce(new Error("private failure"));
+	const view = await viewDigests("daily");
+	document.body.innerHTML = view.html;
+	view.mount();
+	const button = document.querySelector("[data-delete-subscription]");
+	const failed = vi.fn();
+	window.addEventListener("toolhub:operation-failed", failed, { once: true });
+	button.click();
+	assert.equal(button.disabled, true);
+	await vi.waitFor(() => assert.equal(failed.mock.calls.length, 1));
+	assert.equal(button.disabled, false);
+	assert.equal(button.isConnected, true);
+	assert.deepEqual(failed.mock.calls[0][0].detail, { operation: "remove-digest-subscription", visible: true });
+});
