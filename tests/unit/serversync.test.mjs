@@ -345,3 +345,24 @@ test("lifecycle metadata preserves valid nested statuses and false ownership", a
 		{ source: "local", syncStatus: "local_fallback" }
 	);
 });
+
+test("overlay hydration preserves legacy lists and rejects malformed row metadata", async () => {
+	const { serversync, store } = await load();
+	const user = { authenticated: true, username: "Ada", csrf: "token" };
+	const lists = [
+		{ id: 5, title: "Five" },
+		{ id: "six", tools: ["demo"] }
+	];
+	const crawlerUrls = [{ url: "https://example.org/kept", id: 2 }];
+	mockFetch({ "/v1/user/": { json: user }, "/v1/overlay/": { json: { lists, crawlerUrls } } });
+	assert.equal(await serversync.initServerSync(), true);
+	assert.deepEqual(store.demoLists(), lists);
+	const invalid = {
+		lists: [{ id: "bad", title: "Example", tools: [], viewerOwned: "false" }],
+		crawlerUrls: [{ url: "https://example.org/bad", id: "oops" }]
+	};
+	mockFetch({ "/v1/user/": { json: user }, "/v1/overlay/": { json: invalid } });
+	assert.equal(await serversync.initServerSync(), true);
+	assert.deepEqual(store.demoStore.get("lists"), lists);
+	assert.deepEqual(store.demoStore.get("crawlerUrls"), crawlerUrls);
+});

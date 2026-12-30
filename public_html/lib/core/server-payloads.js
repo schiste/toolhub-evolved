@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { isJsonArray, isJsonRecord } from "./json.js";
-import { DEMO_KEYS } from "./store.js";
+import { DEMO_KEYS, isCrawlerUrl, isStoredList } from "./store.js";
 
 /** @param {unknown} value */
 export function readSession(value) {
@@ -27,18 +27,9 @@ export function validOverlayValue(key, value) {
 		case DEMO_KEYS.favorites:
 			return isStringList(value);
 		case DEMO_KEYS.lists:
-			return (
-				isJsonArray(value) &&
-				value.every(
-					(row) =>
-						isJsonRecord(row) &&
-						typeof row.id === "string" &&
-						typeof row.title === "string" &&
-						isStringList(row.tools)
-				)
-			);
+			return isJsonArray(value) && value.every((row) => isStoredList(row));
 		case DEMO_KEYS.crawlerUrls:
-			return isJsonArray(value) && value.every((row) => isJsonRecord(row) && typeof row.url === "string");
+			return isJsonArray(value) && value.every((row) => isCrawlerUrl(row));
 		case DEMO_KEYS.revisions:
 		case DEMO_KEYS.auditlogs:
 			return isJsonArray(value) && value.every(isJsonRecord);

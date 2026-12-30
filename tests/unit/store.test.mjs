@@ -699,3 +699,41 @@ test("toolinfo imports distinguish own names and boolean flags", () => {
 	assert.equal(result.added, 1);
 	assert.deepEqual(Object.keys(store.toolNewMap()), ["__proto__"]);
 });
+
+test("typed overlay readers isolate invalid rows without erasing valid local state", () => {
+	store.demoStore.set("favorites", [null, "kept", false]);
+	assert.deepEqual(store.favNames(), ["kept"]);
+	const good = { id: 5, title: "Legacy" };
+	store.demoStore.set("lists", [
+		null,
+		good,
+		{ id: [], title: "bad" },
+		{ id: "bad", title: "X", tools: [{}] },
+		{ id: "bad", title: "X", description: false },
+		{ id: "bad", title: "X", viewerOwned: "false" }
+	]);
+	assert.deepEqual(store.demoLists(), [good]);
+	assert.equal(store.listToolToggle("5", "first"), true);
+	assert.deepEqual(store.demoListGet("5").tools, ["first"]);
+	store.demoStore.set("crawlerUrls", [
+		null,
+		{ url: "kept" },
+		{ url: 3 },
+		{ url: "no", id: "42" },
+		{ url: "no", added: 2 }
+	]);
+	assert.deepEqual(store.crawlerUrls(), [{ url: "kept" }]);
+	store.demoStore.set("other", ["not a map"]);
+	assert.deepEqual(store.storeMap("other"), {});
+});
+
+test("signed-in feed ignores invalid stored records while preserving live results", () => {
+	session.applyExp(true);
+	session.setServerUser("Grace Hopper");
+	const kept = { content_id: "a" };
+	store.demoStore.set("revisions", [null, kept, "bad", []]);
+	assert.deepEqual(store.demoRevisionsFor("a"), [kept]);
+	assert.deepEqual(store.demoFeed("revisions", [{ content_id: "b" }]), [kept, { content_id: "b" }]);
+	store.logActivity("updated", "a", "A");
+	assert.equal(store.demoRevisionsFor("a").length, 2);
+});

@@ -256,12 +256,13 @@ export function personalToolsCacheSet(username, tools) {
    overlay mutation is pushed to the backend as well — localStorage becomes a
    synchronous cache of the server copy. With no handler (logged out / local
    dev), write routes stay gated by Toolhub sign-in. */
-/** @type {((key: string, value: any) => void) | null} */
+/** @typedef {(key:string,value:unknown)=>void} StoreSync */
+/** @type {StoreSync | null} */
 let storeSync = null;
 let syncMuted = false;
-/** @param {unknown} fn */
+/** @param {StoreSync | null} fn */
 export function setStoreSync(fn) {
-	storeSync = typeof fn === "function" ? /** @type {(key: string, value: any) => void} */ (fn) : null;
+	storeSync = typeof fn === "function" ? fn : null;
 }
 /**
  * Run `run` without pushing mutations to the server (fixture previews, and the
@@ -279,14 +280,14 @@ export function withSyncMuted(run) {
 	}
 }
 /**
- * @typedef {{ source?: string, syncStatus?: string, syncLabel?: string, lastSyncedAt?: string, lastError?: string, createdByUserId?: number, viewerOwned?: boolean, deletedAt?: string, officialId?: number, officialName?: string, visibility?: string, toolhubResponse?: Record<string, any> | null, toolhubStatus?: number, toolhubCode?: number | string, validationErrors?: any[], baseRevision?: string, fieldStatuses?: Record<string, string>, reviewStatus?: string }} SyncMeta
+ * @typedef {{ source?: string, syncStatus?: string, syncLabel?: string, lastSyncedAt?: string, lastError?: string, createdByUserId?: number, viewerOwned?: boolean, deletedAt?: string, officialId?: number, officialName?: string, visibility?: string, toolhubResponse?: Record<string, unknown> | null, toolhubStatus?: number, toolhubCode?: number | string, validationErrors?: unknown[], baseRevision?: string, fieldStatuses?: Record<string, string>, reviewStatus?: string }} SyncMeta
  * @typedef {{ id: string, title: string, description: string, tools: string[], modified?: string, created?: string } & SyncMeta} DemoList
  */
 export const demoStore = {
 	/**
 	 * @param {string} k
-	 * @param {any} [def]
-	 * @returns {any}
+	 * @param {unknown} [def]
+	 * @returns {unknown}
 	 */
 	get(k, def) {
 		try {
@@ -313,7 +314,7 @@ export const demoStore = {
 	},
 	/**
 	 * @param {string} k
-	 * @param {any} v
+	 * @param {unknown} v
 	 */
 	set(k, v) {
 		try {
@@ -346,13 +347,13 @@ const ABSENT = Symbol("absent");
 // directly — keeping persistent storage confined to this core module.
 /**
  * @template T
- * @param {Record<string, any>} fixture
+ * @param {Record<string, unknown>} fixture
  * @param {() => T} render
  * @returns {T}
  */
 export function withDemoFixture(fixture, render) {
 	const entries = Object.entries(fixture);
-	const prior = entries.map(([k]) => [k, demoStore.get(k, ABSENT)]);
+	const prior = entries.map(([k]) => ({ k, v: demoStore.get(k, ABSENT) }));
 	try {
 		withSyncMuted(() => {
 			for (const [k, v] of entries) demoStore.set(k, v);
@@ -360,7 +361,7 @@ export function withDemoFixture(fixture, render) {
 		return render();
 	} finally {
 		withSyncMuted(() => {
-			for (const [k, v] of prior) {
+			for (const { k, v } of prior) {
 				if (v === ABSENT) demoStore.remove(k);
 				else demoStore.set(k, v);
 			}
@@ -368,13 +369,12 @@ export function withDemoFixture(fixture, render) {
 	}
 }
 /**
- * @template {Record<string, any>} T
- * @param {T} item
+ * @template {object} T
+ * @param {T & SyncMeta & {id?: unknown}} out
  * @param {Partial<SyncMeta>} [meta]
  * @returns {T}
  */
-export function stampSyncMeta(item, meta = {}) {
-	const out = /** @type {T & SyncMeta & { id?: unknown }} */ (item);
+export function stampSyncMeta(out, meta = {}) {
 	const idCandidate = meta.officialId ?? out.officialId ?? (typeof out.id === "number" ? out.id : undefined);
 	const officialId = typeof idCandidate === "number" && Number.isFinite(idCandidate) ? idCandidate : undefined;
 	if (meta.source) out.source = meta.source;
@@ -402,9 +402,20 @@ export function stampSyncMeta(item, meta = {}) {
 }
 // Favorites overlay. Signed-in UI attempts POST/DELETE /api/user/favorites/
 // through the backend bridge; this local set keeps the UI responsive.
+/** @param {string} key */
+function storedArray(key) {
+	const value = demoStore.get(key);
+	return isJsonArray(value) ? value : [];
+}
+
+/** @param {string} key */
+function storedRows(key) {
+	return storedArray(key).filter(isJsonRecord);
+}
+
 /** @returns {string[]} */
 export function favNames() {
-	return demoStore.get(DEMO_KEYS.favorites, []);
+	return storedArray(DEMO_KEYS.favorites).filter((value) => typeof value === "string");
 }
 /** @param {string} name */
 export function isFav(name) {
@@ -423,13 +434,58 @@ export function toggleFav(name) {
 }
 // List overlay. Official list writes go through Toolhub where possible; local
 // draft lists store real tool names while the tool data itself stays live.
-/** @returns {DemoList[]} */
+/**
+ * Older local lists may have numeric IDs and omit tools or description.
+ * @typedef {{id:string|number,title?:string,description?:string,tools?:string[],modified?:string,created?:string} & SyncMeta} StoredList
+ * @typedef {{url:string,added?:string,id?:number,localId?:number} & SyncMeta} CrawlerUrl
+ */
+
+/** @param {Record<string, unknown>} row */
+function validStoredMeta(row) {
+	return (
+		[
+			"source",
+			"syncStatus",
+			"syncLabel",
+			"lastSyncedAt",
+			"lastError",
+			"deletedAt",
+			"officialName",
+			"visibility",
+			"baseRevision",
+			"reviewStatus"
+		].every((key) => row[key] === undefined || typeof row[key] === "string") &&
+		["createdByUserId", "officialId", "toolhubStatus"].every(
+			(key) => row[key] === undefined || Number.isFinite(row[key])
+		) &&
+		(row.viewerOwned === undefined || typeof row.viewerOwned === "boolean") &&
+		(row.toolhubResponse === undefined || row.toolhubResponse === null || isJsonRecord(row.toolhubResponse)) &&
+		(row.toolhubCode === undefined || typeof row.toolhubCode === "string" || Number.isFinite(row.toolhubCode)) &&
+		(row.validationErrors === undefined || isJsonArray(row.validationErrors)) &&
+		(row.fieldStatuses === undefined ||
+			(isJsonRecord(row.fieldStatuses) &&
+				Object.values(row.fieldStatuses).every((item) => typeof item === "string")))
+	);
+}
+
+/** @param {unknown} row @returns {row is StoredList} */
+export function isStoredList(row) {
+	return (
+		isJsonRecord(row) &&
+		(typeof row.id === "string" || Number.isFinite(row.id)) &&
+		(row.title === undefined || typeof row.title === "string") &&
+		["description", "modified", "created"].every((key) => row[key] === undefined || typeof row[key] === "string") &&
+		(row.tools === undefined || (isJsonArray(row.tools) && row.tools.every((item) => typeof item === "string"))) &&
+		validStoredMeta(row)
+	);
+}
+
 export function demoLists() {
-	return demoStore.get(DEMO_KEYS.lists, []);
+	return storedArray(DEMO_KEYS.lists).filter((row) => isStoredList(row));
 }
 /**
  * @param {string} id
- * @returns {DemoList | null}
+ * @returns {StoredList | null}
  */
 export function demoListGet(id) {
 	return demoLists().find((l) => String(l.id) === String(id)) || null;
@@ -448,7 +504,7 @@ export function demoListNew() {
 	});
 }
 /**
- * @param {DemoList} list
+ * @param {StoredList} list
  * @param {Partial<SyncMeta>} [meta]
  */
 export function demoListSave(list, meta = {}) {
@@ -480,6 +536,7 @@ export function demoListDelete(id) {
 export function listToolToggle(id, name) {
 	const l = demoListGet(id);
 	if (!l) return false;
+	l.tools ??= [];
 	const i = l.tools.indexOf(name);
 	if (i === -1) l.tools.push(name);
 	else l.tools.splice(i, 1);
@@ -492,18 +549,20 @@ export function listToolToggle(id, name) {
    onto replicated Toolhub data by applyToolOverlay(). */
 /**
  * @param {string} key
- * @returns {Record<string, any>}
+ * @returns {Record<string, unknown>}
  */
 export function storeMap(key) {
-	return demoStore.get(key, {});
+	const value = demoStore.get(key);
+	return isJsonRecord(value) ? value : {};
 }
 /**
  * @param {string} key
- * @param {any[]} [live]
- * @returns {any[]}
+ * @template T
+ * @param {T[]} [live]
+ * @returns {Array<Record<string,unknown> | T>}
  */
 export function demoFeed(key, live) {
-	return [...(signedIn() ? demoStore.get(key, []) : []), ...(live || [])];
+	return [...(signedIn() ? storedRows(key) : []), ...(live || [])];
 }
 export const toolEditsMap = () => storeMap(DEMO_KEYS.toolEdits);
 export const toolAnnosMap = () => storeMap(DEMO_KEYS.toolAnnos);
@@ -526,7 +585,7 @@ export function clearLocalToolDraft(name) {
 export function logActivity(action, name, title) {
 	const ts = new Date().toISOString(),
 		id = `d${Date.now()}${Math.floor(Math.random() * 1e3)}`;
-	const rev = demoStore.get(DEMO_KEYS.revisions, []);
+	const rev = storedRows(DEMO_KEYS.revisions);
 	rev.unshift({
 		id,
 		timestamp: ts,
@@ -538,7 +597,7 @@ export function logActivity(action, name, title) {
 		_evolved: true
 	});
 	demoStore.set(DEMO_KEYS.revisions, rev.slice(0, FEED_LOG_CAP));
-	const aud = demoStore.get(DEMO_KEYS.auditlogs, []);
+	const aud = storedRows(DEMO_KEYS.auditlogs);
 	aud.unshift({
 		id,
 		timestamp: ts,
@@ -556,9 +615,19 @@ export function demoRevisionsFor(name) {
 }
 // Evolved crawler registration cache. Official URL writes go to Toolhub first;
 // local URLs and pasted Toolinfo are stored in Evolved.
-/** @returns {Array<{ url: string, added: string, id?: number, officialId?: number, localId?: number } & SyncMeta>} */
+/** @param {unknown} row @returns {row is CrawlerUrl} */
+export function isCrawlerUrl(row) {
+	return (
+		isJsonRecord(row) &&
+		typeof row.url === "string" &&
+		(row.added === undefined || typeof row.added === "string") &&
+		["id", "localId"].every((key) => row[key] === undefined || Number.isFinite(row[key])) &&
+		validStoredMeta(row)
+	);
+}
+
 export function crawlerUrls() {
-	return demoStore.get(DEMO_KEYS.crawlerUrls, []);
+	return storedArray(DEMO_KEYS.crawlerUrls).filter((row) => isCrawlerUrl(row));
 }
 /**
  * @param {string} url
@@ -608,7 +677,7 @@ export function ingestToolinfo(text) {
 	try {
 		data = parseJson(text);
 	} catch (e) {
-		return { error: `Invalid JSON: ${/** @type {Error} */ (e).message}` };
+		return { error: `Invalid JSON: ${e instanceof Error ? e.message : String(e)}` };
 	}
 	const items = isJsonArray(data) ? data : [data];
 	/** @type {Record<string, unknown>} */
