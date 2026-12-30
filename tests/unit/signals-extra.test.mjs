@@ -396,3 +396,12 @@ test("a summary the backend has not materialized is not re-requested every rende
 		vi.useRealTimers();
 	}
 });
+
+test("user context rejects non-string preferences and ignores unrelated keys", () => {
+	for (const value of [42, ["en"], { wiki: ["wiki"] }, { role: 4 }]) {
+		localStorage.setItem("toolhub-context", JSON.stringify(value));
+		assert.deepEqual(signals.getUserContext(), {});
+	}
+	localStorage.setItem("toolhub-context", JSON.stringify({ wiki: "en.wikipedia.org", extra: true }));
+	assert.deepEqual(signals.getUserContext(), { wiki: "en.wikipedia.org" });
+});

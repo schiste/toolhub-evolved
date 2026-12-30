@@ -2,6 +2,7 @@
 // Real trust signals derived from synchronized Toolhub data — no simulation.
 // Listing completeness, curated-list endorsement, freshness, and fit-to-your-context.
 // Serves tool users (evaluate/trust) and maintainers (improve-your-listing).
+import { isJsonArray, isJsonRecord, parseJson } from "./json.js";
 import { backendGetJson, paginate } from "./api.js";
 import { toolSummaryCacheRead, toolSummaryCacheWrite } from "./store.js";
 import { memoizeAsync, hasValue } from "./util.js";
@@ -47,21 +48,24 @@ const LIST_MEMBERSHIPS_MAX_CHARS = 450000;
  */
 function readMembershipCache() {
 	try {
-		const raw = JSON.parse(localStorage.getItem(LIST_MEMBERSHIPS_CACHE_KEY) || "null");
-		if (!raw || typeof raw.ts !== "number" || !Array.isArray(raw.entries)) return null;
+		const raw = parseJson(localStorage.getItem(LIST_MEMBERSHIPS_CACHE_KEY) || "null");
+		if (!isJsonRecord(raw) || typeof raw.ts !== "number" || !isJsonArray(raw.entries)) return null;
 		const ageMs = Date.now() - raw.ts;
 		if (ageMs < 0 || ageMs > LIST_MEMBERSHIPS_STALE_MS) return null;
 		const map = new Map();
 		for (const entry of raw.entries) {
-			if (!Array.isArray(entry) || typeof entry[0] !== "string" || !Array.isArray(entry[1])) continue;
-			const lists = entry[1]
-				.filter(
-					(list) =>
-						list &&
-						(typeof list.id === "string" || typeof list.id === "number") &&
-						typeof list.title === "string"
-				)
-				.map((list) => ({ id: String(list.id), title: list.title }));
+			if (!isJsonArray(entry) || typeof entry[0] !== "string" || !isJsonArray(entry[1])) continue;
+			const lists = [];
+			for (const list of entry[1]) {
+				if (
+					!isJsonRecord(list) ||
+					(typeof list.id !== "string" && typeof list.id !== "number") ||
+					typeof list.title !== "string"
+				) {
+					continue;
+				}
+				lists.push({ id: String(list.id), title: list.title });
+			}
 			map.set(entry[0], lists);
 		}
 		return { map, ageMs };
@@ -164,7 +168,12 @@ const CONTEXT_KEY = "toolhub-context";
 /** @returns {UserContext} */
 export function getUserContext() {
 	try {
-		return JSON.parse(/** @type {string} */ (localStorage.getItem(CONTEXT_KEY))) || {};
+		const raw = parseJson(localStorage.getItem(CONTEXT_KEY) || "{}");
+		if (!isJsonRecord(raw)) return {};
+		const context = {};
+		if (typeof raw.wiki === "string") context.wiki = raw.wiki;
+		if (typeof raw.role === "string") context.role = raw.role;
+		return context;
 	} catch {
 		return {};
 	}
