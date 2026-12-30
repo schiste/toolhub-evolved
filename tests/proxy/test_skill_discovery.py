@@ -235,3 +235,14 @@ def test_discovery_failure_and_resource_helpers_are_serialized(monkeypatch):
             source=_source(),
             run_id="run",
         )
+
+
+def test_frontmatter_keeps_lists_separate_across_comments_and_scalars():
+    document = (
+        "---\nname: reader\ndescription: Read files\nprojects:\n- alpha\n# skip\n- beta\n"
+        "license: MIT\nlabels:\n- true\n- null\n---\n"
+    )
+    fields = skill_discovery._frontmatter(document)
+    assert fields["projects"] == ["alpha", "beta"]
+    assert fields["labels"] == [True, None]
+    assert fields["license"] == "MIT"

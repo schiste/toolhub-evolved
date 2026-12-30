@@ -20,7 +20,7 @@ import hashlib
 import mimetypes
 import re
 from dataclasses import dataclass
-from typing import Any, NoReturn
+from typing import NoReturn
 from urllib.parse import quote, unquote, urlsplit
 
 from sqlalchemy import select
@@ -61,18 +61,18 @@ class SkillResource:
     content: bytes | None
     description: str = ""
 
-    def manifest(self) -> dict[str, Any]:
+    def manifest(self) -> dict[str, object]:
         """Return the compact resource entry required by ``skills/list``."""
-        payload: dict[str, Any] = {"uri": self.uri}
+        payload: dict[str, object] = {"uri": self.uri}
         if self.digest is not None:
             payload["digest"] = self.digest
         if self.size is not None:
             payload["size"] = self.size
         return payload
 
-    def listing(self) -> dict[str, Any]:
+    def listing(self) -> dict[str, object]:
         """Return standard MCP resource metadata without exposing file bytes."""
-        payload: dict[str, Any] = {
+        payload: dict[str, object] = {
             "uri": self.uri,
             "name": self.name,
             "mimeType": self.mime_type,
@@ -91,26 +91,26 @@ class SkillEntry:
     """A normalized skill entry; content remains available only per resource."""
 
     uri: str
-    frontmatter: dict[str, Any]
+    frontmatter: dict[str, object]
     resources: tuple[SkillResource, ...] | str
     artifact_id: str
-    source: dict[str, Any]
-    evolved: dict[str, Any]
-    catalog_metadata: dict[str, Any]
+    source: dict[str, object]
+    evolved: dict[str, object]
+    catalog_metadata: dict[str, object]
 
-    def public_entry(self) -> dict[str, Any]:
+    def public_entry(self) -> dict[str, object]:
         """Return the extension entry shared by ``skills/list`` and ``get``."""
-        manifest: list[dict[str, Any]] | str
+        manifest: list[dict[str, object]] | str
         if isinstance(self.resources, str):
             manifest = self.resources
         else:
             manifest = [resource.manifest() for resource in self.resources]
-        payload: dict[str, Any] = {
+        payload: dict[str, object] = {
             "uri": self.uri,
             "frontmatter": dict(self.frontmatter),
             "resources": manifest,
         }
-        metadata: dict[str, Any] = {}
+        metadata: dict[str, object] = {}
         if self.artifact_id:
             metadata[f"{SKILLS_EXTENSION}/artifactId"] = self.artifact_id
         if self.source:
@@ -130,11 +130,11 @@ class SkillEntry:
         return next((resource for resource in self.resources if resource.uri == uri), None)
 
 
-def _text(value: Any) -> str:  # noqa: ANN401 - catalog JSON is untrusted
+def _text(value: object) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def is_evolved_catalog(record: Any) -> bool:  # noqa: ANN401 - catalog JSON is untrusted
+def is_evolved_catalog(record: object) -> bool:
     """Return whether a record declares the supported versioned Evolved envelope."""
     return (
         isinstance(record, dict)
@@ -143,11 +143,11 @@ def is_evolved_catalog(record: Any) -> bool:  # noqa: ANN401 - catalog JSON is u
     )
 
 
-def _dict(value: Any) -> dict[str, Any]:  # noqa: ANN401 - catalog JSON is untrusted
+def _dict(value: object) -> dict[str, object]:
     return dict(value) if isinstance(value, dict) else {}
 
 
-def _first_text(*values: Any) -> str:  # noqa: ANN401 - catalog JSON is untrusted
+def _first_text(*values: object) -> str:
     for value in values:
         result = _text(value)
         if result:
@@ -155,11 +155,11 @@ def _first_text(*values: Any) -> str:  # noqa: ANN401 - catalog JSON is untruste
     return ""
 
 
-def _source_id(source: dict[str, Any]) -> str:
+def _source_id(source: dict[str, object]) -> str:
     return _first_text(source.get("id"), source.get("repository"), "catalog")
 
 
-def _source_slug(source: dict[str, Any]) -> str:
+def _source_slug(source: dict[str, object]) -> str:
     """Create a stable URI-safe namespace for generated URIs."""
     raw = _source_id(source).casefold()
     pieces = [piece for piece in re.split(r"[^a-z0-9._~-]+", raw) if piece]
@@ -184,7 +184,7 @@ def _normalise_uri(raw: object) -> str:
     return uri
 
 
-def _generated_uri(name: str, source: dict[str, Any], root: str) -> str:
+def _generated_uri(name: str, source: dict[str, object], root: str) -> str:
     namespace = _source_slug(source)
     root_parts = [part for part in root.replace("\\", "/").strip("/").split("/") if part]
     if (
@@ -241,7 +241,7 @@ def _body(value: object) -> bytes | None:
     return None
 
 
-def _content_for(resource: dict[str, Any], skill: dict[str, Any], candidate: dict[str, Any]) -> bytes | None:
+def _content_for(resource: dict[str, object], skill: dict[str, object], candidate: dict[str, object]) -> bytes | None:
     """Read only explicit inline bodies; never follow a catalog path on disk."""
     for key in ("content", "text", "body"):
         content = _body(resource.get(key))
@@ -269,7 +269,7 @@ def _digest(raw: object) -> str | None:
 
 
 def _size(raw: object) -> int | None:
-    if isinstance(raw, bool):
+    if isinstance(raw, bool) or not isinstance(raw, str | int | float | bytes | bytearray):
         return None
     try:
         value = int(raw)
@@ -278,7 +278,7 @@ def _size(raw: object) -> int | None:
     return value if value >= 0 else None
 
 
-def _mime(resource: dict[str, Any], relative: str) -> str:
+def _mime(resource: dict[str, object], relative: str) -> str:
     value = _first_text(resource.get("mime_type"), resource.get("mimeType"))
     if value:
         return value
@@ -287,7 +287,7 @@ def _mime(resource: dict[str, Any], relative: str) -> str:
     return mimetypes.guess_type(relative)[0] or _MIME_FALLBACK
 
 
-def _resource_uri(raw: dict[str, Any], relative: str, skill_uri: str, *, first: bool) -> str:
+def _resource_uri(raw: dict[str, object], relative: str, skill_uri: str, *, first: bool) -> str:
     uri = _text(raw.get("uri"))
     if not uri and relative:
         uri = f"{_skill_root(skill_uri)}/{quote(relative, safe='/._~-')}"
@@ -298,7 +298,7 @@ def _resource_uri(raw: dict[str, Any], relative: str, skill_uri: str, *, first: 
     return uri
 
 
-def _resource_digest_and_size(raw: dict[str, Any], content: bytes | None) -> tuple[int, str]:
+def _resource_digest_and_size(raw: dict[str, object], content: bytes | None) -> tuple[int, str]:
     size = _size(raw.get("size"))
     digest = _digest(raw.get("digest") or raw.get("sha256"))
     if content is not None:
@@ -315,10 +315,10 @@ def _resource_digest_and_size(raw: dict[str, Any], content: bytes | None) -> tup
 
 
 def _resource_entry(
-    raw: dict[str, Any],
+    raw: dict[str, object],
     *,
-    skill: dict[str, Any],
-    candidate: dict[str, Any],
+    skill: dict[str, object],
+    candidate: dict[str, object],
     skill_uri: str,
     first: bool,
 ) -> SkillResource:
@@ -344,12 +344,12 @@ def _resource_entry(
 def _resource_entries(
     resources: object,
     *,
-    skill: dict[str, Any],
-    candidate: dict[str, Any],
+    skill: dict[str, object],
+    candidate: dict[str, object],
     skill_uri: str,
 ) -> tuple[SkillResource, ...] | str:
     if resources == "dynamic":
-        return resources
+        return "dynamic"
     if not isinstance(resources, list) or not resources or len(resources) > MAX_RESOURCES_PER_SKILL:
         _invalid("resources must be a non-empty array or dynamic")
     normalized: list[SkillResource] = []
@@ -369,12 +369,12 @@ def _resource_entries(
     return tuple(normalized)
 
 
-def _candidate_skill_payload(candidate: dict[str, Any]) -> dict[str, Any]:
+def _candidate_skill_payload(candidate: dict[str, object]) -> dict[str, object]:
     nested = candidate.get("skill")
     return dict(nested) if isinstance(nested, dict) else candidate
 
 
-def _candidate_list(value: object) -> list[dict[str, Any]]:
+def _candidate_list(value: object) -> list[dict[str, object]]:
     if isinstance(value, dict):
         return [value]
     if isinstance(value, list):
@@ -382,14 +382,16 @@ def _candidate_list(value: object) -> list[dict[str, Any]]:
     return []
 
 
-def _candidate_frontmatter(skill: dict[str, Any], candidate: dict[str, Any], record: dict[str, Any]) -> dict[str, Any]:
+def _candidate_frontmatter(
+    skill: dict[str, object], candidate: dict[str, object], record: dict[str, object]
+) -> dict[str, object]:
     explicit = skill.get("frontmatter")
     if isinstance(explicit, dict):
         return dict(explicit)
     explicit = candidate.get("frontmatter")
     if isinstance(explicit, dict):
         return dict(explicit)
-    values: dict[str, Any] = {}
+    values: dict[str, object] = {}
     for source in (record, candidate, skill):
         for key, value in source.items():
             if key not in {"skill", "skills", "artifacts", "evolved", "source", "resources", "contents", "files"}:
@@ -397,7 +399,7 @@ def _candidate_frontmatter(skill: dict[str, Any], candidate: dict[str, Any], rec
     return values
 
 
-def _candidate_records(record: dict[str, Any]) -> list[tuple[dict[str, Any], dict[str, Any]]]:
+def _candidate_records(record: dict[str, object]) -> list[tuple[dict[str, object], dict[str, object]]]:
     """Return (candidate, repository source) pairs for all supported shapes."""
     if _text(record.get("type")) == EVOLVED_CATALOG_TYPE and not is_evolved_catalog(record):
         # The versioned envelope is fail-closed: guessing at a future major
@@ -407,7 +409,7 @@ def _candidate_records(record: dict[str, Any]) -> list[tuple[dict[str, Any], dic
     artifacts = record.get("artifacts")
     if isinstance(artifacts, list):
         return [(item, _dict(item.get("source")) or source) for item in artifacts if isinstance(item, dict)]
-    candidates: list[dict[str, Any]] = []
+    candidates: list[dict[str, object]] = []
     candidates.extend(_candidate_list(record.get("skills")))
     candidates.extend(_candidate_list(record.get("skill")))
     evolved = _dict(record.get("evolved"))
@@ -420,7 +422,9 @@ def _candidate_records(record: dict[str, Any]) -> list[tuple[dict[str, Any], dic
     return [(candidate, _dict(candidate.get("source")) or source) for candidate in candidates]
 
 
-def _entry_from_candidate(candidate: dict[str, Any], source: dict[str, Any], record: dict[str, Any]) -> SkillEntry:
+def _entry_from_candidate(
+    candidate: dict[str, object], source: dict[str, object], record: dict[str, object]
+) -> SkillEntry:
     canonical = is_evolved_catalog(record)
     skill = _candidate_skill_payload(candidate)
     source = _dict(candidate.get("source")) or source or _dict(record.get("source"))
@@ -487,7 +491,7 @@ def _entry_from_candidate(candidate: dict[str, Any], source: dict[str, Any], rec
     )
 
 
-def _entries_from_record(record: Any) -> list[SkillEntry]:  # noqa: ANN401 - catalog JSON is untrusted
+def _entries_from_record(record: object) -> list[SkillEntry]:
     if not isinstance(record, dict):
         return []
     entries: list[SkillEntry] = []
@@ -504,7 +508,7 @@ def _entries_from_record(record: Any) -> list[SkillEntry]:  # noqa: ANN401 - cat
 def all_entries() -> list[SkillEntry]:
     """Read and normalize all skills from the local canonical catalog."""
     with db.session_scope() as session:
-        records = list(
+        records: list[dict[str, object]] = list(
             session.execute(select(CanonicalToolCache.record).order_by(CanonicalToolCache.tool_name.asc())).scalars()
         )
     by_uri: dict[str, SkillEntry] = {}

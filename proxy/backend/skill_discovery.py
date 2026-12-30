@@ -15,7 +15,6 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Any
 
 from backend import json_boundary, skill_safety
 from backend.skill_catalog import EVOLVED_CATALOG_TYPE, EVOLVED_TOOLINFO_SCHEMA, SKILL_ENTRYPOINT
@@ -41,7 +40,7 @@ class DiscoveryFailure:
     error: str
     retryable: bool = True
 
-    def as_dict(self) -> dict[str, Any]:
+    def as_dict(self) -> dict[str, object]:
         """Return the refresh evidence shape."""
         return {
             "id": self.artifact_id,
@@ -55,7 +54,7 @@ class DiscoveryFailure:
 class DiscoveryResult:
     """A complete or partial discovery run."""
 
-    catalog: dict[str, Any]
+    catalog: dict[str, object]
     discovered: int
     failed: int
     observed_files: int
@@ -115,13 +114,13 @@ def _scalar(value: str) -> object:
     return value if simple is MISSING else simple
 
 
-def _frontmatter_line(values: dict[str, Any], line: str, list_key: str) -> str:
+def _frontmatter_line(values: dict[str, object], line: str, active_list: list[object] | None) -> list[object] | None:
     stripped = line.strip()
     if not stripped or stripped.startswith("#"):
-        return list_key
-    if list_key and stripped.startswith("- "):
-        values.setdefault(list_key, []).append(_scalar(stripped[2:]))
-        return list_key
+        return active_list
+    if active_list is not None and stripped.startswith("- "):
+        active_list.append(_scalar(stripped[2:]))
+        return active_list
     if ":" not in line:
         message = "frontmatter line has no key"
         raise SkillDiscoveryError(message)
@@ -133,12 +132,13 @@ def _frontmatter_line(values: dict[str, Any], line: str, list_key: str) -> str:
     value = raw_value.strip()
     if value:
         values[key] = _scalar(value)
-        return ""
-    values[key] = []
-    return key
+        return None
+    items: list[object] = []
+    values[key] = items
+    return items
 
 
-def _normalise_known_frontmatter(values: dict[str, Any]) -> None:
+def _normalise_known_frontmatter(values: dict[str, object]) -> None:
     if "license" in values and not isinstance(values["license"], str):
         message = "frontmatter license must be a string"
         raise SkillDiscoveryError(message)
@@ -159,7 +159,7 @@ def _normalise_known_frontmatter(values: dict[str, Any]) -> None:
     values["projects"] = list(dict.fromkeys(normalized))
 
 
-def _frontmatter(text: str) -> dict[str, Any]:
+def _frontmatter(text: str) -> dict[str, object]:
     if len(text.encode("utf-8")) > MAX_FRONTMATTER_BYTES:
         message = "SKILL.md frontmatter exceeds the size limit"
         raise SkillDiscoveryError(message)
@@ -173,10 +173,10 @@ def _frontmatter(text: str) -> dict[str, Any]:
         message = "SKILL.md frontmatter is not closed"
         raise SkillDiscoveryError(message) from exc
 
-    values: dict[str, Any] = {}
-    list_key = ""
+    values: dict[str, object] = {}
+    active_list = None
     for line in lines[1:end]:
-        list_key = _frontmatter_line(values, line, list_key)
+        active_list = _frontmatter_line(values, line, active_list)
 
     name = _text(values.get("name"))
     description = _text(values.get("description"))
@@ -188,12 +188,12 @@ def _frontmatter(text: str) -> dict[str, Any]:
 
 
 def _source_context(
-    source: Mapping[str, Any],
+    source: Mapping[str, object],
     *,
     commit: str,
     ref: str,
     base_path: str,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     result = dict(source)
     source_id = _text(result.get("id"))
     repository = _text(result.get("repository"))
@@ -204,7 +204,7 @@ def _source_context(
     return result
 
 
-def _normalise_files(files: Sequence[Mapping[str, Any]]) -> tuple[dict[str, str], dict[str, str]]:
+def _normalise_files(files: Sequence[Mapping[str, object]]) -> tuple[dict[str, str], dict[str, str]]:
     contents: dict[str, str] = {}
     errors: dict[str, str] = {}
     for item in files:
@@ -239,7 +239,7 @@ def _resource_paths(root: str, contents: Iterable[str], roots: Sequence[str]) ->
     return sorted(paths)
 
 
-def _resource(path: str, content: str) -> dict[str, Any]:
+def _resource(path: str, content: str) -> dict[str, object]:
     body = content.encode("utf-8")
     return {
         "path": path,
@@ -253,10 +253,10 @@ def _artifact(  # noqa: PLR0913 - resource inventory is independent of observed 
     contents: Mapping[str, str],
     *,
     roots: Sequence[str],
-    source: Mapping[str, Any],
+    source: Mapping[str, object],
     run_id: str,
     tracked_paths: Sequence[str] | None = None,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     root = _root(path)
     frontmatter = _frontmatter(contents[path])
     artifact_id = f"{source['id']}#{root}"
@@ -275,7 +275,7 @@ def _artifact(  # noqa: PLR0913 - resource inventory is independent of observed 
             safety_review["status"] = "incomplete"
         rule = "inventory_unverified" if expected is None else "unobserved_resources"
         safety_review["findings"] = [{"rule": rule}, *safety_review["findings"][: skill_safety.MAX_FINDINGS - 1]]
-    artifact: dict[str, Any] = {
+    artifact: dict[str, object] = {
         "id": artifact_id,
         "tool_type": "skill",
         "name": frontmatter["name"],
@@ -303,8 +303,8 @@ def _artifact(  # noqa: PLR0913 - resource inventory is independent of observed 
 
 
 def discover_catalog(  # noqa: PLR0913 - source and run context fields are independently meaningful evidence
-    files: Sequence[Mapping[str, Any]],
-    source: Mapping[str, Any],
+    files: Sequence[Mapping[str, object]],
+    source: Mapping[str, object],
     *,
     run_id: str,
     commit: str = "",
@@ -321,7 +321,7 @@ def discover_catalog(  # noqa: PLR0913 - source and run context fields are indep
     contents, errors = _normalise_files(files)
     entrypoints = sorted(path for path in set(contents) | set(errors) if PurePosixPath(path).name == SKILL_ENTRYPOINT)
     roots = sorted({_root(path) for path in entrypoints if "/" in path})
-    artifacts: list[dict[str, Any]] = []
+    artifacts: list[dict[str, object]] = []
     failures: list[DiscoveryFailure] = []
     for path in entrypoints:
         root = str(PurePosixPath(path).parent)
@@ -338,10 +338,10 @@ def discover_catalog(  # noqa: PLR0913 - source and run context fields are indep
         else:
             artifacts.append(artifact)
     status = "complete" if not failures else ("partial" if artifacts else "failed")
-    refresh: dict[str, Any] = {"run_id": run_id, "status": status}
+    refresh: dict[str, object] = {"run_id": run_id, "status": status}
     if failures:
         refresh["failed_artifacts"] = [failure.as_dict() for failure in failures]
-    catalog = {
+    catalog: dict[str, object] = {
         "_schema": EVOLVED_TOOLINFO_SCHEMA,
         "type": EVOLVED_CATALOG_TYPE,
         "source": context,
