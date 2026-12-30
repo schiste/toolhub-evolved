@@ -1143,3 +1143,11 @@ def test_identity_reconciler_does_not_retry_late_disconnect(monkeypatch, tmp_pat
 
     assert attempts == [1]
     assert json.loads(handoff.read_text())["failureCategory"] == "database-disconnected"
+
+
+@pytest.mark.parametrize("run_id", [None, "761", True])
+def test_conflict_refresh_requires_numeric_run_identity(run_id):
+    import people_reconcile as entrypoint
+
+    with pytest.raises(TypeError, match="runId"):
+        entrypoint._conflict_run_id({"runId": run_id})

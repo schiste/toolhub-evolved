@@ -294,3 +294,9 @@ def test_watchdog_groups_by_status_with_deterministic_name_order():
         {"name": "a", "status": "late"},
     ]
     assert watchdog._by_status(entries, "late") == ["a", "z"]
+
+
+@pytest.mark.parametrize("entries", [None, ["crawler"], [{"name": "crawler", "status": False}]])
+def test_watchdog_rejects_invalid_notification_rows(entries):
+    with pytest.raises(TypeError, match="alarming"):
+        job._alarm_labels(entries)

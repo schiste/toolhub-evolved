@@ -160,6 +160,14 @@ def _publish_user_space(phase_seconds: dict[str, float]) -> dict[str, int]:
         return wikimedia_user_reconciliation.synchronize(session)
 
 
+def _conflict_run_id(summary: dict[str, object]) -> int:
+    run_id = summary["runId"]
+    if not isinstance(run_id, int) or isinstance(run_id, bool):
+        message = "runId must be an integer for conflict refreshes"
+        raise TypeError(message)
+    return run_id
+
+
 def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one branch per mode, and the modes are the CLI
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -295,18 +303,15 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
                 )
         else:
             local_summary = None
-        if prefetched_batches is not None:
-            resolved_identities, resolved_registry = prefetched_batches
-        else:
+        batches = prefetched_batches
+        if batches is None:
             with _timed(phase_seconds, "remote"):
-                resolved_identities, resolved_registry = (
-                    people_reconcile.resolve_remote_batches(
+                if discover:
+                    batches = people_reconcile.resolve_remote_batches(
                         candidate_label_limit=args.candidate_label_limit,
                         registry_label_limit=args.registry_label_limit,
                     )
-                    if discover
-                    else (None, None)
-                )
+        resolved_identities, resolved_registry = batches if batches is not None else (None, None)
         failure_phase = "local"
         with _timed(phase_seconds, "local"), db.session_scope() as session:
             summary = people_reconcile.run(
@@ -329,7 +334,7 @@ def main(argv: list[str] | None = None) -> int:  # noqa: C901, PLR0915 - one bra
             failure_phase = "conflictRefresh"
             with _timed(phase_seconds, "conflictRefresh"):
                 summary["conflictRefreshes"] = people_reconcile.refresh_conflicts_seen(
-                    deferred_refreshes, run_id=summary["runId"]
+                    deferred_refreshes, run_id=_conflict_run_id(summary)
                 )
         if local_summary is not None:
             summary["toolsRebuilt"] = local_summary["toolsRebuilt"]

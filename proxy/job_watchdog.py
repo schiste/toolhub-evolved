@@ -18,7 +18,6 @@ could not run" to say why at the return, which is what `main` does below.
 from __future__ import annotations
 
 import sys
-from typing import Any
 
 from backend import db, job_contract, job_runner, job_runs, job_watchdog
 from backend.models import utcnow
@@ -26,11 +25,28 @@ from backend.models import utcnow
 JOB_NAME = "job-watchdog"
 
 
+def _alarm_labels(entries: object) -> list[str]:
+    if not isinstance(entries, list):
+        message = "alarming must be a list of worker records"
+        raise TypeError(message)
+    labels = []
+    for entry in entries:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("name"), str)
+            or not isinstance(entry.get("status"), str)
+        ):
+            message = "alarming entries require a worker name and status"
+            raise TypeError(message)
+        labels.append(f"{entry['name']} ({entry['status']})")
+    return labels
+
+
 def main() -> int:
     started = utcnow()
-    report: dict[str, Any] = {}
+    report: dict[str, object] = {}
 
-    def body() -> dict[str, Any]:
+    def body() -> dict[str, object]:
         nonlocal report
         with db.session_scope() as session:
             report = job_watchdog.check(session)
@@ -58,8 +74,9 @@ def main() -> int:
     # This is the report itself. Toolforge mails on a non-zero exit and on
     # nothing else, so for a job whose entire output is "something else has
     # gone quiet", the exit code is the only channel that reaches a human.
-    names = ", ".join(f"{entry['name']} ({entry['status']})" for entry in report["alarming"])
-    sys.stderr.write(f"{JOB_NAME}: {len(report['alarming'])} worker(s) need attention: {names}\n")
+    labels = _alarm_labels(report["alarming"])
+    names = ", ".join(labels)
+    sys.stderr.write(f"{JOB_NAME}: {len(labels)} worker(s) need attention: {names}\n")
     return job_contract.EXIT_SWEEP_FAILED
 
 
