@@ -36,4 +36,9 @@ def test_recent_feed_turns_local_replica_failures_into_a_gateway_error(monkeypat
     response = application.test_client().get("/feeds/recent.xml")
 
     assert response.status_code == 502
-    assert b"replica unavailable" in response.data
+    assert response.headers["Cache-Control"] == "no-store"
+    assert b"replica unavailable" not in response.data
+    assert response.get_json() == {"error": "feed upstream unavailable", "detail": "Local catalog unavailable."}
+
+    monkeypatch.setattr(v1_api, "_feed_payload", lambda *_args, **_kwargs: [])
+    assert application.test_client().get("/feeds/recent.xml").status_code == 200

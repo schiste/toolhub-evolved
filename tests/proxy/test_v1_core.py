@@ -112,6 +112,11 @@ def test_feed_payload_non_dict_returns_empty_list(monkeypatch):
 # feed routes: upstream failure -> 502, and name-required validation
 
 
+def _assert_unavailable_feed(resp):
+    assert resp.headers["Cache-Control"] == "no-store"
+    assert resp.get_json() == {"error": "feed upstream unavailable", "detail": "Local catalog unavailable."}
+
+
 def test_feed_recently_updated_tools_upstream_failure(client, monkeypatch):
     def boom(params=None):
         raise RuntimeError("local catalog unavailable")
@@ -119,7 +124,7 @@ def test_feed_recently_updated_tools_upstream_failure(client, monkeypatch):
     monkeypatch.setattr(v1_api.catalog_read, "search_payload", boom)
     resp = client.get("/feeds/tools/recently-updated.xml")
     assert resp.status_code == 502
-    assert resp.get_json()["error"] == "feed upstream unavailable"
+    _assert_unavailable_feed(resp)
 
 
 def test_feed_recently_updated_tools_happy_path(client, monkeypatch):
@@ -140,7 +145,7 @@ def test_feed_lists_upstream_failure(client, monkeypatch):
     monkeypatch.setattr(v1_api.catalog_read, "collection_payload", boom)
     resp = client.get("/feeds/lists.xml")
     assert resp.status_code == 502
-    assert resp.get_json()["error"] == "feed upstream unavailable"
+    _assert_unavailable_feed(resp)
 
 
 def test_feed_lists_happy_path(client, monkeypatch):
@@ -167,7 +172,7 @@ def test_feed_tool_revisions_upstream_failure(client, monkeypatch):
     monkeypatch.setattr(v1_api.catalog_read, "cached_payload", boom)
     resp = client.get("/feeds/tools/alpha-tool/revisions.xml")
     assert resp.status_code == 502
-    assert resp.get_json()["error"] == "feed upstream unavailable"
+    _assert_unavailable_feed(resp)
 
 
 def test_feed_tool_revisions_happy_path(client, monkeypatch):
@@ -194,7 +199,7 @@ def test_feed_list_revisions_upstream_failure(client, monkeypatch):
     monkeypatch.setattr(v1_api.catalog_read, "cached_payload", boom)
     resp = client.get("/feeds/lists/list-1/revisions.xml")
     assert resp.status_code == 502
-    assert resp.get_json()["error"] == "feed upstream unavailable"
+    _assert_unavailable_feed(resp)
 
 
 def test_feed_list_revisions_happy_path(client, monkeypatch):
