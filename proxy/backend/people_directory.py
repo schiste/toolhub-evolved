@@ -40,6 +40,9 @@ from backend.people_read import (
     _normalized,
     _person_base_payload,
     _public_identity_clause,
+    public_activities,
+    public_people,
+    public_profiles,
 )
 from backend.sync import AUTHOR_CLAIM_STALE, AUTHOR_CLAIM_VERIFIED, PERSON_REL_CATALOG_ACTOR
 
@@ -140,12 +143,19 @@ def _directory_relationship_summaries(
 ) -> dict[int, DirectorySummary]:
     summaries: dict[int, _RelationshipCounts] = {}
     rows = s.execute(
-        select(ToolPersonRelationship).where(
+        select(
+            ToolPersonRelationship.person_id,
+            ToolPersonRelationship.tool_name,
+            ToolPersonRelationship.relationship_type,
+            ToolPersonRelationship.evidence_count,
+            ToolPersonRelationship.confidence,
+            ToolPersonRelationship.verification_status,
+        ).where(
             ToolPersonRelationship.person_id.in_(person_ids or {-1}),
             ToolPersonRelationship.relationship_type.in_(PUBLIC_ROLES),
             _current_relationship_clause(checked_at=checked_at),
         )
-    ).scalars()
+    )
     relationship_keys: set[tuple[int, str, str]] = set()
     for row in rows:
         relationship_keys.add((row.person_id, row.tool_name, row.relationship_type))
@@ -158,10 +168,7 @@ def _directory_relationship_summaries(
         summary["bestConfidence"] = max(summary["bestConfidence"], row.confidence)
         summary["types"].add(row.relationship_type)
         summary["toolCountsByType"][row.relationship_type] += 1
-        is_current_verified = row.verification_status == AUTHOR_CLAIM_VERIFIED and (
-            row.expires_at is None or row.expires_at > checked_at
-        )
-        if is_current_verified:
+        if row.verification_status == AUTHOR_CLAIM_VERIFIED:
             summary["verifiedRelationshipCount"] += 1
             summary["verifiedTypes"].add(row.relationship_type)
             summary["verifiedToolCountsByType"][row.relationship_type] += 1
@@ -271,7 +278,7 @@ def search_people_directory(  # noqa: C901, PLR0915 - explicit query/ranking/fil
     visible_people = related_people.union(candidate_people)
     profile_people = select(PersonProfile.person_id)
     statement = (
-        select(Person)
+        public_people()
         .outerjoin(PersonActivitySummary, PersonActivitySummary.person_id == Person.id)
         .where(
             or_(Person.id.in_(visible_people), Person.id.in_(profile_people)),
@@ -325,7 +332,7 @@ def search_people_directory(  # noqa: C901, PLR0915 - explicit query/ranking/fil
             )
         )
 
-    total = int(s.scalar(select(func.count()).select_from(statement.order_by(None).subquery())) or 0)
+    total = int(s.scalar(select(func.count()).select_from(statement.with_only_columns(Person.id).subquery())) or 0)
     identity_rank = case(
         (Person.identity_quality == IDENTIFIER_STABLE, 3),
         (Person.identity_quality == IDENTIFIER_HANDLE, 2),
@@ -409,23 +416,13 @@ def search_people_directory(  # noqa: C901, PLR0915 - explicit query/ranking/fil
         s.execute(statement.order_by(*order).offset((safe_page - 1) * safe_page_size).limit(safe_page_size)).scalars()
     )
     person_ids = {person.id for person in people}
-    identifiers = _identifiers_by_person(s, {person.id for person in people})
+    identifiers = _identifiers_by_person(s, person_ids)
     activities = {
         row.person_id: row
-        for row in s.execute(
-            select(PersonActivitySummary).where(
-                PersonActivitySummary.person_id.in_({person.id for person in people} or {-1})
-            )
-        ).scalars()
+        for row in s.scalars(public_activities().where(PersonActivitySummary.person_id.in_(person_ids)))
     }
     profiles = {
-        row.person_id: row
-        for row in s.execute(
-            select(PersonProfile).where(
-                PersonProfile.person_id.in_({person.id for person in people} or {-1}),
-                PersonProfile.visibility == "public",
-            )
-        ).scalars()
+        row.person_id: row for row in s.scalars(public_profiles().where(PersonProfile.person_id.in_(person_ids)))
     }
     relationship_summaries = _directory_relationship_summaries(s, person_ids, checked_at=checked_at)
     contributor_summaries = _directory_contributor_summaries(s, person_ids, activities)

@@ -8,7 +8,8 @@ import unicodedata
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypedDict
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import LargeBinary, and_, cast, or_, select
+from sqlalchemy.orm import load_only
 
 from backend import people_policy
 from backend.models import (
@@ -165,10 +166,85 @@ def _normalized(value: object) -> str:
     return _clean(value).casefold()
 
 
+def public_people() -> Select[Person]:
+    """Identity and canonical URL fields used by public people views."""
+    return select(Person).options(
+        load_only(Person.public_id, Person.public_slug, Person.display_name, Person.identity_quality, raiseload=True)
+    )
+
+
+def public_profiles() -> Select[PersonProfile]:
+    """Filter hidden profiles before reading profile text or links."""
+    return (
+        select(PersonProfile)
+        .options(
+            load_only(
+                PersonProfile.bio,
+                PersonProfile.avatar_url,
+                PersonProfile.website_url,
+                PersonProfile.location,
+                PersonProfile.links,
+                PersonProfile.visibility,
+                raiseload=True,
+            )
+        )
+        .where(PersonProfile.visibility == "public", cast(PersonProfile.visibility, LargeBinary) == b"public")
+    )
+
+
+def public_activities() -> Select[PersonActivitySummary]:
+    """Fields consumed by activity_payload and the contributor summary."""
+    return select(PersonActivitySummary).options(
+        load_only(
+            PersonActivitySummary.activity_status,
+            PersonActivitySummary.contribution_count,
+            PersonActivitySummary.recent_contribution_count,
+            PersonActivitySummary.related_tool_count,
+            PersonActivitySummary.verified_tool_count,
+            PersonActivitySummary.last_contribution_at,
+            PersonActivitySummary.computed_at,
+            raiseload=True,
+        )
+    )
+
+
+def public_relationships() -> Select[ToolPersonRelationship]:
+    """Select grouping keys and the visible relationship fields."""
+    return select(ToolPersonRelationship).options(
+        load_only(
+            ToolPersonRelationship.tool_name,
+            ToolPersonRelationship.person_id,
+            ToolPersonRelationship.relationship_type,
+            ToolPersonRelationship.verification_status,
+            ToolPersonRelationship.confidence,
+            ToolPersonRelationship.evidence_count,
+            ToolPersonRelationship.toolhub_canonical,
+            raiseload=True,
+        )
+    )
+
+
 def current_public_evidence(checked_at: datetime) -> Select[ToolRelationshipEvidence]:
     """Return current public evidence in stable display order, scoped further by each reader."""
     return (
         select(ToolRelationshipEvidence)
+        .options(
+            load_only(
+                ToolRelationshipEvidence.tool_name,
+                ToolRelationshipEvidence.person_id,
+                ToolRelationshipEvidence.relationship_type,
+                ToolRelationshipEvidence.source,
+                ToolRelationshipEvidence.method,
+                ToolRelationshipEvidence.observed_name,
+                ToolRelationshipEvidence.verification_status,
+                ToolRelationshipEvidence.confidence,
+                ToolRelationshipEvidence.evidence_url,
+                ToolRelationshipEvidence.checked_at,
+                ToolRelationshipEvidence.expires_at,
+                ToolRelationshipEvidence.evidence_key,
+                raiseload=True,
+            )
+        )
         .where(
             ToolRelationshipEvidence.relationship_type.in_(PUBLIC_ROLES),
             ToolRelationshipEvidence.withdrawn_at.is_(None),
@@ -229,6 +305,61 @@ def unique_public_handle_owners(
     return {label: next(iter(person_ids)) for label, person_ids in owners.items() if len(person_ids) == 1}
 
 
+def _handle_labels(s: Session, person_ids: set[int]) -> set[str]:
+    return set(
+        s.scalars(
+            select(PersonIdentifier.normalized_value).where(
+                PersonIdentifier.person_id.in_(person_ids),
+                PersonIdentifier.namespace.in_(PUBLIC_HANDLE_NAMESPACES),
+                PersonIdentifier.is_current.is_(True),
+            )
+        )
+    )
+
+
+def _candidate_evidence(checked_at: datetime, *, summary_only: bool) -> Select[UnresolvedAttributionEvidence]:
+    detail = (
+        ()
+        if summary_only
+        else (
+            UnresolvedAttributionEvidence.source,
+            UnresolvedAttributionEvidence.method,
+            UnresolvedAttributionEvidence.observed_label,
+            UnresolvedAttributionEvidence.checked_at,
+            UnresolvedAttributionEvidence.expires_at,
+        )
+    )
+    return (
+        select(UnresolvedAttributionEvidence)
+        .options(
+            load_only(
+                UnresolvedAttributionEvidence.normalized_label,
+                UnresolvedAttributionEvidence.tool_name,
+                UnresolvedAttributionEvidence.relationship_type,
+                UnresolvedAttributionEvidence.confidence,
+                *detail,
+                raiseload=True,
+            )
+        )
+        .where(
+            _current_unresolved_clause(checked_at=checked_at),
+            UnresolvedAttributionEvidence.relationship_type.in_(PUBLIC_ROLES),
+        )
+    )
+
+
+def person_candidates(s: Session, person_id: int, checked_at: datetime) -> Select[UnresolvedAttributionEvidence]:
+    """Resolve the public handles once, before counting and paging candidate tools."""
+    owners = unique_public_handle_owners(s, _handle_labels(s, {person_id}))
+    labels = [label for label, owner in owners.items() if owner == person_id]
+    # Keep the indexed lookup and the exact Python dictionary membership check
+    # even when the database compares strings accent- or case-insensitively.
+    label = UnresolvedAttributionEvidence.normalized_label
+    return _candidate_evidence(checked_at, summary_only=False).where(
+        label.in_(labels), cast(label, LargeBinary).in_([value.encode() for value in labels])
+    )
+
+
 def _current_candidate_attributions(
     s: Session,
     *,
@@ -245,22 +376,10 @@ def _current_candidate_attributions(
     now = checked_at or utcnow()
     labels_for_people: set[str] | None = None
     if person_ids is not None:
-        identifier_rows = list(
-            s.execute(
-                select(PersonIdentifier.normalized_value).where(
-                    PersonIdentifier.person_id.in_(person_ids or {-1}),
-                    PersonIdentifier.namespace.in_(PUBLIC_HANDLE_NAMESPACES),
-                    PersonIdentifier.is_current.is_(True),
-                )
-            ).scalars()
-        )
-        labels_for_people = set(identifier_rows)
+        labels_for_people = _handle_labels(s, person_ids)
         if not labels_for_people:
             return []
-    statement = select(UnresolvedAttributionEvidence).where(
-        _current_unresolved_clause(checked_at=now),
-        UnresolvedAttributionEvidence.relationship_type.in_(PUBLIC_ROLES),
-    )
+    statement = _candidate_evidence(now, summary_only=person_ids is not None)
     if tool_name:
         statement = statement.where(UnresolvedAttributionEvidence.tool_name == tool_name)
     if labels_for_people is not None:
@@ -291,10 +410,15 @@ def activity_payload(row: PersonActivitySummary | None) -> dict[str, object]:
 def _identifiers_by_person(s: Session, person_ids: set[int]) -> dict[int, list[dict[str, object]]]:
     result: dict[int, list[dict[str, object]]] = {}
     rows = s.execute(
-        select(PersonIdentifier)
+        select(
+            PersonIdentifier.person_id,
+            PersonIdentifier.namespace,
+            PersonIdentifier.value,
+            PersonIdentifier.identifier_kind,
+        )
         .where(PersonIdentifier.person_id.in_(person_ids or {-1}), PersonIdentifier.is_current.is_(True))
         .order_by(PersonIdentifier.namespace, PersonIdentifier.value)
-    ).scalars()
+    )
     for row in rows:
         result.setdefault(row.person_id, []).append(
             {"namespace": row.namespace, "value": row.value, "kind": row.identifier_kind}

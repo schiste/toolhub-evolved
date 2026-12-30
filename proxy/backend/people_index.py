@@ -16,7 +16,8 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard, TypeVar
 from uuid import uuid4
 
-from sqlalchemy import NotNullable, func, or_, select
+from sqlalchemy import LargeBinary, NotNullable, cast, func, or_, select
+from sqlalchemy.orm import load_only
 
 from backend import paging, people_directory, people_policy, people_read, sync
 from backend.models import (
@@ -1538,6 +1539,7 @@ def public_profiles_for_wiki_usernames(s: Session, usernames: set[str]) -> dict[
         return {}
     statement = (
         select(PersonIdentifier.normalized_value, Person)
+        .options(load_only(Person.public_id, Person.public_slug, Person.display_name, raiseload=True))
         .join(Person, Person.id == PersonIdentifier.person_id)
         .where(
             PersonIdentifier.namespace == NS_WIKI_USERNAME,
@@ -1676,7 +1678,6 @@ def search_unresolved_attributions(
             func.min(UnresolvedAttributionEvidence.observed_label).label("label"),
             func.count(UnresolvedAttributionEvidence.id).label("attribution_count"),
             func.count(func.distinct(UnresolvedAttributionEvidence.tool_name)).label("tool_count"),
-            func.count(UnresolvedAttributionEvidence.id).label("evidence_count"),
             func.max(UnresolvedAttributionEvidence.confidence).label("best_confidence"),
         )
         .where(
@@ -1700,7 +1701,14 @@ def search_unresolved_attributions(
         statement = statement.where(UnresolvedAttributionEvidence.normalized_label.like(f"%{clean_query.casefold()}%"))
     if clean_tool:
         statement = statement.where(UnresolvedAttributionEvidence.tool_name == clean_tool)
-    total = int(s.scalar(select(func.count()).select_from(statement.order_by(None).subquery())) or 0)
+    total = int(
+        s.scalar(
+            select(func.count()).select_from(
+                statement.with_only_columns(UnresolvedAttributionEvidence.normalized_label).order_by(None).subquery()
+            )
+        )
+        or 0
+    )
     safe_page = max(1, search.page)
     safe_page_size = max(1, min(search.page_size, paging.MAX_PAGE_SIZE))
     rows = list(s.execute(statement.offset((safe_page - 1) * safe_page_size).limit(safe_page_size)).all())
@@ -1717,7 +1725,7 @@ def search_unresolved_attributions(
             "identityStatus": "unresolved_attribution",
             "attributionCount": row.attribution_count,
             "toolCount": row.tool_count,
-            "evidenceCount": row.evidence_count or 0,
+            "evidenceCount": row.attribution_count or 0,
             "bestConfidence": row.best_confidence or 0,
             "relationshipTypes": list(
                 dict.fromkeys(item["type"] for item in relationship_breakdown.get(row.normalized_label, []))
@@ -1750,15 +1758,13 @@ def resolve_legacy_handle(s: Session, query: str, *, attribution_context: bool =
     normalized = _normalized(clean_query)
     if not normalized:
         return {"status": "not_found", "query": clean_query, "matchType": "none", "candidates": []}
-    handle_rows = list(
-        s.execute(
-            select(PersonIdentifier).where(
-                PersonIdentifier.namespace.in_(PUBLIC_HANDLE_NAMESPACES),
-                PersonIdentifier.normalized_value == normalized,
-                PersonIdentifier.is_current.is_(True),
-            )
-        ).scalars()
-    )
+    handle_rows = s.execute(
+        select(PersonIdentifier.person_id, PersonIdentifier.namespace).where(
+            PersonIdentifier.namespace.in_(PUBLIC_HANDLE_NAMESPACES),
+            PersonIdentifier.normalized_value == normalized,
+            PersonIdentifier.is_current.is_(True),
+        )
+    ).all()
     handle_person_ids = public_identity_ids(s, {row.person_id for row in handle_rows})
     matched_namespaces: dict[int, set[str]] = {}
     for row in handle_rows:
@@ -1776,24 +1782,19 @@ def resolve_legacy_handle(s: Session, query: str, *, attribution_context: bool =
 
     people = list(
         s.execute(
-            select(Person).where(Person.id.in_(candidate_ids or {-1})).order_by(Person.display_name, Person.public_id)
+            people_read.public_people()
+            .where(Person.id.in_(candidate_ids))
+            .order_by(Person.display_name, Person.public_id)
         ).scalars()
     )
     identifiers = _identifiers_by_person(s, candidate_ids)
     profiles = {
         row.person_id: row
-        for row in s.execute(
-            select(PersonProfile).where(
-                PersonProfile.person_id.in_(candidate_ids or {-1}),
-                PersonProfile.visibility == "public",
-            )
-        ).scalars()
+        for row in s.scalars(people_read.public_profiles().where(PersonProfile.person_id.in_(candidate_ids)))
     }
     activities = {
         row.person_id: row
-        for row in s.execute(
-            select(PersonActivitySummary).where(PersonActivitySummary.person_id.in_(candidate_ids or {-1}))
-        ).scalars()
+        for row in s.scalars(people_read.public_activities().where(PersonActivitySummary.person_id.in_(candidate_ids)))
     }
     candidates = [
         _person_base_payload(person, identifiers.get(person.id, []), profiles.get(person.id), activities.get(person.id))
@@ -1904,7 +1905,7 @@ def public_people_summary(s: Session, tool_name: str) -> _ToolSummary:
     checked_at = utcnow()
     relationships = list(
         s.execute(
-            select(ToolPersonRelationship)
+            people_read.public_relationships()
             .where(
                 ToolPersonRelationship.tool_name == clean_tool,
                 ToolPersonRelationship.relationship_type.in_(PUBLIC_ROLES),
@@ -1920,17 +1921,15 @@ def public_people_summary(s: Session, tool_name: str) -> _ToolSummary:
     )
     all_person_ids = {row.person_id for row in relationships} | {person_id for _, person_id in candidate_attributions}
     person_ids = public_identity_ids(s, all_person_ids)
-    people = {row.id: row for row in s.execute(select(Person).where(Person.id.in_(person_ids or {-1}))).scalars()}
+    people = {row.id: row for row in s.scalars(people_read.public_people().where(Person.id.in_(person_ids)))}
     identifiers = _identifiers_by_person(s, person_ids)
     profiles = {
         row.person_id: row
-        for row in s.execute(select(PersonProfile).where(PersonProfile.person_id.in_(person_ids or {-1}))).scalars()
+        for row in s.scalars(people_read.public_profiles().where(PersonProfile.person_id.in_(person_ids)))
     }
     activities = {
         row.person_id: row
-        for row in s.execute(
-            select(PersonActivitySummary).where(PersonActivitySummary.person_id.in_(person_ids or {-1}))
-        ).scalars()
+        for row in s.scalars(people_read.public_activities().where(PersonActivitySummary.person_id.in_(person_ids)))
     }
     evidence = list(
         s.execute(
@@ -2075,7 +2074,7 @@ def person_detail(
 ) -> dict[str, object] | None:
     reference = _clean(person_reference, 96)
     person = s.execute(
-        select(Person).where(
+        people_read.public_people().where(
             or_(
                 Person.public_id == reference,
                 func.lower(Person.public_slug) == reference.casefold(),
@@ -2089,26 +2088,25 @@ def person_detail(
     page_size = max(1, min(requested.page_size, 50))
     checked_at = utcnow()
     identifiers = _identifiers_by_person(s, {person.id}).get(person.id, [])
-    profile = s.get(PersonProfile, person.id)
-    activity = s.get(PersonActivitySummary, person.id)
-    relationship_names_statement = (
-        select(ToolPersonRelationship.tool_name)
+    profile = s.scalar(people_read.public_profiles().where(PersonProfile.person_id == person.id))
+    activity = s.scalar(people_read.public_activities().where(PersonActivitySummary.person_id == person.id))
+    candidates = people_read.person_candidates(s, person.id, checked_at)
+    resolved_name = ToolPersonRelationship.tool_name
+    candidate_name = UnresolvedAttributionEvidence.tool_name
+    # Compare UTF-8 bytes for the same distinct names and ordering as sorted(set(...)),
+    # including on case-insensitive MySQL installations.
+    names = (
+        select(resolved_name, cast(resolved_name, LargeBinary).label("sort_key"))
         .where(
             ToolPersonRelationship.person_id == person.id,
             ToolPersonRelationship.relationship_type.in_(PUBLIC_ROLES),
             _current_relationship_clause(checked_at=checked_at),
         )
-        .group_by(ToolPersonRelationship.tool_name)
+        .group_by(resolved_name)
+        .union(candidates.with_only_columns(candidate_name, cast(candidate_name, LargeBinary)))
+        .subquery()
     )
-    candidate_attributions = _current_candidate_attributions(
-        s,
-        person_ids={person.id},
-        checked_at=checked_at,
-    )
-    all_tool_names = sorted(
-        set(s.execute(relationship_names_statement).scalars()) | {row.tool_name for row, _ in candidate_attributions}
-    )
-    tool_count = len(all_tool_names)
+    tool_count = int(s.scalar(select(func.count()).select_from(names)) or 0)
     verified_tool_count = int(
         s.scalar(
             select(func.count(func.distinct(ToolPersonRelationship.tool_name))).where(
@@ -2121,10 +2119,12 @@ def person_detail(
     )
     page_count = max(1, (tool_count + page_size - 1) // page_size)
     page = min(requested_page, page_count)
-    tool_names = all_tool_names[(page - 1) * page_size : page * page_size]
+    tool_names: list[str] = list(
+        s.scalars(select(names.c.tool_name).order_by(names.c.sort_key).offset((page - 1) * page_size).limit(page_size))
+    )
     relationships = list(
         s.execute(
-            select(ToolPersonRelationship)
+            people_read.public_relationships()
             .where(
                 ToolPersonRelationship.person_id == person.id,
                 ToolPersonRelationship.tool_name.in_(tool_names or {""}),
@@ -2156,29 +2156,37 @@ def person_detail(
         )
     relationship_keys = {(row.tool_name, row.relationship_type) for row in relationships}
     candidate_by_key: dict[tuple[str, str], list[UnresolvedAttributionEvidence]] = {}
-    for attribution, _ in candidate_attributions:
+    for attribution in s.scalars(candidates.where(candidate_name.in_(tool_names))):
         key = (attribution.tool_name, attribution.relationship_type)
         if attribution.tool_name in tool_names and key not in relationship_keys:
             candidate_by_key.setdefault(key, []).append(attribution)
-    for (tool_name, relationship_type), candidates in candidate_by_key.items():
+    for (tool_name, relationship_type), supporting in candidate_by_key.items():
         roles_by_tool.setdefault(tool_name, []).append(
-            _candidate_relationship_payload(person, relationship_type, candidates)
+            _candidate_relationship_payload(person, relationship_type, supporting)
         )
     canonical_by_name = {
         row.tool_name: row
         for row in s.execute(
-            select(CanonicalToolCache).where(CanonicalToolCache.tool_name.in_(tool_names or {""}))
+            select(CanonicalToolCache)
+            .options(load_only(CanonicalToolCache.tool_name, CanonicalToolCache.record, raiseload=True))
+            .where(CanonicalToolCache.tool_name.in_(tool_names or {""}))
         ).scalars()
     }
     projections_by_name = {
         row.tool_name: row
         for row in s.execute(
-            select(CatalogToolProjection).where(CatalogToolProjection.tool_name.in_(tool_names or {""}))
+            select(CatalogToolProjection)
+            .options(load_only(CatalogToolProjection.tool_name, CatalogToolProjection.effective_record, raiseload=True))
+            .where(CatalogToolProjection.tool_name.in_(tool_names or {""}))
         ).scalars()
     }
     assets_by_name = {
         row.tool_name: row
-        for row in s.execute(select(ToolAssetCache).where(ToolAssetCache.tool_name.in_(tool_names or {""}))).scalars()
+        for row in s.execute(
+            select(ToolAssetCache)
+            .options(load_only(ToolAssetCache.tool_name, ToolAssetCache.status, raiseload=True))
+            .where(ToolAssetCache.tool_name.in_(tool_names or {""}))
+        ).scalars()
     }
     tools = []
     for name in tool_names:
