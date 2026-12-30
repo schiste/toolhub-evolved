@@ -9,3 +9,4 @@
 {"module":"tests.unit.graph-layout-worker.test","symbol":"seededNodes","kind":"function","node_id":"function:schiste/toolhub-evolved:iyq4yao4lv6lfe3o47ivtcie6e","file":"tests/unit/graph-layout-worker.test.mjs"}
 {"module":"tests.unit.graph-layout-worker.test","symbol":"simulate","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:76whyteq7h6rxago4k46ywvnzq","file":"tests/unit/graph-layout-worker.test.mjs"}
 {"module":"tests.unit.graph-layout-worker.test","symbol":"test","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4fbr7d5sxu4nptlizmtn32rswm","file":"tests/unit/graph-layout-worker.test.mjs"}
+{"module":"tests.unit.graph-layout-worker.test","symbol":"vi","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:b27ap33us2hrbfrrp7m26rxf2a","file":"tests/unit/graph-layout-worker.test.mjs"}
