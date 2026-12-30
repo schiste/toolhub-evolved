@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
 from threading import Lock
+from typing import NamedTuple
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.util import was_deleted
@@ -139,7 +140,16 @@ def _iso(value: datetime | None) -> str:
     return value.isoformat(timespec="seconds") + "Z" if value is not None else ""
 
 
-def _cache_meta(row: ToolSummaryCache, status: str) -> dict[str, str]:
+class _ServableSummary(NamedTuple):
+    tool_name: str
+    summary: dict[str, object]
+    computed_at: datetime
+    expires_at: datetime
+    stale_until: datetime
+    last_error: bool
+
+
+def _cache_meta(row: ToolSummaryCache | _ServableSummary, status: str) -> dict[str, str]:
     """Return frontend-safe freshness metadata for one cached summary."""
     return {
         "status": status,
@@ -149,20 +159,6 @@ def _cache_meta(row: ToolSummaryCache, status: str) -> dict[str, str]:
         # Older rows may contain SQL or parameters from raw driver errors.
         "lastError": REFRESH_FAILED if row.last_error else "",
     }
-
-
-def _fresh_payload(row: ToolSummaryCache, now: datetime) -> tuple[dict[str, object], dict[str, str]] | None:
-    """Return a fresh cached payload when the row has not expired."""
-    if now >= row.expires_at:
-        return None
-    return dict(row.summary), _cache_meta(row, "hit")
-
-
-def _stale_payload(row: ToolSummaryCache, now: datetime) -> tuple[dict[str, object], dict[str, str]] | None:
-    """Return a stale-but-servable cached payload when it is inside the stale window."""
-    if now >= row.stale_until:
-        return None
-    return dict(row.summary), _cache_meta(row, "stale")
 
 
 def _store(
@@ -224,10 +220,22 @@ def _build_and_store(
     return dict(summary), _cache_meta(stored, "miss")
 
 
-def _rows_by_name(s: Session, names: tuple[str, ...]) -> dict[str, ToolSummaryCache]:
-    """Load cache rows for the requested names."""
-    rows = s.execute(select(ToolSummaryCache).where(ToolSummaryCache.tool_name.in_(names))).scalars()
-    return {row.tool_name: row for row in rows}
+def _rows_by_name(s: Session, names: tuple[str, ...], now: datetime) -> dict[str, _ServableSummary]:
+    """Only materialize summaries that readers can see, with a flag for private errors."""
+    rows = s.execute(
+        select(
+            ToolSummaryCache.tool_name,
+            ToolSummaryCache.summary,
+            ToolSummaryCache.computed_at,
+            ToolSummaryCache.expires_at,
+            ToolSummaryCache.stale_until,
+            func.coalesce(func.length(ToolSummaryCache.last_error), 0) > 0,
+        ).where(
+            ToolSummaryCache.tool_name.in_(names),
+            or_(ToolSummaryCache.expires_at > now, ToolSummaryCache.stale_until > now),
+        )
+    )
+    return {row.tool_name: _ServableSummary._make(row) for row in rows}
 
 
 def summaries_for(
@@ -255,7 +263,7 @@ def summaries_for(
     pending_names: list[str] = []
     now = utcnow()
     with db.session_scope() as s:
-        rows = _rows_by_name(s, ordered_names)
+        rows = _rows_by_name(s, ordered_names, now)
         results: dict[str, dict[str, object]] = {}
         cache_meta: dict[str, dict[str, str]] = {}
         for name in ordered_names:
@@ -264,21 +272,11 @@ def summaries_for(
                 cache_meta[name] = {"status": "pending"}
                 pending_names.append(name)
                 continue
-            fresh = _fresh_payload(row, now)
-            if fresh is not None:
-                payload, cache_meta[name] = fresh
-                results[name] = project(payload, view)
-                continue
-            stale = _stale_payload(row, now)
-            if stale is not None:
-                payload, cache_meta[name] = stale
-                results[name] = project(payload, view)
+            stale = now >= row.expires_at
+            results[name] = project(dict(row.summary), view)
+            cache_meta[name] = _cache_meta(row, "stale" if stale else "hit")
+            if stale:
                 pending_names.append(name)
-                continue
-            # Past stale_until: the body is no longer servable, but the row is
-            # still the build target, so rebuild it rather than reporting a hit.
-            cache_meta[name] = {"status": "pending"}
-            pending_names.append(name)
 
     if refresh_stale and pending_names:
         queue_refresh(pending_names, build_summary)

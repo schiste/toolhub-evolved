@@ -19,6 +19,7 @@ from urllib.parse import unquote, urlparse
 
 from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import load_only
 
 from backend import catalog_facets, db, json_boundary, reconciliation_queue
 from backend.api_cache import DETAIL_FRESH_SECONDS, SEARCH_FRESH_SECONDS, STALE_IF_ERROR_SECONDS
@@ -793,6 +794,21 @@ def backfill_status_flags(*, batch_size: int = 500, strict: bool = False) -> int
             return filled
 
 
+# Keep full public records, but leave card JSON and SQL ranking columns in the database.
+_PAYLOAD_FIELDS = load_only(
+    CanonicalToolCache.tool_name,
+    CanonicalToolCache.record,
+    CanonicalToolCache.source_url,
+    CanonicalToolCache.source,
+    CanonicalToolCache.sync_status,
+    CanonicalToolCache.fetched_at,
+    CanonicalToolCache.expires_at,
+    CanonicalToolCache.stale_until,
+    CanonicalToolCache.last_error,
+    raiseload=True,
+)
+
+
 def _payload(row: CanonicalToolCache) -> dict[str, object]:
     return {
         "toolName": row.tool_name,
@@ -822,7 +838,9 @@ def tools_by_name(names: list[str]) -> dict[str, dict[str, object]]:
         return {}
     with db.session_scope() as s:
         rows = list(
-            s.execute(select(CanonicalToolCache).where(CanonicalToolCache.tool_name.in_(clean_names))).scalars()
+            s.execute(
+                select(CanonicalToolCache).options(_PAYLOAD_FIELDS).where(CanonicalToolCache.tool_name.in_(clean_names))
+            ).scalars()
         )
     return {row.tool_name: _payload(row) for row in rows}
 
@@ -851,7 +869,7 @@ def search(
     """
     predicate = search_predicate(query)
     capped = max(1, min(MAX_SEARCH_RESULTS, int(limit or MAX_SEARCH_RESULTS)))
-    population = select(CanonicalToolCache) if include_archived else catalog_facets.default_population()
+    population = catalog_facets.complete_population() if include_archived else catalog_facets.default_population()
     # Relevance when there is something to be relevant to; the newest rows
     # first when there is not, which is what a browse without a query wants.
     statement = (
@@ -865,7 +883,7 @@ def search(
     if predicate is not None:
         statement = statement.where(predicate)
     with db.session_scope() as s:
-        rows = list(s.execute(statement.limit(capped)).scalars())
+        rows = list(s.execute(statement.options(_PAYLOAD_FIELDS).limit(capped)).scalars())
     return [_payload(row) for row in rows]
 
 
@@ -876,6 +894,7 @@ def records(*, limit: int = MAX_RECORD_RESULTS) -> list[dict[str, object]]:
         rows = list(
             s.execute(
                 select(CanonicalToolCache)
+                .options(_PAYLOAD_FIELDS)
                 .order_by(CanonicalToolCache.fetched_at.desc(), CanonicalToolCache.tool_name)
                 .limit(capped)
             ).scalars()

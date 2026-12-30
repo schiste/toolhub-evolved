@@ -8,10 +8,10 @@ from datetime import datetime, timedelta
 from hashlib import sha256
 from urllib.parse import unquote, urlparse
 
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, delete, false, or_, select, update
 from sqlalchemy.engine import CursorResult
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 from sqlalchemy.sql.elements import ColumnElement
 
 from backend import db, mutation_lease
@@ -163,29 +163,33 @@ def cache_control(url: str, *, stale: bool = False) -> str:
     return f"public, max-age={max_age}, stale-if-error={policy.stale_if_error_seconds}"
 
 
+_RESPONSE_FIELDS = load_only(
+    ApiCache.url,
+    ApiCache.status,
+    ApiCache.content_type,
+    ApiCache.body,
+    ApiCache.expires_at,
+    ApiCache.etag,
+    ApiCache.last_modified,
+    raiseload=True,
+)
+
+
 def get(url: str, *, allow_stale: bool = False) -> CachedResponse | None:
     """Return a fresh cache hit, or a stale hit when explicitly allowed."""
     now = utcnow()
     try:
         with db.session_scope() as s:
-            row = s.get(ApiCache, _key(url))
-            if row is None:
-                return None
-            if row.expires_at > now:
-                stale = False
-            elif allow_stale and row.stale_until > now:
-                stale = True
-            else:
-                return None
-            return CachedResponse(
-                url=row.url,
-                status=row.status,
-                content_type=row.content_type,
-                body=bytes(row.body),
-                stale=stale,
-                etag=row.etag,
-                last_modified=row.last_modified,
+            # Reject ineligible responses before transferring their potentially large bodies.
+            row: ApiCache | None = s.scalar(
+                select(ApiCache)
+                .options(_RESPONSE_FIELDS)
+                .where(
+                    ApiCache.url_hash == _key(url),
+                    or_(ApiCache.expires_at > now, ApiCache.stale_until > now if allow_stale else false()),
+                )
             )
+            return _detached(row, stale=row.expires_at <= now) if row is not None else None
     except SQLAlchemyError:
         report_failure("api_cache.get")
         return None
@@ -213,7 +217,7 @@ def get_local(url: str) -> CachedResponse | None:
     """
     try:
         with db.session_scope() as s:
-            row = s.get(ApiCache, _key(url))
+            row = s.scalar(select(ApiCache).options(_RESPONSE_FIELDS).where(ApiCache.url_hash == _key(url)))
             return _detached(row, stale=row.expires_at <= utcnow()) if row is not None else None
     except SQLAlchemyError:
         report_failure("api_cache.get_local")
@@ -232,6 +236,7 @@ def responses_for_path(path: str, *, strict: bool = False) -> list[CachedRespons
             rows = list(
                 s.execute(
                     select(ApiCache)
+                    .options(_RESPONSE_FIELDS)
                     .where(ApiCache.path == normalized)
                     .order_by(ApiCache.fetched_at.desc(), ApiCache.url)
                 ).scalars()
