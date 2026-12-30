@@ -24,7 +24,8 @@ import digest_audit  # noqa: E402
 import digest_deliver  # noqa: E402
 import digest_publish  # noqa: E402
 import digest_regenerate  # noqa: E402
-from backend import db, digest_delivery, digests, wikimedia_delivery  # noqa: E402
+from backend import db, digest_delivery, digest_lifecycle, digests, wikimedia_delivery  # noqa: E402
+from backend.lifecycle import InvalidStateTransitionError  # noqa: E402
 from backend.models import (  # noqa: E402
     DigestDelivery,
     CanonicalToolCache,
@@ -2416,7 +2417,9 @@ def _delivery_subscription(monkeypatch, *, active=True):
         )
         session.add(subscription)
         session.flush()
-        delivery = DigestDelivery(edition_id=published.id, subscription_id=subscription.id)
+        delivery = DigestDelivery(
+            edition_id=published.id, subscription_id=subscription.id, next_attempt_at=published.period_end
+        )
         session.add(delivery)
         session.flush()
         return published.id, subscription.id, delivery.id
@@ -2454,7 +2457,7 @@ def test_digest_delivery_identity_resolution_failures(monkeypatch):
         )
 
 
-def test_digest_delivery_failure_terminal_cancelled_and_skipped_paths(monkeypatch):
+def test_digest_delivery_failure_terminal_and_skipped_paths(monkeypatch):
     now = datetime(2026, 8, 13)
     assert digest_delivery._record_failure(999, 999, ValueError("missing"), now) == "skipped"
 
@@ -2463,12 +2466,24 @@ def test_digest_delivery_failure_terminal_cancelled_and_skipped_paths(monkeypatc
         session.get(DigestDelivery, delivery_id).attempts = digest_delivery.MAX_ATTEMPTS - 1
     assert digest_delivery._record_failure(delivery_id, subscription_id, ValueError("terminal"), now) == "failed"
     recipient_error = WikimediaAPIError("nowikiemail", "disabled", permanent=True)
-    assert digest_delivery._record_failure(delivery_id, 999, recipient_error, now) == "suspended"
-
+    assert digest_delivery._record_failure(delivery_id, subscription_id, recipient_error, now) == "skipped"
     assert digest_delivery._deliver_one(999, FakeWiki(), _identity_provider(), {}, now) == "skipped"
     with db.session_scope() as session:
-        session.get(DigestSubscription, subscription_id).active = False
-        session.get(DigestDelivery, delivery_id).status = "pending"
+        assert session.get(DigestSubscription, subscription_id).active
+        assert session.get(DigestDelivery, delivery_id).status == "failed"
+
+
+def test_digest_delivery_rejects_mismatched_recipient(monkeypatch):
+    _, subscription_id, delivery_id = _delivery_subscription(monkeypatch)
+    with pytest.raises(InvalidStateTransitionError, match="subscription"):
+        digest_delivery._record_failure(delivery_id, subscription_id + 1, ValueError(), datetime(2026, 8, 13))
+    with db.session_scope() as session:
+        assert session.get(DigestDelivery, delivery_id).attempts == 0
+
+
+def test_digest_delivery_cancels_inactive_subscription(monkeypatch):
+    now = datetime(2026, 8, 13)
+    _, _, delivery_id = _delivery_subscription(monkeypatch, active=False)
     assert digest_delivery._deliver_one(
         delivery_id, FakeWiki(), _identity_provider(), {}, now
     ) == "cancelled"
@@ -2499,7 +2514,9 @@ def test_digest_delivery_handles_rows_deleted_after_external_success(monkeypatch
     ) == "delivered"
 
     with db.session_scope() as session:
-        replacement = DigestDelivery(edition_id=edition_id, subscription_id=subscription_id)
+        replacement = DigestDelivery(
+            edition_id=edition_id, subscription_id=subscription_id, next_attempt_at=datetime(2026, 8, 13)
+        )
         session.add(replacement)
         session.flush()
         replacement_id = replacement.id
@@ -2666,3 +2683,135 @@ def test_digest_archive_and_detail_keep_status_and_error_body_together():
     missing = client.get("/v1/digests/daily/2000-01-01/")
     assert missing.status_code == 404
     assert missing.get_json() == {"error": "digest edition not found"}
+
+
+@pytest.mark.parametrize("status", ["website_only", "out_of_scope", "publication_blocked"])
+def test_digest_cannot_publish_ineligible_edition(monkeypatch, status):
+    edition = _generated_edition(monkeypatch)
+    with db.session_scope() as session:
+        session.get(DigestEdition, edition.id).status = status
+    with pytest.raises(InvalidStateTransitionError):
+        digests.publish_edition(edition.id, client=object())
+
+
+@pytest.mark.parametrize("late_failure", [True, False])
+def test_digest_publication_first_success_is_immutable(monkeypatch, late_failure):
+    monkeypatch.setenv("DIGEST_META_BASE_TITLE", "Toolhub/Digest")
+    edition = _generated_edition(monkeypatch)
+
+    class RacingWiki(FakeWiki):
+        def page_source(self, *_args):
+            digests.publish_edition(edition.id, client=FakeWiki())
+            if late_failure:
+                raise OSError("offline")
+            return digests.edition_marker(edition), "92"
+
+    if late_failure:
+        with pytest.raises(OSError, match="offline"):
+            digests.publish_edition(edition.id, client=RacingWiki())
+    else:
+        assert digests.publish_edition(edition.id, client=RacingWiki()).meta_revision_id == "42"
+    with db.session_scope() as session:
+        saved = session.get(DigestEdition, edition.id)
+        assert saved.status == "published" and saved.meta_revision_id == "42"
+        assert saved.last_error is None
+
+
+@pytest.mark.parametrize("status", ["delivered", "failed", "cancelled", "suspended", "retry"])
+def test_digest_dispatch_skips_terminal_and_not_due(monkeypatch, status):
+    _, _, delivery_id = _delivery_subscription(monkeypatch)
+    now = datetime(2026, 8, 13)
+    with db.session_scope() as session:
+        delivery = session.get(DigestDelivery, delivery_id)
+        delivery.status = status
+        delivery.next_attempt_at = now + timedelta(hours=int(status == "retry"))
+    assert digest_delivery._deliver_one(delivery_id, object(), object(), {}, now) == "skipped"
+
+
+@pytest.mark.parametrize("outcome", ["suspended", "delivered", "cancelled", "retry"])
+def test_digest_stale_result_cannot_replace_newer_attempt(monkeypatch, outcome):
+    _, subscription_id, delivery_id = _delivery_subscription(monkeypatch)
+    now = datetime(2026, 8, 13)
+
+    def advance():
+        with db.session_scope() as session:
+            subscription = session.get(DigestSubscription, subscription_id)
+            subscription.last_error = "keep"
+            if outcome == "cancelled":
+                subscription.active = False
+            row = session.get(DigestDelivery, delivery_id)
+            row.status = "retry" if outcome == "retry" else "delivered"
+            row.attempts = 2
+
+    class RacingWiki(FakeWiki):
+        def user_identity_matches(self, *_args):
+            if outcome == "cancelled":
+                advance()
+            return True
+
+        def email_user(self, *_args):
+            advance()
+            if outcome == "suspended":
+                raise WikimediaAPIError("nowikiemail", "disabled", permanent=True)
+            return "success"
+
+    with db.session_scope() as session:
+        session.get(DigestDelivery, delivery_id).status = "retry"
+    assert digest_delivery._deliver_one(delivery_id, RacingWiki(), _identity_provider(), {}, now) == "skipped"
+    with db.session_scope() as session:
+        subscription = session.get(DigestSubscription, subscription_id)
+        assert subscription.active == (outcome != "cancelled")
+        assert subscription.last_error == "keep"
+        saved = session.get(DigestDelivery, delivery_id)
+        assert saved.status == ("retry" if outcome == "retry" else "delivered")
+        assert saved.attempts == 2
+
+
+def test_digest_transition_rejects_invalid_internal_writes():
+    with pytest.raises(InvalidStateTransitionError, match="publication outcome"):
+        digest_lifecycle.settle_publication(DigestEdition(status="validated"), "website_only")
+    with pytest.raises(InvalidStateTransitionError, match="delivered"):
+        digest_lifecycle.settle_delivery(DigestDelivery(status="delivered"), "retry")
+
+
+def test_digest_delivery_permanent_error_after_subscription_deletion(monkeypatch):
+    _, subscription_id, delivery_id = _delivery_subscription(monkeypatch)
+
+    class DeletedWiki(FakeWiki):
+        def email_user(self, *_args):
+            with db.session_scope() as session:
+                session.delete(session.get(DigestSubscription, subscription_id))
+            raise WikimediaAPIError("nowikiemail", "disabled", permanent=True)
+
+    result = digest_delivery._deliver_one(delivery_id, DeletedWiki(), _identity_provider(), {}, datetime(2026, 8, 13))
+    assert result == "suspended"
+
+
+def test_digest_publication_detects_delete_after_external_write(monkeypatch):
+    monkeypatch.setenv("DIGEST_META_BASE_TITLE", "Toolhub/Digest")
+    edition = _generated_edition(monkeypatch)
+
+    class DeleteWiki(FakeWiki):
+        def edit_page(self, *args, **kwargs):
+            result = super().edit_page(*args, **kwargs)
+            with db.session_scope() as session:
+                session.delete(session.get(DigestEdition, edition.id))
+            return result
+
+    with pytest.raises(ValueError, match="disappeared"):
+        digests.publish_edition(edition.id, client=DeleteWiki())
+
+
+def test_digest_rechecks_attempt_after_external_identity_lookup(monkeypatch):
+    _, _, delivery_id = _delivery_subscription(monkeypatch)
+
+    class SupersededWiki(FakeWiki):
+        def user_identity_matches(self, *_args):
+            with db.session_scope() as session:
+                session.get(DigestDelivery, delivery_id).status = "delivered"
+            return True
+
+    wiki = SupersededWiki()
+    result = digest_delivery._deliver_one(delivery_id, wiki, _identity_provider(), {}, datetime(2026, 8, 13))
+    assert result == "skipped"
+    assert not wiki.emails

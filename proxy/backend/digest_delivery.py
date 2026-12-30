@@ -11,6 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from backend import config, db
+from backend.digest_lifecycle import OPEN_DELIVERY_STATUSES, is_current_attempt, settle_delivery
 from backend.digest_presentation import edition_marker, public_base_url, wiki_plaintext
 from backend.models import DigestDelivery, DigestEdition, DigestSubscription, User, utcnow
 from backend.public_identity import WikimediaIdentity, WikimediaIdentityProvider
@@ -213,18 +214,19 @@ def _current_identity(
         return refreshed
 
 
-def _record_failure(delivery_id: int, subscription_id: int, exc: Exception, now: datetime) -> str:
+def _record_failure(
+    delivery_id: int, subscription_id: int, exc: Exception, now: datetime, *, expected: DigestDelivery | None = None
+) -> str:
     """Persist one delivery failure and return its stable outcome label."""
     recipient_failure = isinstance(exc, WikimediaAPIError) and exc.recipient_failure
     with db.session_scope() as session:
-        failed = session.get(DigestDelivery, delivery_id)
-        subscription = session.get(DigestSubscription, subscription_id)
-        if failed is None:
+        failed = session.get(DigestDelivery, delivery_id, with_for_update=True)
+        if failed is None or not is_current_attempt(failed, subscription_id, expected):
             return "skipped"
-        failed.attempts += 1
         failed.last_error = clean_error(str(exc))
         if recipient_failure:
-            failed.status = "suspended"
+            settle_delivery(failed, "suspended")
+            subscription = session.get(DigestSubscription, subscription_id)
             if subscription is not None:
                 subscription.active = False
                 subscription.last_error = failed.last_error
@@ -233,18 +235,34 @@ def _record_failure(delivery_id: int, subscription_id: int, exc: Exception, now:
                 .where(
                     DigestDelivery.subscription_id == subscription_id,
                     DigestDelivery.id != delivery_id,
-                    DigestDelivery.status.in_(("pending", "retry")),
+                    DigestDelivery.status.in_(OPEN_DELIVERY_STATUSES),
                 )
                 .values(status="cancelled", last_error="subscription disabled after permanent failure")
             )
             return "suspended"
-        if failed.attempts >= MAX_ATTEMPTS:
-            failed.status = "failed"
+        if failed.attempts + 1 >= MAX_ATTEMPTS:
+            settle_delivery(failed, "failed")
             return "failed"
-        failed.status = "retry"
+        settle_delivery(failed, "retry")
         delay_hours = min(MAX_RETRY_HOURS, 2 ** max(0, failed.attempts - 1))
         failed.next_attempt_at = now + timedelta(hours=delay_hours)
         return "retry"
+
+
+def _before_send(delivery: DigestDelivery, subscription: DigestSubscription, now: datetime) -> str | None:
+    """Identity verification does external reads during which an attempt may become obsolete."""
+    with db.session_scope() as session:
+        current = session.get(DigestDelivery, delivery.id, with_for_update=not subscription.active)
+        if (
+            current is None
+            or not is_current_attempt(current, subscription.id, delivery)
+            or current.next_attempt_at > now
+        ):
+            return "skipped"
+        if subscription.active:
+            return None
+        settle_delivery(current, "cancelled")
+        return "cancelled"
 
 
 def _deliver_one(
@@ -261,26 +279,24 @@ def _deliver_one(
         subscription = session.get(DigestSubscription, delivery.subscription_id) if delivery is not None else None
     if delivery is None or edition is None or subscription is None:
         return "skipped"
+    if delivery.status not in OPEN_DELIVERY_STATUSES or delivery.next_attempt_at > now:
+        return "skipped"
     try:
         if subscription.active:
             subscription = _current_identity(subscription.id, wiki, provider, identity_cache)
-        # Identity verification performs external reads. The subscription it
-        # reloads can already contain an opt-out made during that interval.
-        if not subscription.active:
-            with db.session_scope() as session:
-                stale = session.get(DigestDelivery, delivery_id)
-                if stale is not None:  # pragma: no branch - delete-mid-cancellation operator race
-                    stale.status = "cancelled"
-            return "cancelled"
+        outcome = _before_send(delivery, subscription, now)
+        if outcome is not None:
+            return outcome
         external_id = _deliver(edition, subscription, wiki)
     except (OSError, RuntimeError, ValueError, WikimediaAPIError) as exc:
-        return _record_failure(delivery_id, subscription.id, exc, now)
+        return _record_failure(delivery_id, subscription.id, exc, now, expected=delivery)
     with db.session_scope() as session:
-        completed = session.get(DigestDelivery, delivery_id)
+        completed = session.get(DigestDelivery, delivery_id, with_for_update=True)
         stored_subscription = session.get(DigestSubscription, subscription.id)
         if completed is not None:
-            completed.status = "delivered"
-            completed.attempts += 1
+            if not is_current_attempt(completed, subscription.id, delivery):
+                return "skipped"
+            settle_delivery(completed, "delivered")
             completed.external_id = external_id
             completed.delivered_at = utcnow()
             completed.last_error = None
@@ -302,7 +318,7 @@ def deliver_pending(
             session.execute(
                 select(DigestDelivery.id)
                 .where(
-                    DigestDelivery.status.in_(("pending", "retry")),
+                    DigestDelivery.status.in_(OPEN_DELIVERY_STATUSES),
                     DigestDelivery.next_attempt_at <= now,
                 )
                 .order_by(DigestDelivery.next_attempt_at, DigestDelivery.id)

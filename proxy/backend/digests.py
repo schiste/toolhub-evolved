@@ -16,6 +16,13 @@ import requests
 from sqlalchemy import delete, func, or_, select
 
 from backend import config, db, json_boundary, outbound, people_index, toolinfo_authors
+from backend.digest_lifecycle import (
+    PUBLICATION_BLOCKED_STATUS,
+    PUBLICATION_FAILED_STATUS,
+    RETRYABLE_PUBLICATION_STATUSES,
+    require_publishable,
+    settle_publication,
+)
 from backend.digest_presentation import edition_marker, public_base_url, wiki_plaintext
 from backend.http_headers import clean_header_value
 from backend.models import (
@@ -47,13 +54,7 @@ CADENCES = ("daily", "weekly", "monthly")
 DEFAULT_LANGUAGE = "en"
 WEBSITE_ONLY_STATUS = "website_only"
 OUT_OF_SCOPE_STATUS = "out_of_scope"
-PUBLICATION_FAILED_STATUS = "publication_failed"
-# Meta refused this edition's text outright rather than failing to receive it. The
-# transient status is retried on every publish pass, so a permanent refusal parked
-# there is retried forever and alarms forever; this terminal status ends both.
-PUBLICATION_BLOCKED_STATUS = "publication_blocked"
 WEBSITE_VISIBLE_STATUSES = ("published", WEBSITE_ONLY_STATUS)
-RETRYABLE_PUBLICATION_STATUSES = ("validated", PUBLICATION_FAILED_STATUS)
 # The catalog carries creation events from 2021 onward, so an unbounded due-period
 # scan queues over a thousand editions and never reaches the current day. Digests
 # are news: bound generation to a recent window so the daily pass stays small and
@@ -1219,8 +1220,9 @@ def publish_edition(edition_id: int, *, client: WikimediaClient | None = None) -
         if edition is None:
             message = f"digest edition {edition_id} does not exist"
             raise ValueError(message)
-        if edition.status == "published" and edition.meta_revision_id:
+        if edition.status == "published":
             return edition
+        require_publishable(edition)
         title = meta_page_title(edition)
         marker = edition_marker(edition)
         wikitext = edition.rendered_wikitext
@@ -1243,17 +1245,19 @@ def publish_edition(edition_id: int, *, client: WikimediaClient | None = None) -
             public_url = result.page_url
     except (OSError, ValueError, WikimediaAPIError) as exc:
         with db.session_scope() as session:
-            failed = session.get(DigestEdition, edition_id)
-            if failed is not None:
-                failed.status = _failure_status(exc)
+            failed = session.get(DigestEdition, edition_id, with_for_update=True)
+            if failed is not None and failed.status in RETRYABLE_PUBLICATION_STATUSES:
+                settle_publication(failed, _failure_status(exc))
                 failed.last_error = clean_error(str(exc))
         raise
     with db.session_scope() as session:
-        published = session.get(DigestEdition, edition_id)
-        if published is None:  # pragma: no cover - delete-mid-publication operator race
+        published = session.get(DigestEdition, edition_id, with_for_update=True)
+        if published is None:
             message = f"digest edition {edition_id} disappeared during publication"
             raise ValueError(message)
-        published.status = "published"
+        if published.status == "published":
+            return published
+        settle_publication(published, "published")
         published.meta_page_title = title
         published.meta_page_url = public_url
         published.meta_revision_id = result_revision
