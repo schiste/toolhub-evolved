@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func, select
+from sqlalchemy import Integer, func, select, type_coerce
 
 from backend import people_index, toolinfo_authors
 from backend.models import (
@@ -26,6 +26,7 @@ from backend.models import (
     User,
     utcnow,
 )
+from backend.requested_keys import requested_keys
 from backend.sync import (
     AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME,
     AUTHOR_CLAIM_FAILED,
@@ -142,6 +143,33 @@ def _claim_role(row: ToolAuthorClaim) -> str:
     return PERSON_REL_MAINTAINER
 
 
+def _assign_claim_users(s: Session, claims: list[ToolAuthorClaim], users_by_id: dict[int, User]) -> None:
+    """Assign each unowned claim once, retaining all matching users for linking."""
+    unresolved: dict[str, list[ToolAuthorClaim]] = {}
+    names: set[str] = set()
+    for claim in claims:
+        if claim.user_id is None:
+            name = clean_text(claim.toolhub_username)
+            names.add(name)
+            unresolved.setdefault(name.casefold(), []).append(claim)
+
+    # Keep the original iteration order across labels. The database compares
+    # lower(username) to the folded input, which can differ from folding both.
+    labels = list(dict.fromkeys(name.casefold() for name in names))
+    for batch in people_index.query_batches(labels):
+        requested = requested_keys(User.username, batch).subquery()
+        matches = (
+            select(type_coerce(requested.c.position, Integer), User)
+            .join_from(requested, User, func.lower(User.username) == requested.c.name)
+            .order_by(requested.c.position, User.id)
+        )
+        for position, user in s.execute(matches):
+            for claim in unresolved.pop(batch[position], []):
+                claim.user_id = user.id
+                claim.toolhub_username = user.username
+            users_by_id[user.id] = user
+
+
 def sync_author_claim_edges(
     s: Session,
     *,
@@ -164,17 +192,7 @@ def sync_author_claim_edges(
             select(User).where(User.id.in_({claim.user_id for claim in claims if claim.user_id}))
         ).scalars()
     }
-    for username in {clean_text(claim.toolhub_username) for claim in claims if claim.user_id is None}:
-        for user in s.execute(select(User).where(func.lower(User.username) == username.casefold())).scalars():
-            claim_rows = [
-                claim
-                for claim in claims
-                if claim.user_id is None and clean_text(claim.toolhub_username).casefold() == username.casefold()
-            ]
-            for claim in claim_rows:
-                claim.user_id = user.id
-                claim.toolhub_username = user.username
-            users_by_id[user.id] = user
+    _assign_claim_users(s, claims, users_by_id)
     for user in users_by_id.values():
         people_index.link_user(s, user)
     by_tool: dict[str, list[dict[str, object]]] = {}

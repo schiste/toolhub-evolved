@@ -8,8 +8,8 @@ from datetime import datetime, timedelta
 from enum import IntEnum
 from typing import TYPE_CHECKING, TypedDict
 
-from sqlalchemy import func, or_, select, update
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import Integer, and_, func, or_, select, type_coerce, update
+from sqlalchemy.exc import MultipleResultsFound, SQLAlchemyError
 
 from backend import (
     db,
@@ -42,6 +42,7 @@ from backend.models import (
     utcnow,
 )
 from backend.public_identity import PublicIdentityResolver
+from backend.requested_keys import requested_keys
 from backend.sync import AUTHOR_CLAIM_VERIFIED
 
 if TYPE_CHECKING:
@@ -673,24 +674,28 @@ def _record_account_binding_conflicts(
     s: Session, run_id: int, deferred_conflict_refreshes: list[int] | None = None
 ) -> int:
     """Project durable provider-binding conflicts into the operator queue."""
-    rows = list(
-        s.execute(
-            select(PersonAccountBinding).where(
-                PersonAccountBinding.status == identity_graph.STATUS_CONFLICT,
-                PersonAccountBinding.revoked_at.is_(None),
-            )
-        ).scalars()
-    )
-    now = utcnow()
-    for row in rows:
-        value = f"{row.provider}:{row.external_id}"
-        conflict = s.execute(
-            select(PersonReconciliationConflict).where(
+    rows = s.execute(
+        select(PersonAccountBinding, PersonReconciliationConflict)
+        .outerjoin(
+            PersonReconciliationConflict,
+            and_(
                 PersonReconciliationConflict.conflict_type == "account_binding_conflict",
-                PersonReconciliationConflict.value == value,
+                PersonReconciliationConflict.value
+                == PersonAccountBinding.provider + ":" + PersonAccountBinding.external_id,
                 PersonReconciliationConflict.status == "pending",
-            )
-        ).scalar_one_or_none()
+            ),
+        )
+        .where(
+            PersonAccountBinding.status == identity_graph.STATUS_CONFLICT,
+            PersonAccountBinding.revoked_at.is_(None),
+        )
+    ).all()
+    # Preserve scalar_one_or_none() for every binding before any queue writes.
+    if len({row.id for row, _ in rows}) != len(rows):
+        msg = "Multiple pending conflicts for one account binding"
+        raise MultipleResultsFound(msg)
+    now = utcnow()
+    for row, conflict in rows:
         details: dict[str, object] = {
             "reason": "Immutable provider identifiers currently resolve to different people.",
             "provider": row.provider,
@@ -704,7 +709,7 @@ def _record_account_binding_conflicts(
                     run_id=run_id,
                     person_id=row.person_id,
                     conflict_type="account_binding_conflict",
-                    value=value,
+                    value=f"{row.provider}:{row.external_id}",
                     details=details,
                 )
             )
@@ -717,18 +722,6 @@ def _record_account_binding_conflicts(
                 deferred=deferred_conflict_refreshes,
             )
     return len(rows)
-
-
-def _exact_account(s: Session, label: str) -> ToolhubAccountProjection | None:
-    rows = list(
-        s.execute(
-            select(ToolhubAccountProjection)
-            .where(ToolhubAccountProjection.normalized_username == label.casefold())
-            .order_by(ToolhubAccountProjection.toolhub_user_id)
-            .limit(2)
-        ).scalars()
-    )
-    return rows[0] if len(rows) == 1 else None
 
 
 def _mapping_for_source(s: Session, source_person_id: int) -> PersonReconciliationMapping | None:
@@ -748,11 +741,19 @@ def _candidate_account_groups(
     by_label: dict[str, list[Person]] = {}
     for person in sources:
         by_label.setdefault(person.display_name.casefold(), []).append(person)
-    matches = []
-    for people in by_label.values():
-        account = _exact_account(s, people[0].display_name)
-        if account is not None:
-            matches.append((account, people))
+    # Match each requested label using the column's collation. Two spellings
+    # distinct in Python can name the same rows in MariaDB, so indexing the
+    # returned accounts by their stored spelling could hide an ambiguity.
+    accounts: dict[str, list[ToolhubAccountProjection]] = {}
+    for batch in people_index.query_batches(list(by_label)):
+        labels = requested_keys(ToolhubAccountProjection.normalized_username, batch).subquery()
+        for position, account in s.execute(
+            select(type_coerce(labels.c.position, Integer), ToolhubAccountProjection).join_from(
+                labels, ToolhubAccountProjection, ToolhubAccountProjection.normalized_username == labels.c.name
+            )
+        ):
+            accounts.setdefault(batch[position], []).append(account)
+    matches = [(accounts[label][0], people) for label, people in by_label.items() if len(accounts.get(label, [])) == 1]
     return sorted(
         matches,
         key=lambda match: (
