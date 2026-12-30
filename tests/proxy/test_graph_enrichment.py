@@ -515,3 +515,14 @@ def test_report_patch_requires_nested_mapping():
     patch = {"keywords": ["graph"]}
     report = SourceAnalysisReport(report={"suggestions": {"toolinfoPatch": patch}})
     assert graph_enrichment._report_patch(report) == patch
+
+
+def test_newer_projection_survives_late_success_and_failure():
+    newer = utcnow() + timedelta(days=1)
+    with db.session_scope() as session:
+        session.add(GraphToolEnrichment(tool_name="winner", refreshed_at=newer, status="ready"))
+    assert graph_enrichment._refresh_batch(["winner"])["changed"] == 0
+    graph_enrichment._mark_failures(["winner"], RuntimeError("late"), started=utcnow())
+    with db.session_scope() as session:
+        row = session.get(GraphToolEnrichment, "winner")
+        assert (row.refreshed_at, row.attempts, row.status) == (newer, 0, "ready")

@@ -46,6 +46,7 @@ from backend.models import (
     WikiGadget,
     utcnow,
 )
+from backend.projection_locks import current_rows, lock_batch
 from backend.sync import (
     CURATION_KIND_WIKI_USERSCRIPT_OWNER,
     REVIEW_APPROVED,
@@ -1236,11 +1237,13 @@ def _shapes_by_tool(s: Session, names: list[str]) -> dict[str, str]:
     return {name: tool_shape.classify(title, declined=status == INFERENCE_REJECTED) for name, status, title in rows}
 
 
-def _mark_failures(names: list[str], error: BaseException) -> None:
+def _mark_failures(names: list[str], error: BaseException, *, started: datetime | None = None) -> None:
     try:
         with db.session_scope() as s:
-            for name in names:
-                row = s.get(CatalogToolProjection, name) or CatalogToolProjection(tool_name=name)
+            locked = lock_batch(s, CatalogToolProjection, names)
+            for name, existing in current_rows(locked, names, started):
+                row = existing
+                row = row or CatalogToolProjection(tool_name=name)
                 s.add(row)
                 row.status = STATUS_ERROR
                 row.attempts = (row.attempts or 0) + 1
@@ -1264,14 +1267,15 @@ def _refresh_batch(names: list[str]) -> dict[str, int]:
     changed = 0
     try:
         with db.session_scope() as s:
+            locked = lock_batch(s, CatalogToolProjection, names)
             # Fetch reports once per batch before the per-tool loop
             reports = _latest_reports(s, names)
             source_map = _sources_by_tool(s, names, reports)
             shapes = _shapes_by_tool(s, names)
             dbnames = wiki_registry.dbnames_by_spelling(s)
-            for name in names:
+            for name, existing in current_rows(locked, names, now):
+                row = existing
                 effective, provenance, validation, timestamps = _assemble(name, source_map.get(name, []), dbnames)
-                row = s.get(CatalogToolProjection, name)
                 if row is None:
                     row = CatalogToolProjection(tool_name=name)
                     s.add(row)
@@ -1304,7 +1308,7 @@ def _refresh_batch(names: list[str]) -> dict[str, int]:
             # after the authoritative facet rows commit.
             catalog_facets.mark_dirty(s)
     except (SQLAlchemyError, TypeError, ValueError) as exc:
-        _mark_failures(names, exc)
+        _mark_failures(names, exc, started=now)
         return {"requested": len(names), "refreshed": 0, "changed": 0, "errors": len(names)}
     return {"requested": len(names), "refreshed": len(names), "changed": changed, "errors": 0}
 

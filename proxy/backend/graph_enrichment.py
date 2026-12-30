@@ -21,6 +21,7 @@ from backend.models import (
     ToolinfoSourceItem,
     utcnow,
 )
+from backend.projection_locks import current_rows, lock_batch
 from backend.sync import REVIEW_APPROVED
 
 if TYPE_CHECKING:
@@ -161,11 +162,12 @@ def _merge_sources(  # noqa: C901 - one pass keeps value ordering and provenance
     return facets, serialized_provenance, source_timestamps, derived_seen
 
 
-def _mark_failures(names: list[str], error: BaseException) -> None:
+def _mark_failures(names: list[str], error: BaseException, *, started: datetime | None = None) -> None:
     try:
         with db.session_scope() as s:
-            for name in names:
-                row = s.get(GraphToolEnrichment, name)
+            locked = lock_batch(s, GraphToolEnrichment, names)
+            for name, existing in current_rows(locked, names, started):
+                row = existing
                 if row is None:
                     row = GraphToolEnrichment(tool_name=name)
                     s.add(row)
@@ -185,6 +187,7 @@ def _refresh_batch(names: list[str]) -> dict[str, int]:
     changed = 0
     try:
         with db.session_scope() as s:
+            locked = lock_batch(s, GraphToolEnrichment, names)
             canonical = {
                 row.tool_name: row
                 for row in s.execute(
@@ -197,7 +200,8 @@ def _refresh_batch(names: list[str]) -> dict[str, int]:
                 for row in s.execute(select(ToolinfoDiscovery).where(ToolinfoDiscovery.tool_name.in_(names))).scalars()
             }
             reports = _latest_reports(s, names)
-            for name in names:
+            for name, existing in current_rows(locked, names, now):
+                row = existing
                 canonical_row = canonical.get(name)
                 sources: list[tuple[dict[str, object], str, datetime | None]] = []
                 if canonical_row is not None and isinstance(canonical_row.record, dict):
@@ -210,7 +214,6 @@ def _refresh_batch(names: list[str]) -> dict[str, int]:
                 if report is not None and (patch := _report_patch(report)):
                     sources.append((patch, SOURCE_REPOSITORY, report.reviewed_at or report.created_at))
                 facets, provenance, timestamps, derived_seen = _merge_sources(sources)
-                row = s.get(GraphToolEnrichment, name)
                 if row is None:
                     row = GraphToolEnrichment(tool_name=name)
                     s.add(row)
@@ -234,7 +237,7 @@ def _refresh_batch(names: list[str]) -> dict[str, int]:
                 row.next_attempt_at = None
                 row.last_error = None
     except (SQLAlchemyError, TypeError, ValueError) as exc:
-        _mark_failures(names, exc)
+        _mark_failures(names, exc, started=now)
         return {"requested": len(names), "refreshed": 0, "changed": 0, "errors": len(names)}
     if changed:
         api_cache.invalidate_graph()

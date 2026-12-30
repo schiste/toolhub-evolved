@@ -52,7 +52,9 @@ def _canonical(name, **fields):
     )
 
 
-@pytest.mark.parametrize("invalid_url", ["javascript:alert(1)", "https://[broken.example/path", "https://example.test:bad/path"])
+@pytest.mark.parametrize(
+    "invalid_url", ["javascript:alert(1)", "https://[broken.example/path", "https://example.test:bad/path"]
+)
 def test_projection_preserves_invalid_official_evidence_and_merges_valid_sources(invalid_url):
     now = utcnow()
     with db.session_scope() as s:
@@ -373,7 +375,9 @@ def test_discovered_toolinfo_must_match_the_declared_tool_origin():
     assert "self_hosted_toolinfo" not in payload["sourceTimestamps"]
 
 
-@pytest.mark.parametrize("invalid_url", ["javascript:alert(1)", "https://[broken.example/path", "https://example.test:bad/path"])
+@pytest.mark.parametrize(
+    "invalid_url", ["javascript:alert(1)", "https://[broken.example/path", "https://example.test:bad/path"]
+)
 def test_validate_curation_patch_bounds_fields_and_urls(invalid_url):
     patch, errors = catalog_projection.validate_curation_patch(
         {"name": "renamed", "url": invalid_url, "keywords": ["one", "one", "two"]}
@@ -2348,8 +2352,7 @@ def test_owner_curation_is_not_projected_for_a_non_wiki_canonical_source():
     projection = catalog_projection.projection_payload(name)
     assert projection["record"]["title"] == "Canonical title"
     assert not any(
-        item["source"] == catalog_projection.SOURCE_OWNER_CURATION
-        for item in projection["provenance"]["title"]
+        item["source"] == catalog_projection.SOURCE_OWNER_CURATION for item in projection["provenance"]["title"]
     )
 
 
@@ -2359,3 +2362,14 @@ def test_patch_keeps_valid_list_fields_beside_invalid_scalar_and_unknown_key():
     )
     assert patch == {"keywords": ["First", "second"]}
     assert [error["field"] for error in errors] == ["url", "bogus"]
+
+
+def test_newer_projection_survives_late_success_and_failure():
+    newer = utcnow() + timedelta(days=1)
+    with db.session_scope() as session:
+        session.add(CatalogToolProjection(tool_name="winner", refreshed_at=newer, status="ready"))
+    assert catalog_projection._refresh_batch(["winner"])["changed"] == 0
+    catalog_projection._mark_failures(["winner"], RuntimeError("late"), started=utcnow())
+    with db.session_scope() as session:
+        row = session.get(CatalogToolProjection, "winner")
+        assert (row.refreshed_at, row.attempts, row.status) == (newer, 0, "ready")
