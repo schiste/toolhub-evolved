@@ -303,37 +303,43 @@ def due_periods(*, now: datetime | None = None) -> list[Period]:
     editions ahead of today's, which starves publication and stalls the feature.
     """
     current = _naive_utc(now or utcnow())
+    return [period for period, _ in _period_captures(current)]
+
+
+def _period_captures(current: datetime) -> list[tuple[Period, datetime | None]]:
+    """Pair each due period with its first capture in the same horizon scan."""
     today = datetime(current.year, current.month, current.day, tzinfo=UTC).replace(tzinfo=None)
     horizon = today - timedelta(days=backfill_days())
     with db.session_scope() as session:
-        event_times = list(
-            session.execute(
-                select(ToolActivityEvent.event_at)
-                .where(
-                    ToolActivityEvent.event_type == "created",
-                    ToolActivityEvent.event_at < today,
-                    # A period ends at most one month after its events, so filtering
-                    # events a month before the horizon keeps every period the
-                    # horizon can still admit while skipping the 2021-2023 bulk.
-                    ToolActivityEvent.event_at >= horizon - timedelta(days=31),
-                )
-                .order_by(ToolActivityEvent.event_at)
-            ).scalars()
-        )
+        events = session.execute(
+            select(ToolActivityEvent.event_at, ToolActivityEvent.captured_at)
+            .where(
+                ToolActivityEvent.event_type == "created",
+                ToolActivityEvent.event_at < today,
+                # The longest possible closed period starts 31 days before its
+                # end. Include every event that could affect its first capture.
+                ToolActivityEvent.event_at >= horizon - timedelta(days=31),
+            )
+            .order_by(ToolActivityEvent.event_at)
+        ).all()
         existing = {
             (cadence, start, language)
             for cadence, start, language in session.execute(
                 select(DigestEdition.cadence, DigestEdition.period_start, DigestEdition.language_code)
             ).all()
         }
-    periods = {
-        period
-        for event_at in event_times
-        for cadence in CADENCES
-        if horizon <= (period := period_for(cadence, event_at)).end <= today
-        and (cadence, period.start, DEFAULT_LANGUAGE) not in existing
-    }
-    return sorted(periods, key=lambda item: (item.end, CADENCES.index(item.cadence), item.start))
+    captures: dict[Period, datetime | None] = {}
+    for event_at, captured_at in events:
+        for cadence in CADENCES:
+            period = period_for(cadence, event_at)
+            if not horizon <= period.end <= today or (cadence, period.start, DEFAULT_LANGUAGE) in existing:
+                continue
+            first = captures.get(period)
+            # Match SQL MIN, which ignores missing timestamps.
+            if first is None or (captured_at is not None and captured_at < first):
+                captures[period] = captured_at
+    ordered = sorted(captures, key=lambda item: (item.end, CADENCES.index(item.cadence), item.start))
+    return [(period, captures[period]) for period in ordered]
 
 
 def overdue_periods(*, grace: timedelta, now: datetime | None = None) -> list[Period]:
@@ -353,23 +359,12 @@ def overdue_periods(*, grace: timedelta, now: datetime | None = None) -> list[Pe
     just after a run is not late until the following one has also passed it by.
     """
     current = _naive_utc(now or utcnow())
-    pending = due_periods(now=current)
-    if not pending:
-        return []
-    late = []
-    with db.session_scope() as session:
-        for period in pending:
-            first_capture = session.execute(
-                select(func.min(ToolActivityEvent.captured_at)).where(
-                    ToolActivityEvent.event_type == "created",
-                    ToolActivityEvent.event_at >= period.start,
-                    ToolActivityEvent.event_at < period.end,
-                )
-            ).scalar_one()
-            due_since = max(period.end, first_capture) if first_capture else period.end
-            if due_since <= current - grace:
-                late.append(period)
-    return late
+    cutoff = current - grace
+    return [
+        period
+        for period, first_capture in _period_captures(current)
+        if max(period.end, first_capture or period.end) <= cutoff
+    ]
 
 
 def _fact_text(value: object) -> str:

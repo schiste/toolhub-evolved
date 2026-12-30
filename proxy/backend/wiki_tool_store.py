@@ -12,6 +12,7 @@ from sqlalchemy import select
 from backend import api_cache, canonical_tools, catalog_facets, catalog_projection, db
 from backend.models import CanonicalToolCache, utcnow
 from backend.people_reconcile import enqueue_tool_names_in_session
+from backend.requested_keys import load_tools
 from backend.sync import SYNC_EVOLVED_REAL
 
 if TYPE_CHECKING:
@@ -63,8 +64,12 @@ def _write(
             )
         ).scalars()
     }
+    # Resolve possible collisions before making changes. Keep the source
+    # inventory separate so a foreign row can never enter the retirement set.
+    missing = [name for name in wanted if name not in ours]
+    matches = load_tools(session, CanonicalToolCache, missing)
     for name, record in wanted.items():
-        row = ours.get(name) or session.get(CanonicalToolCache, name)
+        row = ours.get(name) or matches.get(name)
         if row is not None and row.source != source.source:
             # Something else already owns this name. Whatever it is, it was not
             # synthesized from a wiki, and overwriting a real catalogue record
@@ -80,7 +85,9 @@ def _write(
         _describe(row, record, source, now)
         written.append(name)
         counts["written"] += 1
-    retired = sorted(name for name in ours if name not in wanted)
+    # A stored name may equal a requested one only under the database collation.
+    matched_names = {row.tool_name for row in matches.values()}
+    retired = sorted(name for name in ours if name not in wanted and name not in matched_names)
     for name in retired:
         # The record is gone from its source inventory, so the only thing
         # that ever asserted this tool exists has stopped saying so.

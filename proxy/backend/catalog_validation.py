@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
@@ -13,6 +14,12 @@ from sqlalchemy import select
 from backend import db, outbound, run_budget
 from backend.catalog_projection import PROBED_URL_FIELDS
 from backend.models import CatalogToolProjection, utcnow
+from backend.requested_keys import BATCH_SIZE, load_tools
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from sqlalchemy.orm import Session
 
 # Distinct URLs probed per run, not rows written. 200 was set when the catalog
 # was 4,508 tools; at 53,178 it stopped being a batch size and became a ceiling
@@ -128,6 +135,22 @@ def _candidate_rows(limit: int) -> tuple[int, dict[str, list[tuple[str, str, str
     return len(targets), {target: due[target] for target in targets[:limit]}
 
 
+def _projection_fields(
+    session: Session, fields: list[tuple[str, str, str]]
+) -> Iterator[tuple[CatalogToolProjection, str, str]]:
+    """Load one bounded batch of projections at a time, in candidate order."""
+    grouped: defaultdict[str, list[tuple[str, str]]] = defaultdict(list)
+    for name, field, value in fields:
+        grouped[name].append((field, value))
+    names = list(grouped)
+    for start in range(0, len(names), BATCH_SIZE):
+        rows = load_tools(session, CatalogToolProjection, names[start : start + BATCH_SIZE])
+        for name in names[start : start + BATCH_SIZE]:
+            if (row := rows.get(name)) is not None:
+                for field, value in grouped[name]:
+                    yield row, field, value
+
+
 def _record(fields: list[tuple[str, str, str]], result: dict[str, object]) -> int:
     """Write one probe's verdict against every field that named its target.
 
@@ -140,9 +163,8 @@ def _record(fields: list[tuple[str, str, str]], result: dict[str, object]) -> in
     checked_at = utcnow().isoformat(timespec="seconds") + "Z"
     written = 0
     with db.session_scope() as s:
-        for tool_name, field, value in fields:
-            row = s.get(CatalogToolProjection, tool_name)
-            if row is None or _text((row.effective_record or {}).get(field)) != value:
+        for row, field, value in _projection_fields(s, fields):
+            if _text((row.effective_record or {}).get(field)) != value:
                 continue
             validation = dict(row.validation or {})
             state = dict(validation.get(field) or {})
