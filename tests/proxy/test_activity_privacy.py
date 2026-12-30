@@ -403,3 +403,9 @@ def test_shared_feeds_hide_private_reports_and_failed_writes():
         official,
     ]
     assert public_activity_rows(rows, set()) == [official]
+
+
+def test_malformed_activity_is_unclassified_and_excluded_from_shared_rows():
+    for value in (None, "source_analysis", ["tool"], 42):
+        assert not activity_privacy.is_private_activity(value)
+        assert activity_privacy.public_activity_rows([value]) == []

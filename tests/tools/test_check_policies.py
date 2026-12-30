@@ -29,3 +29,12 @@ func.max(func.coalesce(SourceAnalysisReport.reviewed_at, SourceAnalysisReport.cr
     assert len(list(selection_violations(path))) == 4
     path.write_text("repo.owned_report(session, uid, report_id)")
     assert not list(selection_violations(path))
+
+
+def test_diagnostic_aliases_and_deleted_rows(tmp_path):
+    path = tmp_path / "overlay_repository.py"
+    path.write_text("""def other_patches():
+    keys = ('last_error', 'last_toolhub_response')
+    return select(ToolOverlay)
+""")
+    assert len(violations(path)) == 2
