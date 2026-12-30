@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
+import { localCandidates, readFacets, requestSearchFacets, searchToolCards } from "../lib/core/tool-search.js";
+/** @import { LocalCandidate } from "../lib/core/tool-search.js" */
 import { $, $$, $input, dirAttrs, esc } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
-import {
-	apiCached,
-	apiGet,
-	backendGetJson,
-	cachedCanonicalTools,
-	localToolBase,
-	normalizeTool
-} from "../lib/core/api.js";
+import { cachedCanonicalTools, localToolBase } from "../lib/core/api.js";
 import { navigateTo, skillsCatalogHref } from "../lib/core/routing.js";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, resolvePageSize } from "../lib/core/paging.js";
 import { attachEndorsements, attachEvolvedSummaries, completeness, rankFitsFirst } from "../lib/core/signals.js";
@@ -36,39 +30,6 @@ import { searchSkillsPreview, viewSkillsCatalog } from "./skills.js";
  * never asserts "this tool is fine". The server reads it as "not deprecated,
  * not experimental, not archived" -- see STATUS_VALUES in catalog_facets.py.
  */
-/** @typedef {Record<string,unknown>&{name:string}} LocalCandidate */
-/** @param {unknown} value @returns {value is LocalCandidate} */
-function isCandidate(value) {
-	return isJsonRecord(value) && typeof value.name === "string" && value.name !== "";
-}
-
-/** @param {unknown} value */
-function readFacets(value) {
-	/** @type {Record<string,Record<string,import("../lib/molecules/facet-group.js").FacetInner>>} */
-	const result = {};
-	if (!isJsonRecord(value)) return result;
-	for (const { field } of FACET_GROUPS) {
-		const key = `_filter_${field}`;
-		const group = value[key];
-		const inner = isJsonRecord(group) ? group[field] : null;
-		if (
-			!isJsonRecord(inner) ||
-			!isJsonRecord(inner.meta) ||
-			typeof inner.meta.param !== "string" ||
-			!isJsonArray(inner.buckets)
-		) {
-			continue;
-		}
-		const buckets = inner.buckets.flatMap((bucket) =>
-			isJsonRecord(bucket) && typeof bucket.key === "string" && typeof bucket.doc_count === "number"
-				? [{ key: bucket.key, doc_count: bucket.doc_count }]
-				: []
-		);
-		result[key] = { [field]: { meta: { param: inner.meta.param }, buckets } };
-	}
-	return result;
-}
-
 const STATUS_ARCHIVED = "archived";
 /** The kinds carried by `status`. Archived rides `include_archived` instead. */
 const STATUS_KINDS = [
@@ -145,23 +106,6 @@ export function resetLocalFirstStateForTests() {
 	// Kept as a compatibility hook for the deterministic view harness.
 }
 /**
- * @param {string} q
- * @returns {Promise<LocalCandidate[]>}
- */
-/*
- * Tools registered directly on this site, matching the same query. Canonical
- * Toolhub results come from the local replica; this strip adds only distinct,
- * clearly-provenanced Evolved records.
- */
-async function localCandidates(q) {
-	try {
-		const data = await backendGetJson(`/v1/search/tools/?q=${encodeURIComponent(q)}`);
-		return isJsonArray(data?.results) ? data.results.filter((row) => isCandidate(row)) : [];
-	} catch {
-		return [];
-	}
-}
-/**
  * Dedupe local candidates against the live page and build the strip.
  *
  * Split from the fetch so the request can run alongside local catalog search rather
@@ -211,26 +155,11 @@ export async function viewSearch() {
 	}
 	const hasToolFilters = usp.has("status") || selected.size > 0;
 	const globalQuery = Boolean(q && page === 1 && !hasToolFilters && usp.get("artifact_type") !== "tool");
-	const facetApi = new URLSearchParams(api);
-	facetApi.delete("page");
-	facetApi.delete("page_size");
-	facetApi.delete("ordering");
-	const facetParams = facetApi;
-	const facetsWereCached = apiCached("/search/facets/", facetParams);
-	const facetsPending = apiGet("/search/facets/", facetParams).catch(() => ({ facets: {} }));
-	api.set("include_facets", "false");
-	api.set("view", "card");
-
-	const apiParams = api;
+	const { facetsWereCached, facetsPending } = requestSearchFacets(api);
 	const catalog = () =>
 		(async () => {
 			try {
-				const liveData = await apiGet("/search/tools/", apiParams);
-				return {
-					data: liveData,
-					results: (liveData.results || []).map((tool) => normalizeTool(tool)),
-					canonicalFallback: false
-				};
+				return await searchToolCards(api);
 			} catch (error) {
 				if (selected.size > 0) throw error;
 				const cached = await cachedCanonicalTools({
@@ -248,7 +177,8 @@ export async function viewSearch() {
 				return {
 					data: { count: cached.length, facets: {} },
 					results: cachedResults,
-					canonicalFallback: true
+					canonicalFallback: true,
+					unavailable: false
 				};
 			}
 		})();
@@ -278,7 +208,7 @@ export async function viewSearch() {
 	const pages = Math.max(1, Math.ceil(total / pageSize));
 	/** @param {unknown} facets */
 	const renderFacets = (facets) => {
-		const groups = readFacets(facets);
+		const groups = readFacets(facets, FACET_GROUPS);
 		return FACET_GROUPS.map((g) => renderFacetGroup(g, groups, selected)).join("");
 	};
 	const facetHTML = initialFacetData ? renderFacets(initialFacetData.facets || {}) : "";

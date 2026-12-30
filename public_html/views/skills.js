@@ -1,41 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
-import { backendGetJson } from "../lib/core/api.js";
+import { searchSkills, skillDetail } from "../lib/core/skill-catalog.js";
+/** @import {SkillCard} from "../lib/core/skill-catalog.js" */
 import { esc, safeHttpUrl } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
 import { personHref, skillsCatalogHref, toolHref } from "../lib/core/routing.js";
-
-const ARTIFACTS_PATH = "/v1/catalog/artifacts/";
-
-/** @typedef {NonNullable<CatalogSkillArtifact["evolved"]["authors"]>[number]} SkillAuthor */
-/** @typedef {SkillAuthor | (Omit<SkillAuthor, "display"> & {name: string, display?: string})} CardAuthor */
-
-/** @typedef {Pick<CatalogSkillArtifact, "name" | "description"> & {
- * evolved: Pick<CatalogSkillArtifact["evolved"], "artifact_id" | "artifact_type"> & {authors?: CardAuthor[], skill: {resources: unknown[]}}
- * }} SkillCard */
-
-/** @param {unknown} value @returns {value is SkillCard} */
-function isSkillCard(value) {
-	if (!isJsonRecord(value) || typeof value.name !== "string" || typeof value.description !== "string") return false;
-	const snapshot = value.evolved;
-	if (!isJsonRecord(snapshot) || snapshot.artifact_type !== "skill" || typeof snapshot.artifact_id !== "string") {
-		return false;
-	}
-	if (!isJsonRecord(snapshot.skill) || !isJsonArray(snapshot.skill.resources)) return false;
-	const authors = snapshot.authors;
-	return (
-		authors === undefined ||
-		(isJsonArray(authors) &&
-			authors.every(
-				(author) =>
-					isJsonRecord(author) &&
-					(typeof author.display === "string" || typeof author.name === "string") &&
-					["name", "display", "person_id", "github_login"].every(
-						(key) => author[key] === undefined || typeof author[key] === "string"
-					)
-			))
-	);
-}
 
 /** @param {SkillCard} skill */
 function skillAuthors(skill) {
@@ -63,30 +31,9 @@ function artifactCard(skill, q) {
 		<p dir="auto">${esc(skill.description)}</p>${authors ? `<p>${t("search.skillByline", "By $1", authors)}</p>` : ""}</li>`;
 }
 
-/** @param {URLSearchParams} query */
-async function searchSkills(query) {
-	const data = await backendGetJson(`${ARTIFACTS_PATH}?${query}`);
-	if (
-		!data ||
-		typeof data.count !== "number" ||
-		!isJsonArray(data.results) ||
-		!data.results.every((entry) => isSkillCard(entry))
-	) {
-		return null;
-	}
-	return {
-		results: data.results,
-		count: data.count,
-		suggested_author: typeof data.suggested_author === "string" ? data.suggested_author : null,
-		next: data.next,
-		previous: data.previous
-	};
-}
-
 /** @param {string} q */
 export async function searchSkillsPreview(q) {
-	const query = new URLSearchParams({ artifact_type: "skill", q, page_size: "3" });
-	const data = await searchSkills(query).catch(() => null);
+	const data = await searchSkills(q, "preview").catch(() => null);
 	const title = t("search.skillResults", "AI skills");
 	const count = data?.count
 		? t("search.viewSkillResults", "View $1 {{PLURAL:$2|skill|skills}}", fmt(data.count), data.count)
@@ -104,9 +51,7 @@ export async function searchSkillsPreview(q) {
 
 /** @param {string} id @param {string} q */
 async function viewSkill(id, q) {
-	const skill = /** @type {CatalogSkillArtifact | null} */ (
-		await backendGetJson(`${ARTIFACTS_PATH}${encodeURIComponent(id)}/`)
-	);
+	const skill = await skillDetail(id);
 	const back = `<p><a href="${esc(skillsCatalogHref({ q }))}">${t("search.browseAiSkills", "Browse AI skills")}</a></p>`;
 	if (!skill) {
 		const title = t("skills.unavailable", "Skill snapshot unavailable");
@@ -148,8 +93,7 @@ export async function viewSkillsCatalog(params) {
 	const id = params.get("artifact_id");
 	if (id) return viewSkill(id, q);
 	const page = Math.max(1, Math.min(10000, Number.parseInt(params.get("page") || "1", 10) || 1));
-	const query = new URLSearchParams({ artifact_type: "skill", q, page: String(page) });
-	const data = await searchSkills(query);
+	const data = await searchSkills(q, page);
 	if (!data) throw new Error(t("skills.catalogUnavailable", "Could not load the skills catalog."));
 	const title = t("search.browseAiSkills", "Browse AI skills");
 	const toolsHref = q ? `/search?artifact_type=tool&q=${encodeURIComponent(q)}` : "/search";

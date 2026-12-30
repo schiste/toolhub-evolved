@@ -408,6 +408,19 @@ test("browse skills searches independently, preserves search and pagination, and
 	);
 });
 
+test("skill details reject incomplete snapshots before rendering", async () => {
+	setUrl("artifact_type=skill&artifact_id=skill%3Aexample%2Flookup");
+	for (const patch of [
+		{ tool_names: [null] },
+		{ evolved: { ...skillArtifact.evolved, mcp: {} } },
+		{ evolved: { ...skillArtifact.evolved, skill: { ...skillArtifact.evolved.skill, resources: [{}] } } }
+	]) {
+		h.backendGetJson.mockResolvedValueOnce({ ...skillArtifact, ...patch });
+		const { html } = await search.viewSearch();
+		assert.match(html, /Skill snapshot unavailable/);
+	}
+});
+
 test("skills detail shows the approved snapshot and related tool, then handles withdrawal", async () => {
 	setUrl("artifact_type=skill&artifact_id=skill%3Aexample%2Flookup");
 	h.backendGetJson.mockResolvedValueOnce(skillArtifact).mockResolvedValueOnce(null);
