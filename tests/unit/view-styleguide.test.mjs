@@ -452,3 +452,27 @@ test("mount is a no-op (no throw) when the styleguide page is absent", () => {
 	assert.doesNotThrow(() => r.mount());
 	assert.equal(h.forceGraph.mock.calls.length, 0, "no force graph without the page");
 });
+
+test("stale styleguide frames cannot hydrate the replacement page", () => {
+	const agent = vi.spyOn(navigator, "userAgent", "get").mockReturnValue("Browser");
+	const frames = [];
+	const cancel = vi.fn();
+	vi.stubGlobal("requestAnimationFrame", (callback) => frames.push(callback));
+	vi.stubGlobal("cancelAnimationFrame", cancel);
+	const style = document.createElement("link");
+	style.dataset.routeStyle = "styleguide";
+	document.head.append(style);
+	try {
+		const view = mountStyleguide();
+		frames[0]();
+		document.dispatchEvent(new Event("toolhub:route-render-start"));
+		assert.deepEqual(cancel.mock.calls, [[2]]);
+		document.body.innerHTML = view.html;
+		frames[1]();
+		assert.equal(h.forceGraph.mock.calls.length, 0);
+	} finally {
+		agent.mockRestore();
+		vi.unstubAllGlobals();
+		style.remove();
+	}
+});

@@ -114,9 +114,9 @@ function validGraph(data) {
 	);
 }
 
-/** @param {{limit:number,groupBy:string}} state */
-export async function fetchToolGraph(state) {
-	const data = await backendGetJson(graphRequestUrl(state));
+/** @param {{limit:number,groupBy:string}} state @param {AbortSignal} [signal] */
+export async function fetchToolGraph(state, signal) {
+	const data = await backendGetJson(graphRequestUrl(state), signal);
 	if (!validGraph(data)) throw new Error("Invalid graph payload");
 	return data;
 }

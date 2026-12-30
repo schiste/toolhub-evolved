@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { actionHandler } from "../lib/core/failures.js";
 import { fetchToolGraph } from "../lib/core/graph-data.js";
 /** @import {GraphPayload,LegendEntry,GroupCoverage} from "../lib/core/graph-data.js" */
@@ -189,6 +190,7 @@ export function viewGraph() {
 		if (!(graphNode instanceof HTMLElement)) return;
 		const target = targetNode;
 		const graph = graphNode;
+		const signal = routeSignal();
 		/** @type {ReturnType<typeof forceGraph> | null} */
 		let currentHandle = null;
 		let currentState = state;
@@ -236,10 +238,11 @@ export function viewGraph() {
 
 		/** @param {{ limit: number, groupBy: string }} nextState @param {boolean} updateUrl */
 		async function load(nextState, updateUrl) {
+			if (signal.aborted) return;
 			const id = ++requestId;
 			graph.setAttribute("aria-busy", "true");
 			try {
-				const next = await fetchToolGraph(nextState);
+				const next = await fetchToolGraph(nextState, signal);
 				if (id !== requestId || !graph.isConnected || !graph.contains(target)) return;
 				showPayload(next, nextState, updateUrl);
 			} catch {
@@ -291,11 +294,16 @@ export function viewGraph() {
 		// discovered as detached. The rAF loop only checks containment while it is
 		// still animating, so a settled graph used to rely entirely on
 		// force-graph's document-wide observer to notice the view being replaced.
-		// This is the same teardown hook the issue drawer and command palette use.
-		document.addEventListener("toolhub:route-render-start", () => {
-			currentHandle?.stop();
-			currentHandle = null;
-		});
+		signal.addEventListener(
+			"abort",
+			() => {
+				requestId++;
+				currentHandle?.stop();
+				currentHandle = null;
+				target.forceGraphHandle = null;
+			},
+			{ once: true }
+		);
 		void load(state, false);
 	}
 	return { title: t("graph.docTitle", "Tool map — Toolhub"), html, mount, styles: [STYLESHEET] };

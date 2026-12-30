@@ -339,3 +339,43 @@ test("late graph filters cannot change a different route", async () => {
 	assert.equal(location.href, before);
 	assert.equal(forceGraphMod.forceGraph.mock.calls.length, 1);
 });
+
+test("repeated graph exits stop once and reject late option responses while still connected", async () => {
+	const payload = { nodes: [{ id: "one" }], edges: [] };
+	forceGraphMod.communityColors.mockReturnValue(new Map());
+	document.dispatchEvent(new Event("toolhub:route-render-start"));
+	const register = vi.spyOn(document, "addEventListener");
+	try {
+		for (let i = 1; i <= 3; i++) {
+			const pending = Promise.withResolvers();
+			api.backendGetJson.mockResolvedValueOnce(payload).mockReturnValueOnce(pending.promise);
+			const handle = { stop: vi.fn() };
+			forceGraphMod.forceGraph.mockReturnValue(handle);
+			const view = viewGraph();
+			document.body.innerHTML = view.html;
+			view.mount();
+			const canvas = document.querySelector("#graph-canvas");
+			await vi.waitFor(() => assert.equal(canvas.forceGraphHandle, handle));
+			const select = document.querySelector('[data-graph-option="groupBy"]');
+			select.value = "language";
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+			const before = location.href;
+			const signal = api.backendGetJson.mock.calls.at(-1)[1];
+			document.dispatchEvent(new Event("toolhub:route-render-start"));
+			assert.ok(signal.aborted);
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+			pending.resolve(payload);
+			await new Promise((resolve) => setTimeout(resolve, 0));
+			assert.equal(canvas.forceGraphHandle, null);
+			assert.equal(handle.stop.mock.calls.length, 1);
+			assert.equal(api.backendGetJson.mock.calls.length, 2 * i);
+			assert.equal(forceGraphMod.forceGraph.mock.calls.length, i);
+			assert.equal(location.href, before);
+		}
+		const hooks = register.mock.calls.filter(([event]) => event === "toolhub:route-render-start");
+		assert.equal(hooks.length, 3);
+		assert.ok(hooks.every((call) => call[2]?.once));
+	} finally {
+		register.mockRestore();
+	}
+});

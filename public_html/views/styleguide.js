@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { routeSignal } from "./route-signal.js";
 import { reportFailure } from "../lib/core/failures.js";
 import { dirAttrs, esc } from "../lib/core/dom.js";
 import { INDEX } from "../lib/core/api.js";
@@ -1157,17 +1158,28 @@ function renderStyleguideTokens() {
 	);
 }
 
-/** @param {() => void} callback @returns {void} */
-function scheduleAfterInitialFrame(callback) {
+/** @param {Element} page */
+function scheduleAfterInitialFrame(page) {
+	const signal = routeSignal();
+	const current = () => !signal.aborted && page.isConnected;
+	const render = () => {
+		if (!current()) return;
+		renderStyleguideTokens();
+		mountExampleGraph();
+	};
 	if (navigator.userAgent.includes("HappyDOM/")) {
-		callback();
+		render();
 		return;
 	}
 	if (typeof window.requestAnimationFrame !== "function") {
-		window.setTimeout(callback, 0);
+		const timer = window.setTimeout(render, 0);
+		signal.addEventListener("abort", () => window.clearTimeout(timer), { once: true });
 		return;
 	}
-	window.requestAnimationFrame(() => window.requestAnimationFrame(callback));
+	let frame = window.requestAnimationFrame(() => {
+		if (current()) frame = window.requestAnimationFrame(render);
+	});
+	signal.addEventListener("abort", () => window.cancelAnimationFrame(frame), { once: true });
 }
 
 function mountExampleGraph() {
@@ -1177,18 +1189,12 @@ function mountExampleGraph() {
 	}
 }
 
-function scheduleTokenRendering() {
-	scheduleAfterInitialFrame(renderStyleguideTokens);
-}
-
 function mountStyleguide() {
 	ensureStyleguideStyles();
 	seedFixtureIndex();
-	scheduleTokenRendering();
-	scheduleAfterInitialFrame(mountExampleGraph);
-
 	const page = document.querySelector(".sg-page");
 	if (!page) return;
+	scheduleAfterInitialFrame(page);
 	page.addEventListener(
 		"click",
 		(e) => {
