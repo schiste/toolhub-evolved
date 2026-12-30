@@ -12,7 +12,7 @@ from unittest import mock
 from pathlib import Path
 
 import pytest
-from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, inspect, select
+from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, event, inspect, select
 from sqlalchemy.dialects import mysql
 from sqlalchemy.dialects.mysql import MEDIUMTEXT, mariadb
 from sqlalchemy.orm import Session
@@ -1308,3 +1308,117 @@ def test_canonical_migration_counts_only_committed_batches(configured_db, monkey
             migrate.run_once()
         assert caught.value.__cause__ is failure
     assert repair() == 1
+
+
+def test_cleanup_batches_legacy_edge_pairs_and_preserves_nonmatching_rows(configured_db, monkeypatch):
+    monkeypatch.setattr(migrate, "BACKFILL_CHUNK", 2)
+    with db.engine().begin() as conn:
+        conn.exec_driver_sql(
+            "CREATE TABLE tool_maintainer_edges "
+            "(tool_name TEXT, toolhub_username TEXT, source TEXT, method TEXT)"
+        )
+        source = maintainer_index.SOURCE_AUTHOR_CLAIM
+        method = sync.AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME
+        conn.exec_driver_sql(
+            "INSERT INTO tool_maintainer_edges VALUES (?, ?, ?, ?)",
+            [(f"tool-{i}", "ALICE" if i % 2 == 0 else "BOB", source, method) for i in range(5)]
+            + [
+                ("tool-0", "Bob", source, method),
+                ("tool-1", "Bob", "other", method),
+                ("tool-2", "Alice", source, sync.AUTHOR_CLAIM_SIGNED_TOOLINFO),
+            ],
+        )
+    with db.session_scope() as s:
+        s.add_all(
+            ToolAuthorClaim(
+                tool_name=f"tool-{i}", author_name="Alias", toolhub_username="Alice" if i % 2 == 0 else "Bob"
+            )
+            for i in range(5)
+        )
+
+    deletes = []
+
+    def capture(conn, cursor, statement, params, context, many):
+        if statement.startswith("DELETE FROM tool_maintainer_edges"):
+            assert not many
+            deletes.append((len(params) - 3) // 2)
+
+    event.listen(db.engine(), "before_cursor_execute", capture)
+    try:
+        assert migrate._clean_resolver_identity_claims() == 10
+    finally:
+        event.remove(db.engine(), "before_cursor_execute", capture)
+    assert deletes == [2, 2, 1]
+    with db.session_scope() as s:
+        assert s.execute(db.text("SELECT count(*) FROM tool_maintainer_edges")).scalar() == 3
+    assert migrate._clean_resolver_identity_claims() == 0
+
+
+def test_display_attributions_batch_in_order_and_keep_original_dates(configured_db, monkeypatch):
+    monkeypatch.setattr(migrate, "BACKFILL_CHUNK", 2)
+    first = utcnow() - timedelta(days=7)
+    next_day = first + timedelta(days=1)
+    key = dict(tool_name="one", source="source", method="method", relationship_type="author")
+    with db.session_scope() as s:
+        s.add(
+            UnresolvedAttributionEvidence(
+                **key, normalized_label="strasse", evidence_key="existing", first_seen_at=first, created_at=first
+            )
+        )
+        for index, evidence_key in enumerate(["existing", "new", "other", "new", "existing"]):
+            person = Person(canonical_key=f"person-{index}", display_name="Straße" if index % 2 else "STRASSE")
+            s.add(person)
+            s.flush()
+            observed = next_day + timedelta(minutes=index)
+            s.add(
+                ToolRelationshipEvidence(
+                    **key,
+                    evidence_key=evidence_key,
+                    person_id=person.id,
+                    observed_name=f"Label {index}",
+                    first_seen_at=observed,
+                    created_at=observed,
+                    confidence=index,
+                    evidence_payload={"i": index} if index < 3 else None,
+                )
+            )
+            s.add(ToolPersonRelationship(tool_name="one", person_id=person.id, relationship_type="author"))
+
+    calls = []
+
+    def capture(conn, cursor, statement, params, context, many):
+        if "unresolved_attribution_evidence" in statement:
+            calls.append((statement.split()[0], len(params) if many else 1))
+
+    event.listen(db.engine(), "before_cursor_execute", capture)
+    try:
+        assert migrate._migrate_display_attributions() == 10
+    finally:
+        event.remove(db.engine(), "before_cursor_execute", capture)
+    assert calls == [("INSERT", 2), ("INSERT", 2), ("INSERT", 1)]
+    with db.session_scope() as s:
+        rows = {row.evidence_key: row for row in s.query(UnresolvedAttributionEvidence)}
+        assert set(rows) == {"existing", "new", "other"}
+        assert rows["existing"].first_seen_at == rows["existing"].created_at == first
+        assert rows["new"].first_seen_at == rows["new"].created_at == next_day + timedelta(minutes=1)
+        assert rows["existing"].observed_label == "Label 4"
+        assert rows["new"].observed_label == "Label 3"
+        assert rows["new"].confidence == 3
+        assert rows["new"].evidence_payload is None
+        assert rows["other"].evidence_payload == {"i": 2}
+        assert not s.query(ToolRelationshipEvidence).count()
+        assert not s.query(ToolPersonRelationship).count()
+    assert migrate._migrate_display_attributions() == 0
+
+
+@pytest.mark.parametrize("dialect", [mysql.dialect(), mariadb.MariaDBDialect()])
+def test_attribution_mysql_updates_only_current_fields(dialect):
+    statement = migrate._attribution_upsert(dialect.name)
+    update = str(statement.compile(dialect=dialect)).split("ON DUPLICATE KEY UPDATE ")[1]
+    assert "observed_label = VALUES(observed_label)" in update
+    assert "evidence_payload = VALUES(evidence_payload)" in update
+    frozen = (
+        "first_seen_at", "created_at", "tool_name", "normalized_label",
+        "source", "method", "relationship_type", "evidence_key",
+    )
+    assert not any(key in update for key in frozen)

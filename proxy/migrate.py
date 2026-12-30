@@ -20,10 +20,13 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import partial
+from itertools import islice
 from uuid import uuid4
 
-from sqlalchemy import func, inspect, or_, select, text
+from sqlalchemy import Connection, Insert, bindparam, func, inspect, or_, select, text
 from sqlalchemy.dialects.mysql import LONGTEXT, MEDIUMTEXT
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import InstrumentedAttribute
 from sqlalchemy.sql import ColumnElement
@@ -663,6 +666,27 @@ def _backfill_relationship_verified_at() -> int:
         return len(rows)
 
 
+def _delete_legacy_edges(connection: Connection, affected_pairs: set[tuple[str, str]]) -> int:
+    # PyMySQL executes DELETE parameter sets individually. Expand pairs into a
+    # single predicate per batch, allowing three fixed binds under SQLite's
+    # historical 999-variable limit.
+    statement = text(
+        "DELETE FROM tool_maintainer_edges "
+        "WHERE (tool_name, lower(toolhub_username)) IN :pairs "
+        "AND source = :source AND method IN (:toolforge_method, :display_method)"
+    ).bindparams(
+        bindparam("pairs", expanding=True),
+        source=maintainer_index.SOURCE_AUTHOR_CLAIM,
+        toolforge_method=AUTHOR_CLAIM_TOOLFORGE_MAINTAINER,
+        display_method=AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME,
+    )
+    pairs = ((tool, username.casefold()) for tool, username in affected_pairs)
+    deleted = 0
+    while batch := list(islice(pairs, min(BACKFILL_CHUNK, (999 - 3) // 2))):
+        deleted += connection.execute(statement, {"pairs": batch}).rowcount
+    return deleted
+
+
 def _clean_resolver_identity_claims() -> int:
     """Remove legacy claims that confused canonical authors with account users.
 
@@ -691,27 +715,7 @@ def _clean_resolver_identity_claims() -> int:
             return 0
         legacy_edge_count = 0
         if "tool_maintainer_edges" in inspect(db.engine()).get_table_names():
-            statement = text(
-                "DELETE FROM tool_maintainer_edges "
-                "WHERE tool_name = :tool_name AND lower(toolhub_username) = :username "
-                "AND source = :source AND method IN (:toolforge_method, :display_method)"
-            )
-            for tool_name, username in affected_pairs:
-                legacy_edge_count += int(
-                    s.connection()
-                    .execute(
-                        statement,
-                        {
-                            "tool_name": tool_name,
-                            "username": username.casefold(),
-                            "source": maintainer_index.SOURCE_AUTHOR_CLAIM,
-                            "toolforge_method": AUTHOR_CLAIM_TOOLFORGE_MAINTAINER,
-                            "display_method": AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME,
-                        },
-                    )
-                    .rowcount
-                    or 0
-                )
+            legacy_edge_count = _delete_legacy_edges(s.connection(), affected_pairs)
         maintainer_index.sync_author_claim_edges(s, tool_names=sorted(affected_tools))
         cache_count = 0
         if "user_tool_resolver_cache" in inspect(db.engine()).get_table_names():
@@ -1120,63 +1124,81 @@ def _legacy_role(source: str, method: str) -> str:
     return PERSON_REL_MAINTAINER
 
 
+def _attribution_upsert(dialect: str) -> Insert:
+    """Preserve the unique key and first observation when display labels coincide."""
+    mutable = (
+        "observed_label",
+        "verification_status",
+        "confidence",
+        "toolhub_canonical",
+        "evidence_url",
+        "evidence_payload",
+        "checked_at",
+        "expires_at",
+        "withdrawn_at",
+        "last_error",
+        "updated_at",
+    )
+    if dialect in {"mysql", "mariadb"}:
+        statement = mysql_insert(UnresolvedAttributionEvidence)
+        return statement.on_duplicate_key_update({name: statement.inserted[name] for name in mutable})
+    insert = sqlite_insert(UnresolvedAttributionEvidence)
+    return insert.on_conflict_do_update(
+        index_elements=["tool_name", "normalized_label", "relationship_type", "source", "method", "evidence_key"],
+        set_={name: insert.excluded[name] for name in mutable},
+    )
+
+
+def _attribution_values(row: ToolRelationshipEvidence, display_name: str, now: datetime) -> dict[str, object]:
+    return {
+        "tool_name": row.tool_name,
+        "normalized_label": display_name.casefold(),
+        "relationship_type": row.relationship_type,
+        "source": row.source,
+        "method": row.method,
+        "evidence_key": row.evidence_key,
+        "first_seen_at": row.first_seen_at,
+        "created_at": row.created_at,
+        "observed_label": row.observed_name or display_name,
+        "verification_status": row.verification_status,
+        "confidence": row.confidence,
+        "toolhub_canonical": row.toolhub_canonical,
+        "evidence_url": row.evidence_url,
+        "evidence_payload": row.evidence_payload,
+        "checked_at": row.checked_at,
+        "expires_at": row.expires_at,
+        "withdrawn_at": row.withdrawn_at,
+        "last_error": row.last_error,
+        "updated_at": now,
+    }
+
+
+def _store_attributions(connection: Connection, rows: Iterator[dict[str, object]]) -> None:
+    statement = _attribution_upsert(connection.dialect.name)
+    while batch := list(islice(rows, BACKFILL_CHUNK)):
+        connection.execute(statement, batch)
+
+
 def _migrate_display_attributions() -> int:
     """Move legacy display-only person edges into non-identity attribution rows."""
-    touched = 0
     now = utcnow()
     with db.session_scope() as s:
         identified_people = select(PersonIdentifier.person_id).where(PersonIdentifier.is_current.is_(True))
-        evidence = list(
-            s.execute(
-                select(ToolRelationshipEvidence)
-                .join(Person, Person.id == ToolRelationshipEvidence.person_id)
-                .where(
-                    ~Person.id.in_(identified_people),
-                    Person.display_name != "",
-                )
-            ).scalars()
-        )
-        affected_person_ids = {row.person_id for row in evidence}
-        people = {
-            row.id: row for row in s.execute(select(Person).where(Person.id.in_(affected_person_ids or {-1}))).scalars()
-        }
-        for row in evidence:
-            person = people[row.person_id]
-            unresolved = s.execute(
-                select(UnresolvedAttributionEvidence).where(
-                    UnresolvedAttributionEvidence.tool_name == row.tool_name,
-                    UnresolvedAttributionEvidence.normalized_label == person.display_name.casefold(),
-                    UnresolvedAttributionEvidence.relationship_type == row.relationship_type,
-                    UnresolvedAttributionEvidence.source == row.source,
-                    UnresolvedAttributionEvidence.method == row.method,
-                    UnresolvedAttributionEvidence.evidence_key == row.evidence_key,
-                )
-            ).scalar_one_or_none()
-            if unresolved is None:
-                unresolved = UnresolvedAttributionEvidence(
-                    tool_name=row.tool_name,
-                    normalized_label=person.display_name.casefold(),
-                    relationship_type=row.relationship_type,
-                    source=row.source,
-                    method=row.method,
-                    evidence_key=row.evidence_key,
-                    first_seen_at=row.first_seen_at,
-                    created_at=row.created_at,
-                )
-                s.add(unresolved)
-            unresolved.observed_label = row.observed_name or person.display_name
-            unresolved.verification_status = row.verification_status
-            unresolved.confidence = row.confidence
-            unresolved.toolhub_canonical = row.toolhub_canonical
-            unresolved.evidence_url = row.evidence_url
-            unresolved.evidence_payload = row.evidence_payload
-            unresolved.checked_at = row.checked_at
-            unresolved.expires_at = row.expires_at
-            unresolved.withdrawn_at = row.withdrawn_at
-            unresolved.last_error = row.last_error
-            unresolved.updated_at = now
+        evidence = s.execute(
+            select(ToolRelationshipEvidence, Person.display_name)
+            .join(Person, Person.id == ToolRelationshipEvidence.person_id)
+            .where(
+                ~Person.id.in_(identified_people),
+                Person.display_name != "",
+            )
+            .order_by(ToolRelationshipEvidence.id)
+        ).all()
+        parameters = (_attribution_values(row, name, now) for row, name in evidence)
+        _store_attributions(s.connection(), parameters)
+        touched = len(evidence)
+        affected_person_ids = {row.person_id for row, _name in evidence}
+        for row, _name in evidence:
             s.delete(row)
-            touched += 1
         if affected_person_ids:
             relationships = list(
                 s.execute(

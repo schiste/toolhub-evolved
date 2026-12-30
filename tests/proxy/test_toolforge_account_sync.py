@@ -2,9 +2,13 @@
 """Tests for the authoritative Toolforge account and membership projection."""
 
 import sys
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from sqlalchemy import event
+from sqlalchemy.dialects import mysql
+from sqlalchemy.dialects.mysql import mariadb
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
@@ -15,6 +19,7 @@ from backend.models import (  # noqa: E402
     ToolforgeAccountProjection,
     ToolforgeAccountSyncState,
     ToolforgeMembershipProjection,
+    utcnow,
 )
 
 
@@ -271,9 +276,10 @@ def test_empty_and_superseded_generations_cannot_prune_last_good_data():
     with pytest.raises(sync.ToolforgeAccountSyncError, match="no project members"):
         sync.run(loader=lambda: [])
     with pytest.raises(sync.ToolforgeAccountSyncError, match="generation changed"):
-        sync._replace_generation([account("second", "2")], 1)
+        sync._replace_generation([account("second", "2", tools=("two",))], 3)
     with db.session_scope() as session:
         assert session.get(ToolforgeMembershipProjection, ("1", "one")) is not None
+        assert session.get(ToolforgeMembershipProjection, ("2", "two")) is None
         assert session.get(ToolforgeAccountProjection, "2") is None
 
 
@@ -285,3 +291,46 @@ def test_locked_cli_does_not_read_the_directory(monkeypatch, capsys):
     monkeypatch.setattr(toolforge_account_sync, "load_ldap_rows", lambda: pytest.fail("unexpected LDAP read"))
     assert toolforge_account_sync.main([]) == 1
     assert '"status": "locked"' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("size", "writes"), [(1, [1]), (23, [23]), (51, [25, 25, 1])])
+def test_membership_batches_preserve_first_observation(monkeypatch, size, writes):
+    with db.engine().begin() as connection:
+        connection.exec_driver_sql("PRAGMA foreign_keys = ON")
+    first = utcnow() - timedelta(days=1)
+    monkeypatch.setattr(toolforge_account_sync, "utcnow", lambda: first)
+    toolforge_account_sync.run(loader=lambda: [account("owner", "1", tools=("tool-0",))])
+
+    monkeypatch.setattr(toolforge_account_sync, "utcnow", utcnow)
+    monkeypatch.setattr(toolforge_account_sync, "MEMBERSHIP_BATCH", 25)
+    operations = []
+
+    def capture(conn, cursor, statement, params, context, many):
+        if "toolforge_membership_projection" in statement and not statement.startswith("DELETE"):
+            operations.append((statement.split()[0], len(params) if many else 1))
+
+    event.listen(db.engine(), "before_cursor_execute", capture)
+    try:
+        tools = tuple(f"tool-{i}" for i in range(size))
+        result = toolforge_account_sync.run(loader=lambda: [account("owner", "1", tools=tools)])
+    finally:
+        event.remove(db.engine(), "before_cursor_execute", capture)
+
+    assert operations == [("INSERT", count) for count in writes]
+    assert result["memberships"] == size
+    with db.session_scope() as s:
+        rows = list(s.query(ToolforgeMembershipProjection))
+        assert len(rows) == size
+        for row in rows:
+            assert row.generation == 2
+            assert row.last_seen_at == row.updated_at > first
+            assert row.first_seen_at == (first if row.tool_name == "tool-0" else row.last_seen_at)
+
+
+@pytest.mark.parametrize("dialect", [mysql.dialect(), mariadb.MariaDBDialect()])
+def test_membership_mysql_updates_only_current_fields(dialect):
+    statement = toolforge_account_sync._membership_upsert(dialect.name)
+    update = str(statement.compile(dialect=dialect)).split("ON DUPLICATE KEY UPDATE ")[1]
+    assert "generation = VALUES(generation)" in update
+    assert "last_seen_at = VALUES(last_seen_at)" in update
+    assert not any(key in update for key in ("first_seen_at", "uid_number", "tool_name"))

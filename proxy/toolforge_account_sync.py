@@ -8,11 +8,17 @@ import json
 import re
 import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from itertools import islice
 from typing import TYPE_CHECKING, Protocol, TypedDict, Unpack
 
 from sqlalchemy import delete, select
+from sqlalchemy.dialects.mysql import insert as mysql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 if TYPE_CHECKING:
+    from datetime import datetime
+
+    from sqlalchemy import Insert
     from sqlalchemy.orm import Session
 
 from backend import db, job_runner, public_identity
@@ -46,6 +52,7 @@ GROUP_PREFIX = "tools."
 # account (uid=tools.<name>,ou=people,ou=servicegroups,...), which is not a person.
 PERSON_MEMBER_DN = re.compile(r"^uid=([^,]+),ou=people,dc=wikimedia,dc=org$", re.IGNORECASE)
 LDAP_PAGE_SIZE = 500
+MEMBERSHIP_BATCH = 500
 LDAP_PAGE_TIME_LIMIT = 120
 DISABLED_POLICY = "cn=disabled,ou=ppolicies,dc=wikimedia,dc=org"
 STATUS_IDLE = "idle"
@@ -298,9 +305,42 @@ def _mark_error(error: BaseException) -> None:
         state.last_error = clean_error(str(error))
 
 
-def _replace_generation(  # noqa: C901 - transaction keeps validation, upsert, and pruning atomic
-    rows: list[Mapping[str, object]], generation: int
-) -> dict[str, int | str]:
+def _membership_upsert(dialect: str) -> Insert:
+    """Let the database match each edge by its composite key and collation."""
+    mutable = ("generation", "source", "sync_status", "last_seen_at", "updated_at")
+    if dialect in {"mysql", "mariadb"}:
+        statement = mysql_insert(ToolforgeMembershipProjection)
+        return statement.on_duplicate_key_update({name: statement.inserted[name] for name in mutable})
+    insert = sqlite_insert(ToolforgeMembershipProjection)
+    return insert.on_conflict_do_update(
+        index_elements=["uid_number", "tool_name"],
+        set_={name: insert.excluded[name] for name in mutable},
+    )
+
+
+def _store_memberships(session: Session, edges: Iterable[tuple[str, str]], generation: int, now: datetime) -> None:
+    # Core parameter batches bypass ORM autoflush. Persist every parent first.
+    session.flush()
+    connection = session.connection()
+    statement = _membership_upsert(connection.dialect.name)
+    rows = (
+        {
+            "uid_number": uid_number,
+            "tool_name": tool_name,
+            "generation": generation,
+            "source": SOURCE_OFFICIAL,
+            "sync_status": SYNC_OFFICIAL,
+            "first_seen_at": now,
+            "last_seen_at": now,
+            "updated_at": now,
+        }
+        for uid_number, tool_name in edges
+    )
+    while batch := list(islice(rows, MEMBERSHIP_BATCH)):
+        connection.execute(statement, batch)
+
+
+def _replace_generation(rows: list[Mapping[str, object]], generation: int) -> dict[str, int | str]:
     normalized: dict[str, tuple[_Account, list[str]]] = {}
     for raw in rows:
         parsed, memberships = _normalized(raw)
@@ -322,7 +362,7 @@ def _replace_generation(  # noqa: C901 - transaction keeps validation, upsert, a
                 )
             ).scalars()
         }
-        for uid_number, (item, memberships) in normalized.items():
+        for uid_number, (item, _memberships) in normalized.items():
             account = existing_accounts.get(uid_number)
             if account is None:
                 account = ToolforgeAccountProjection(uid_number=uid_number, first_seen_at=now)
@@ -335,20 +375,9 @@ def _replace_generation(  # noqa: C901 - transaction keeps validation, upsert, a
             account.sync_status = SYNC_OFFICIAL
             account.last_seen_at = now
             account.updated_at = now
-            for tool_name in memberships:
-                membership = session.get(ToolforgeMembershipProjection, (uid_number, tool_name))
-                if membership is None:
-                    membership = ToolforgeMembershipProjection(
-                        uid_number=uid_number,
-                        tool_name=tool_name,
-                        first_seen_at=now,
-                    )
-                    session.add(membership)
-                membership.generation = generation
-                membership.source = SOURCE_OFFICIAL
-                membership.sync_status = SYNC_OFFICIAL
-                membership.last_seen_at = now
-                membership.updated_at = now
+
+        edges = ((uid, name) for uid, (_account, names) in normalized.items() for name in names)
+        _store_memberships(session, edges, generation, now)
 
         # Prune only inside this successful, fully validated transaction.
         session.execute(
