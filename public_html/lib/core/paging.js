@@ -43,3 +43,9 @@ export function resolvePageSize(value) {
 	const parsed = Number.parseInt(value ?? "", 10);
 	return PAGE_SIZE_OPTIONS.includes(parsed) ? parsed : DEFAULT_PAGE_SIZE;
 }
+
+/** @param {string | null} value @param {number} fallback */
+export function positiveInteger(value, fallback) {
+	const parsed = Number.parseInt(value || "", 10);
+	return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}

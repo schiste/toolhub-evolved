@@ -18,7 +18,7 @@ import { grid } from "../lib/organisms/grid.js";
 import { toolCard } from "../lib/organisms/tool-card.js";
 import { renderPager } from "../lib/molecules/pager.js";
 import { communityHeader } from "./community.js";
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "../lib/core/paging.js";
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, positiveInteger, resolvePageSize } from "../lib/core/paging.js";
 
 /* Split out of organisms.css; the router preloads it alongside this module. */
 export const STYLESHEET = "/styles/authors.css";
@@ -595,22 +595,15 @@ function choice(value, allowed, fallback = "") {
 	return value && allowed.has(value) ? value : fallback;
 }
 
-/** @param {string | null} value @param {number} fallback */
-function positiveInteger(value, fallback) {
-	const parsed = Number.parseInt(value || "", 10);
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
 /** @param {URLSearchParams} [params] */
 export function peopleDirectoryState(params = new URLSearchParams(globalThis.location.search)) {
-	const requestedSize = positiveInteger(params.get("page_size"), DEFAULT_PAGE_SIZE);
 	const legacyView = String(params.get("view") || "");
 	return {
 		q: String(params.get("q") || "")
 			.trim()
 			.slice(0, 255),
 		page: positiveInteger(params.get("page"), 1),
-		pageSize: PAGE_SIZE_OPTIONS.includes(requestedSize) ? requestedSize : DEFAULT_PAGE_SIZE,
+		pageSize: resolvePageSize(params.get("page_size")),
 		role: choice(params.get("role"), PEOPLE_ROLES),
 		verification: choice(params.get("verification"), PEOPLE_VERIFICATIONS),
 		activity: choice(params.get("activity"), PEOPLE_ACTIVITIES),
@@ -889,7 +882,7 @@ export async function viewPeople() {
 					peopleDirectoryHref({
 						q: String(data.get("q") || "").trim(),
 						page: 1,
-						pageSize: positiveInteger(pageSize?.value || "", DEFAULT_PAGE_SIZE),
+						pageSize: resolvePageSize(pageSize?.value ?? null),
 						role: choice(String(data.get("role") || ""), PEOPLE_ROLES),
 						verification: choice(String(data.get("verification") || ""), PEOPLE_VERIFICATIONS),
 						activity: choice(String(data.get("activity") || ""), PEOPLE_ACTIVITIES),

@@ -9,7 +9,7 @@ import { avatar } from "../lib/atoms/avatar.js";
 import { icon } from "../lib/atoms/icon.js";
 import { renderPager } from "../lib/molecules/pager.js";
 import { communityHeader } from "./community.js";
-import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from "../lib/core/paging.js";
+import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, positiveInteger, resolvePageSize } from "../lib/core/paging.js";
 
 /* Split out of organisms.css; the router preloads it alongside this module. */
 /** @param {unknown} rows */
@@ -25,22 +25,15 @@ export const STYLESHEET = "/styles/accounts.css";
 
 const ACCOUNT_ORDERINGS = new Set(["name", "recent"]);
 
-/** @param {string | null} value @param {number} fallback */
-function positiveInteger(value, fallback) {
-	const parsed = Number.parseInt(value || "", 10);
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
-
 /** @param {URLSearchParams} [params] */
 export function accountDirectoryState(params = new URLSearchParams(globalThis.location.search)) {
-	const requestedSize = positiveInteger(params.get("page_size"), DEFAULT_PAGE_SIZE);
 	const ordering = String(params.get("ordering") || "name");
 	return {
 		q: String(params.get("q") || "")
 			.trim()
 			.slice(0, 255),
 		page: positiveInteger(params.get("page"), 1),
-		pageSize: PAGE_SIZE_OPTIONS.includes(requestedSize) ? requestedSize : DEFAULT_PAGE_SIZE,
+		pageSize: resolvePageSize(params.get("page_size")),
 		group: String(params.get("group") || "")
 			.trim()
 			.slice(0, 255),
@@ -224,11 +217,7 @@ export async function viewAccounts(options = {}) {
 						ordering: ACCOUNT_ORDERINGS.has(String(data.get("ordering") || ""))
 							? String(data.get("ordering"))
 							: "name",
-						pageSize: PAGE_SIZE_OPTIONS.includes(
-							positiveInteger(String(data.get("page_size") || ""), DEFAULT_PAGE_SIZE)
-						)
-							? positiveInteger(String(data.get("page_size") || ""), DEFAULT_PAGE_SIZE)
-							: DEFAULT_PAGE_SIZE,
+						pageSize: resolvePageSize(String(data.get("page_size") || "")),
 						page: 1,
 						accountId: ""
 					}),

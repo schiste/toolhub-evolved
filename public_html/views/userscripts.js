@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { positiveInteger } from "../lib/core/paging.js";
 import { sectionResult } from "../lib/core/section-result.js";
 import { $, esc } from "../lib/core/dom.js";
 import { wikiRoster, scriptPage, directoryPage, USER_SCRIPT_PAGE_SIZE } from "../lib/core/user-script-directory.js";
@@ -18,12 +19,6 @@ function trimmed(value, max) {
 	return String(value || "")
 		.trim()
 		.slice(0, max);
-}
-
-/** @param {string | null} value @param {number} fallback */
-function positiveInteger(value, fallback) {
-	const parsed = Number.parseInt(value || "", 10);
-	return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
 /** @param {URLSearchParams} [params] */
