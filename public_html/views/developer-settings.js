@@ -182,6 +182,7 @@ export function viewDeveloperSettings() {
 		async function loadKeys() {
 			const data = await backendGetJson("/v1/author-keys/");
 			if (!data) throw new Error(t("developerSettings.keysUnavailable", "Unable to load public keys."));
+			if (data.keys !== undefined && !Array.isArray(data.keys)) throw new TypeError("Invalid author key list");
 			renderAuthorKeys(data.keys || []);
 		}
 		loadKeys().catch((error) => {

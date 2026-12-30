@@ -97,3 +97,8 @@ test("signed-in talk-page form sends cadence and wiki through the CSRF server wr
 	]);
 	assert.match(document.body.textContent, /Subscription active/);
 });
+
+test("digest detail rejects malformed document titles", async () => {
+	h.backendGetJson.mockResolvedValue({ ...edition, title: [] });
+	await assert.rejects(viewDigests("daily", "2026-08-12"), /Digest edition not found/);
+});

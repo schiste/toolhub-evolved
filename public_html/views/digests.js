@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonRecord } from "../lib/core/json.js";
 import { backendErrorMessage, backendGetJson, backendWriteJson } from "../lib/core/api.js";
 import { esc } from "../lib/core/dom.js";
 import { t } from "../lib/core/i18n.js";
@@ -84,7 +85,7 @@ async function archiveView(cadence) {
 		signedIn() ? backendGetJson("/v1/digests/subscriptions/") : null
 	]);
 	const editions = Array.isArray(archive?.editions) ? archive.editions : [];
-	const hasMore = archive?.pagination?.hasMore === true;
+	const hasMore = isJsonRecord(archive?.pagination) && archive.pagination.hasMore === true;
 	const subscriptions = Array.isArray(subscriptionData?.subscriptions) ? subscriptionData.subscriptions : [];
 	return {
 		title: `${label(cadence)} ${t("digests.title", "Toolhub Digest")}`,
@@ -107,7 +108,9 @@ async function detailView(cadence, editionKey) {
 	const edition = await backendGetJson(
 		`/v1/digests/${encodeURIComponent(cadence)}/${encodeURIComponent(editionKey)}/`
 	);
-	if (!edition) throw new Error(t("digests.notFound", "Digest edition not found"));
+	if (!edition || typeof edition.title !== "string") {
+		throw new Error(t("digests.notFound", "Digest edition not found"));
+	}
 	const publicationFooter = edition.metaPageUrl
 		? `<footer class="digest-edition-canonical"><p>${esc(t("digests.canonical", "This edition is permanently published on Meta-Wiki."))}</p>
 		<a class="btn btn--outline btn--md" href="${esc(edition.metaPageUrl)}" target="_blank" rel="noopener">${esc(t("digests.readOnMeta", "Read on Meta-Wiki"))} ↗</a></footer>`
@@ -211,7 +214,7 @@ function mountArchive(cadence) {
 				editions.map((/** @type {any} */ edition) => editionRow(edition)).join("")
 			);
 			page += 1;
-			if (archive?.pagination?.hasMore !== true) {
+			if (!isJsonRecord(archive?.pagination) || archive.pagination.hasMore !== true) {
 				button.remove();
 				return;
 			}
