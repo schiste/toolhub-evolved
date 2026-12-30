@@ -7,7 +7,7 @@ aggregation. Identity resolution and evidence mutation remain in people_index.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import and_, case, func, or_, select
 
@@ -28,6 +28,9 @@ from backend.people_index import (
     PERSON_REL_CATALOG_ACTOR,
     PUBLIC_HANDLE_NAMESPACES,
     PUBLIC_ROLES,
+    DirectoryPage,
+    DirectoryPerson,
+    DirectorySummary,
     PeopleDirectoryQuery,
     _clean,
     _current_candidate_attributions,
@@ -45,9 +48,10 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from sqlalchemy.orm import Session
+    from sqlalchemy.sql import ColumnElement, SQLColumnExpression
 
 
-def find_people(s: Session, query: str, *, limit: int = 50) -> list[dict[str, Any]]:
+def find_people(s: Session, query: str, *, limit: int = 50) -> list[DirectoryPerson]:
     """Compatibility wrapper for callers that only need the first page."""
     return search_people_directory(
         s,
@@ -61,7 +65,7 @@ def _relationship_directory_filter(
     verification: str,
     project: str,
     checked_at: datetime,
-) -> Any:  # noqa: ANN401 - correlated SQL expression
+) -> ColumnElement[bool]:
     statement = select(ToolPersonRelationship.id).where(
         ToolPersonRelationship.person_id == Person.id,
         ToolPersonRelationship.relationship_type.in_(PUBLIC_ROLES),
@@ -97,16 +101,35 @@ def _relationship_directory_filter(
     return statement.exists()
 
 
-def _empty_directory_relationship_summary() -> dict[str, Any]:
+class _RelationshipCounts(TypedDict):
+    relationshipCount: int
+    verifiedRelationshipCount: int
+    evidenceCount: int
+    bestConfidence: int
+    types: set[str]
+    verifiedTypes: set[str]
+    toolCountsByType: dict[str, int]
+    verifiedToolCountsByType: dict[str, int]
+
+
+def _relationship_counts() -> _RelationshipCounts:
     return {
         "relationshipCount": 0,
         "verifiedRelationshipCount": 0,
         "evidenceCount": 0,
         "bestConfidence": 0,
-        "types": [],
-        "verifiedTypes": [],
+        "types": set(),
+        "verifiedTypes": set(),
         "toolCountsByType": dict.fromkeys(PUBLIC_ROLES, 0),
         "verifiedToolCountsByType": dict.fromkeys(PUBLIC_ROLES, 0),
+    }
+
+
+def _summary(counts: _RelationshipCounts) -> DirectorySummary:
+    return {
+        **counts,
+        "types": [role for role in PUBLIC_ROLES if role in counts["types"]],
+        "verifiedTypes": [role for role in PUBLIC_ROLES if role in counts["verifiedTypes"]],
     }
 
 
@@ -115,8 +138,8 @@ def _directory_relationship_summaries(
     person_ids: set[int],
     *,
     checked_at: datetime,
-) -> dict[int, dict[str, Any]]:
-    summaries: dict[int, dict[str, Any]] = {}
+) -> dict[int, DirectorySummary]:
+    summaries: dict[int, _RelationshipCounts] = {}
     rows = s.execute(
         select(ToolPersonRelationship).where(
             ToolPersonRelationship.person_id.in_(person_ids or {-1}),
@@ -129,7 +152,7 @@ def _directory_relationship_summaries(
         relationship_keys.add((row.person_id, row.tool_name, row.relationship_type))
         summary = summaries.setdefault(
             row.person_id,
-            _empty_directory_relationship_summary() | {"types": set(), "verifiedTypes": set()},
+            _relationship_counts(),
         )
         summary["relationshipCount"] += 1
         summary["evidenceCount"] += row.evidence_count
@@ -156,7 +179,7 @@ def _directory_relationship_summaries(
     for (person_id, tool_name, relationship_type), supporting in candidate_groups.items():
         summary = summaries.setdefault(
             person_id,
-            _empty_directory_relationship_summary() | {"types": set(), "verifiedTypes": set()},
+            _relationship_counts(),
         )
         summary["relationshipCount"] += 1
         summary["evidenceCount"] += len(supporting)
@@ -168,10 +191,7 @@ def _directory_relationship_summaries(
         candidate_tools_by_role.setdefault((person_id, relationship_type), set()).add(tool_name)
     for (person_id, relationship_type), tool_names in candidate_tools_by_role.items():
         summaries[person_id]["toolCountsByType"][relationship_type] += len(tool_names)
-    for summary in summaries.values():
-        summary["types"] = [role for role in PUBLIC_ROLES if role in summary["types"]]
-        summary["verifiedTypes"] = [role for role in PUBLIC_ROLES if role in summary["verifiedTypes"]]
-    return summaries
+    return {person_id: _summary(counts) for person_id, counts in summaries.items()}
 
 
 def relationship_summaries_by_public_id(
@@ -179,7 +199,7 @@ def relationship_summaries_by_public_id(
     public_ids: set[str],
     *,
     checked_at: datetime | None = None,
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, DirectorySummary]:
     """Return count/trust summaries for safely linked public identities."""
     people = dict(s.execute(select(Person.id, Person.public_id).where(Person.public_id.in_(public_ids or {""}))).all())
     summaries = _directory_relationship_summaries(
@@ -188,8 +208,7 @@ def relationship_summaries_by_public_id(
         checked_at=checked_at or utcnow(),
     )
     return {
-        public_id: summaries.get(person_id, _empty_directory_relationship_summary())
-        for person_id, public_id in people.items()
+        public_id: summaries.get(person_id, _summary(_relationship_counts())) for person_id, public_id in people.items()
     }
 
 
@@ -197,7 +216,7 @@ def _directory_contributor_summaries(
     s: Session,
     person_ids: set[int],
     activities: dict[int, PersonActivitySummary],
-) -> dict[int, dict[str, Any]]:
+) -> dict[int, dict[str, object]]:
     actor_counts = dict(
         s.execute(
             select(
@@ -212,7 +231,7 @@ def _directory_contributor_summaries(
             .group_by(ToolPersonRelationship.person_id)
         ).all()
     )
-    summaries: dict[int, dict[str, Any]] = {}
+    summaries: dict[int, dict[str, object]] = {}
     for person_id in person_ids:
         activity = activities.get(person_id)
         bases = []
@@ -231,7 +250,7 @@ def _directory_contributor_summaries(
 def search_people_directory(  # noqa: C901, PLR0915 - explicit query/ranking/filter contract
     s: Session,
     search: PeopleDirectoryQuery,
-) -> dict[str, Any]:
+) -> DirectoryPage:
     """Search publishable people with stable ordering, filters, and real totals."""
     clean_query = _clean(search.query)
     normalized_query = _normalized(clean_query)
@@ -333,6 +352,7 @@ def search_people_directory(  # noqa: C901, PLR0915 - explicit query/ranking/fil
         case((PersonActivitySummary.last_contribution_at.is_(None), 1), else_=0),
         PersonActivitySummary.last_contribution_at.desc(),
     )
+    order: tuple[SQLColumnExpression[object], ...]
     if search.ordering == "name":
         order = name_order
     elif search.ordering == "recent":
@@ -410,12 +430,14 @@ def search_people_directory(  # noqa: C901, PLR0915 - explicit query/ranking/fil
     }
     relationship_summaries = _directory_relationship_summaries(s, person_ids, checked_at=checked_at)
     contributor_summaries = _directory_contributor_summaries(s, person_ids, activities)
-    results = [
-        _person_base_payload(person, identifiers.get(person.id, []), profiles.get(person.id), activities.get(person.id))
-        | {
+    results: list[DirectoryPerson] = [
+        {
+            **_person_base_payload(
+                person, identifiers.get(person.id, []), profiles.get(person.id), activities.get(person.id)
+            ),
             "relationshipSummary": relationship_summaries.get(
                 person.id,
-                _empty_directory_relationship_summary(),
+                _summary(_relationship_counts()),
             ),
             "contributor": contributor_summaries[person.id],
         }

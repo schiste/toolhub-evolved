@@ -11,8 +11,8 @@ from __future__ import annotations
 import hashlib
 import unicodedata
 from dataclasses import dataclass
-from datetime import UTC, timedelta
-from typing import TYPE_CHECKING, Any
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard
 from uuid import uuid4
 
 from sqlalchemy import and_, func, or_, select
@@ -54,9 +54,133 @@ from backend.sync import (
 )
 
 if TYPE_CHECKING:
-    from datetime import datetime
+    from collections.abc import Sequence
 
     from sqlalchemy.orm import Session
+    from sqlalchemy.sql import ColumnElement
+
+
+class Observation(TypedDict, total=False):
+    """Provenance supplied by a source adapter before identity resolution."""
+
+    relationship_type: str | None
+    verification_status: str | None
+    method: str | None
+    evidence_key: str | None
+    display_name: str | None
+    toolhub_user_id: str | int | None
+    wikimedia_global_user_id: str | int | None
+    toolforge_uid_number: str | int | None
+    toolhub_username: str | None
+    toolforge_username: str | None
+    wiki_username: str | None
+    authenticated_claim: bool | int | float | None
+    confidence: int | float | str | None
+    toolhub_canonical: bool | int | float | None
+    evidence_url: str | None
+    evidence_payload: dict[str, object] | None
+    first_seen_at: datetime | None
+    checked_at: datetime | None
+    expires_at: datetime | None
+    last_error: str | None
+
+
+class PublicRelationship(TypedDict):
+    """Relationship projection shared by tool and directory results."""
+
+    type: str
+    status: str
+    confidence: int
+    evidenceCount: int
+    toolhubCanonical: bool
+    evidence: list[dict[str, object]]
+    candidateOnly: NotRequired[bool]
+    personId: NotRequired[str]
+    personName: NotRequired[str]
+
+
+class PersonPayload(TypedDict):
+    """Common profile fields before relationship or directory enrichment."""
+
+    id: str
+    slug: str
+    canonicalPath: str
+    displayName: str
+    identityQuality: str
+    identifiers: list[dict[str, object]]
+    profile: dict[str, object]
+    activity: dict[str, object]
+
+
+class ToolPerson(PersonPayload):
+    """Profile scoped to the current tool."""
+
+    relationships: list[PublicRelationship]
+
+
+class DirectorySummary(TypedDict):
+    """Counts and ordered public roles for a directory candidate."""
+
+    relationshipCount: int
+    verifiedRelationshipCount: int
+    evidenceCount: int
+    bestConfidence: int
+    types: list[str]
+    verifiedTypes: list[str]
+    toolCountsByType: dict[str, int]
+    verifiedToolCountsByType: dict[str, int]
+
+
+class DirectoryPerson(PersonPayload):
+    """Person row with the directory's aggregate summaries."""
+
+    relationshipSummary: DirectorySummary
+    contributor: dict[str, object]
+
+
+class RelationshipBreakdown(TypedDict):
+    """Aggregated evidence for a single role and verification status."""
+
+    type: str
+    status: str
+    toolCount: int
+    evidenceCount: int
+    bestConfidence: int
+
+
+class Attribution(TypedDict):
+    """Unresolved display label with its source counts."""
+
+    label: str
+    identityStatus: str
+    attributionCount: int
+    toolCount: int
+    evidenceCount: int
+    bestConfidence: int
+    relationshipTypes: list[str]
+    relationshipBreakdown: list[RelationshipBreakdown]
+
+
+class _Page(TypedDict):
+    count: int
+    page: int
+    pageSize: int
+    pageCount: int
+    nextPage: int | None
+    previousPage: int | None
+
+
+class DirectoryPage(_Page):
+    """Public people search page."""
+
+    results: list[DirectoryPerson]
+
+
+class AttributionPage(_Page):
+    """Unresolved evidence search page."""
+
+    results: list[Attribution]
+
 
 IDENTIFIER_STABLE = "stable_id"
 IDENTIFIER_HANDLE = "handle"
@@ -130,7 +254,7 @@ class PersonToolPage:
     page_size: int = 24
 
 
-def _clean(value: Any, limit: int = 255) -> str:  # noqa: ANN401 - upstream values are untrusted
+def _clean(value: object, limit: int = 255) -> str:
     return str(value or "").strip()[:limit]
 
 
@@ -193,11 +317,11 @@ def canonical_person_slug(person: Person) -> str:
     return _clean(person.public_slug, 96) or person_slug_candidates(person.display_name, person.public_id)[0]
 
 
-def _normalized(value: Any) -> str:  # noqa: ANN401 - upstream values are untrusted
+def _normalized(value: object) -> str:
     return _clean(value).casefold()
 
 
-def _handle_key(value: Any) -> str:  # noqa: ANN401 - upstream values are untrusted
+def _handle_key(value: object) -> str:
     """Compare names without the separators our sources spell differently.
 
     One person reaches us under several spellings of a single name: LDAP holds
@@ -220,7 +344,7 @@ def _iso(value: datetime | None) -> str:
     return normalized.isoformat(timespec="seconds") + "Z"
 
 
-def _current_relationship_clause(*, checked_at: datetime) -> Any:  # noqa: ANN401 - SQL expression
+def _current_relationship_clause(*, checked_at: datetime) -> ColumnElement[bool]:
     """Keep only relationships supported by evidence that is current now."""
     return and_(
         ToolPersonRelationship.verification_status.in_((AUTHOR_CLAIM_VERIFIED, AUTHOR_CLAIM_UNVERIFIED)),
@@ -231,7 +355,7 @@ def _current_relationship_clause(*, checked_at: datetime) -> Any:  # noqa: ANN40
     )
 
 
-def _current_unresolved_clause(*, checked_at: datetime) -> Any:  # noqa: ANN401 - SQL expression
+def _current_unresolved_clause(*, checked_at: datetime) -> ColumnElement[bool]:
     """Keep audit-only attribution rows out of every public projection."""
     return and_(
         UnresolvedAttributionEvidence.withdrawn_at.is_(None),
@@ -247,7 +371,7 @@ def public_relationship_payload(
     person: Person,
     relationship: ToolPersonRelationship,
     supporting: list[ToolRelationshipEvidence],
-) -> dict[str, Any]:
+) -> PublicRelationship:
     """Project one relationship and its public-safe provenance."""
     return {
         "type": relationship.relationship_type,
@@ -349,7 +473,7 @@ def _candidate_relationship_payload(
     person: Person,
     relationship_type: str,
     supporting: list[UnresolvedAttributionEvidence],
-) -> dict[str, Any]:
+) -> PublicRelationship:
     """Project an exact-handle candidate without upgrading its trust."""
     confidence = min(60, max((row.confidence for row in supporting), default=0))
     return {
@@ -449,7 +573,7 @@ def _upsert_identifier(  # noqa: PLR0913 - explicit identity provenance fields
     kind, intrinsically_verified = _identifier_spec(namespace)
     now = checked_at or utcnow()
     created = row is None
-    if created:
+    if row is None:
         row = PersonIdentifier(
             person_id=person.id,
             namespace=namespace,
@@ -968,7 +1092,7 @@ def _store_unresolved_observation(  # noqa: PLR0913 - source evidence fields sta
     method: str,
     evidence_key: str,
     display_name: str,
-    observation: dict[str, Any],
+    observation: Observation,
     now: datetime,
 ) -> None:
     row = s.execute(
@@ -1014,7 +1138,7 @@ def _upsert_relationship_evidence(  # noqa: PLR0913 - source evidence fields sta
     source: str,
     method: str,
     evidence_key: str,
-    observation: dict[str, Any],
+    observation: Observation,
     identity_decision: people_policy.IdentityDecision,
     now: datetime,
 ) -> ToolRelationshipEvidence:
@@ -1150,13 +1274,54 @@ def promote_unresolved_attribution(
     return evidence
 
 
+def _valid_confidence(value: object) -> bool:
+    if not isinstance(value, str | int | float | None):
+        return False
+    try:
+        int(value or 0)
+    except (ValueError, OverflowError):
+        return False
+    return True
+
+
+def _valid_observations(values: Sequence[dict[str, object]]) -> TypeGuard[Sequence[Observation]]:
+    """Check all adapter rows before withdrawing previous evidence."""
+    names = (
+        "relationship_type",
+        "verification_status",
+        "method",
+        "evidence_key",
+        "display_name",
+        "toolhub_username",
+        "toolforge_username",
+        "wiki_username",
+        "evidence_url",
+        "last_error",
+    )
+    identifiers = ("toolhub_user_id", "wikimedia_global_user_id", "toolforge_uid_number")
+    dates = ("first_seen_at", "checked_at", "expires_at")
+    return all(
+        isinstance(row, dict)
+        and all(isinstance(row.get(key), str | None) for key in names)
+        and all(isinstance(row.get(key), str | int | None) for key in identifiers)
+        and all(isinstance(row.get(key), datetime | None) for key in dates)
+        and isinstance(row.get("evidence_payload"), dict | None)
+        and _valid_confidence(row.get("confidence"))
+        and all(row.get(key) in (None, 0, 1) for key in ("authenticated_claim", "toolhub_canonical"))
+        for row in values
+    )
+
+
 def replace_source_evidence(
     s: Session,
     tool_name: str,
     source: str,
-    observations: list[dict[str, Any]],
+    observations: Sequence[dict[str, object]],
 ) -> list[ToolRelationshipEvidence]:
     """Replace one source's observations and resolve the affected tool."""
+    if not _valid_observations(observations):
+        msg = "invalid source observation"
+        raise ValueError(msg)
     clean_tool = _clean(tool_name)
     now = utcnow()
     existing = list(
@@ -1180,9 +1345,9 @@ def replace_source_evidence(
             )
         ).scalars()
     )
-    for row in unresolved_existing:
-        row.withdrawn_at = now
-        row.updated_at = now
+    for unresolved in unresolved_existing:
+        unresolved.withdrawn_at = now
+        unresolved.updated_at = now
     rows = []
     for observation in observations:
         role = _clean(observation.get("relationship_type"), 32) or PERSON_REL_AUTHOR
@@ -1290,7 +1455,7 @@ _RESOLVED_COLUMNS = (
 )
 
 
-def _resolution_snapshot(row: ToolPersonRelationship) -> tuple[Any, ...]:
+def _resolution_snapshot(row: ToolPersonRelationship) -> tuple[object, ...]:
     """Capture one edge's derived columns, so a pass can see whether it changed."""
     return tuple(getattr(row, column) for column in _RESOLVED_COLUMNS)
 
@@ -1347,22 +1512,22 @@ def resolve_tool_relationships(s: Session, tool_name: str) -> list[ToolPersonRel
         ).scalars()
     )
     grouped: dict[tuple[int, str], list[ToolRelationshipEvidence]] = {}
-    for row in evidence:
-        grouped.setdefault((row.person_id, row.relationship_type), []).append(row)
+    for item in evidence:
+        grouped.setdefault((item.person_id, item.relationship_type), []).append(item)
     current_rows = list(
         s.execute(select(ToolPersonRelationship).where(ToolPersonRelationship.tool_name == clean_tool)).scalars()
     )
     current = {(row.person_id, row.relationship_type): row for row in current_rows}
     affected_person_ids = {row.person_id for row in current_rows}
-    for key, row in current.items():
+    for key, existing in current.items():
         if key not in grouped:
-            s.delete(row)
+            s.delete(existing)
     now = utcnow()
     resolved = []
     for (person_id, role), supporting in grouped.items():
         row = current.get((person_id, role))
         fresh = row is None
-        if fresh:
+        if row is None:
             row = ToolPersonRelationship(tool_name=clean_tool, person_id=person_id, relationship_type=role)
             s.add(row)
         _apply_resolution(row, supporting, now=now, fresh=fresh)
@@ -1401,9 +1566,12 @@ def retire_tool_relationships(s: Session, tool_name: str) -> int:
         s.execute(select(ToolPersonRelationship).where(ToolPersonRelationship.tool_name == clean_tool)).scalars()
     )
     affected_person_ids = {row.person_id for row in relationships}
-    for row in [*evidence, *unresolved]:
-        row.withdrawn_at = now
-        row.updated_at = now
+    for item in evidence:
+        item.withdrawn_at = now
+        item.updated_at = now
+    for pending in unresolved:
+        pending.withdrawn_at = now
+        pending.updated_at = now
     for row in relationships:
         s.delete(row)
     s.flush()
@@ -1453,7 +1621,7 @@ def _activity_summary_values(
     *,
     now: datetime,
     recent_after: datetime,
-) -> dict[str, Any]:
+) -> dict[str, object]:
     """Derive the stored summary columns from one person's public evidence."""
     last_contribution_at = max(dates) if dates else None
     age = (now - last_contribution_at).days if last_contribution_at else None
@@ -1524,7 +1692,7 @@ def refresh_activity_summaries(s: Session, *, person_ids: set[int] | None = None
     return summaries
 
 
-def activity_payload(row: PersonActivitySummary | None) -> dict[str, Any]:
+def activity_payload(row: PersonActivitySummary | None) -> dict[str, object]:
     if row is None:
         return {"status": "unknown"}
     return {
@@ -1538,8 +1706,8 @@ def activity_payload(row: PersonActivitySummary | None) -> dict[str, Any]:
     }
 
 
-def _identifiers_by_person(s: Session, person_ids: set[int]) -> dict[int, list[dict[str, Any]]]:
-    result: dict[int, list[dict[str, Any]]] = {}
+def _identifiers_by_person(s: Session, person_ids: set[int]) -> dict[int, list[dict[str, object]]]:
+    result: dict[int, list[dict[str, object]]] = {}
     rows = s.execute(
         select(PersonIdentifier)
         .where(PersonIdentifier.person_id.in_(person_ids or {-1}), PersonIdentifier.is_current.is_(True))
@@ -1552,7 +1720,7 @@ def _identifiers_by_person(s: Session, person_ids: set[int]) -> dict[int, list[d
     return result
 
 
-def _public_identity_clause() -> Any:  # noqa: ANN401 - SQLAlchemy boolean expression
+def _public_identity_clause() -> ColumnElement[bool]:
     stable_identifier_people = select(PersonIdentifier.person_id).where(
         PersonIdentifier.is_current.is_(True),
         PersonIdentifier.identifier_kind == IDENTIFIER_STABLE,
@@ -1636,7 +1804,7 @@ def unresolved_attributions(
     *,
     limit: int = 50,
     tool_name: str = "",
-) -> list[dict[str, Any]]:
+) -> list[Attribution]:
     """Aggregate display-only relationship evidence without inventing people."""
     return search_unresolved_attributions(
         s,
@@ -1656,7 +1824,7 @@ def _unresolved_relationship_breakdown(
     tool_name: str,
     project: str,
     role: str,
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, list[RelationshipBreakdown]]:
     """Summarize relationship evidence without promoting labels to identities."""
     if not normalized_labels:
         return {}
@@ -1694,7 +1862,7 @@ def _unresolved_relationship_breakdown(
     if role:
         statement = statement.where(UnresolvedAttributionEvidence.relationship_type == role)
 
-    result: dict[str, list[dict[str, Any]]] = {}
+    result: dict[str, list[RelationshipBreakdown]] = {}
     for label, relationship_type, status, tool_count, evidence_count, confidence in s.execute(statement).all():
         result.setdefault(label, []).append(
             {
@@ -1720,7 +1888,7 @@ def _unresolved_relationship_breakdown(
 def search_unresolved_attributions(
     s: Session,
     search: UnresolvedAttributionQuery,
-) -> dict[str, Any]:
+) -> AttributionPage:
     """Search unresolved labels with totals independent from public people."""
     clean_query = _clean(search.query)
     clean_tool = _clean(search.tool_name)
@@ -1766,7 +1934,7 @@ def search_unresolved_attributions(
         project=search.project,
         role=search.role,
     )
-    results = [
+    results: list[Attribution] = [
         {
             "label": row.label,
             "identityStatus": "unresolved_attribution",
@@ -1795,10 +1963,10 @@ def search_unresolved_attributions(
 
 def _person_base_payload(
     person: Person,
-    identifiers: list[dict[str, Any]],
+    identifiers: list[dict[str, object]],
     profile: PersonProfile | None,
     activity: PersonActivitySummary | None,
-) -> dict[str, Any]:
+) -> PersonPayload:
     identity_quality = (
         "stable"
         if any(identifier.get("kind") == IDENTIFIER_STABLE for identifier in identifiers)
@@ -1829,7 +1997,7 @@ def _person_base_payload(
     }
 
 
-def resolve_legacy_handle(s: Session, query: str, *, attribution_context: bool = False) -> dict[str, Any]:
+def resolve_legacy_handle(s: Session, query: str, *, attribution_context: bool = False) -> dict[str, object]:
     """Resolve one exact structured handle or return explicit ambiguity.
 
     Attribution context does not create a second profile namespace. One unique
@@ -1923,9 +2091,9 @@ def resolve_legacy_handle(s: Session, query: str, *, attribution_context: bool =
 
 
 def _fold_resolved_handle_attributions(
-    people: list[dict[str, Any]],
-    attributions: list[dict[str, Any]],
-) -> tuple[list[dict[str, Any]], int]:
+    people: list[ToolPerson],
+    attributions: list[Attribution],
+) -> tuple[list[Attribution], int]:
     """Hide unresolved roles already tied to one exact current handle.
 
     The unresolved evidence remains stored for audit. This projection-only fold
@@ -1951,7 +2119,7 @@ def _fold_resolved_handle_attributions(
             for role in roles & public_roles:
                 people_by_handle_role.setdefault((handle, role), set()).add(public_id)
 
-    visible: list[dict[str, Any]] = []
+    visible: list[Attribution] = []
     folded = 0
     for attribution in attributions:
         label = _normalized(attribution.get("label"))
@@ -1965,7 +2133,7 @@ def _fold_resolved_handle_attributions(
                 remaining.append(item)
         if not remaining:
             continue
-        projected = dict(attribution)
+        projected = attribution.copy()
         projected["relationshipBreakdown"] = remaining
         projected["relationshipTypes"] = list(dict.fromkeys(item["type"] for item in remaining))
         projected["evidenceCount"] = sum(int(item.get("evidenceCount") or 0) for item in remaining)
@@ -1975,7 +2143,7 @@ def _fold_resolved_handle_attributions(
     return visible, folded
 
 
-def public_people_summary(s: Session, tool_name: str) -> dict[str, Any]:
+def public_people_summary(s: Session, tool_name: str) -> dict[str, object]:
     """Return the canonical local people view for a Toolhub tool."""
     clean_tool = _clean(tool_name)
     checked_at = utcnow()
@@ -2028,7 +2196,7 @@ def public_people_summary(s: Session, tool_name: str) -> dict[str, Any]:
     evidence_by_key: dict[tuple[int, str], list[ToolRelationshipEvidence]] = {}
     for item in evidence:
         evidence_by_key.setdefault((item.person_id, item.relationship_type), []).append(item)
-    items_by_id: dict[int, dict[str, Any]] = {}
+    items_by_id: dict[int, ToolPerson] = {}
     for relationship in relationships:
         person = people.get(relationship.person_id)
         # The candidate query is anchored to a current PersonIdentifier, so the
@@ -2037,10 +2205,12 @@ def public_people_summary(s: Session, tool_name: str) -> dict[str, Any]:
             continue
         payload = items_by_id.setdefault(
             person.id,
-            _person_base_payload(
-                person, identifiers.get(person.id, []), profiles.get(person.id), activities.get(person.id)
-            )
-            | {"relationships": []},
+            {
+                **_person_base_payload(
+                    person, identifiers.get(person.id, []), profiles.get(person.id), activities.get(person.id)
+                ),
+                "relationships": [],
+            },
         )
         supporting = evidence_by_key.get((person.id, relationship.relationship_type), [])
         payload["relationships"].append(public_relationship_payload(person, relationship, supporting))
@@ -2050,7 +2220,7 @@ def public_people_summary(s: Session, tool_name: str) -> dict[str, Any]:
         key = (person_id, attribution.relationship_type)
         if key not in relationship_keys:
             candidate_by_key.setdefault(key, []).append(attribution)
-    for (person_id, relationship_type), supporting in candidate_by_key.items():
+    for (person_id, relationship_type), candidates in candidate_by_key.items():
         person = people.get(person_id)
         # Candidate rows are resolved through current identifiers belonging to
         # these people in the same transaction.
@@ -2058,12 +2228,14 @@ def public_people_summary(s: Session, tool_name: str) -> dict[str, Any]:
             continue
         payload = items_by_id.setdefault(
             person.id,
-            _person_base_payload(
-                person, identifiers.get(person.id, []), profiles.get(person.id), activities.get(person.id)
-            )
-            | {"relationships": []},
+            {
+                **_person_base_payload(
+                    person, identifiers.get(person.id, []), profiles.get(person.id), activities.get(person.id)
+                ),
+                "relationships": [],
+            },
         )
-        payload["relationships"].append(_candidate_relationship_payload(person, relationship_type, supporting))
+        payload["relationships"].append(_candidate_relationship_payload(person, relationship_type, candidates))
     items = sorted(
         items_by_id.values(),
         key=lambda item: (-max((role["confidence"] for role in item["relationships"]), default=0), item["id"]),
@@ -2125,7 +2297,7 @@ def _compact_profile_tool(
     canonical: CanonicalToolCache | None,
     projection: CatalogToolProjection | None,
     asset: ToolAssetCache | None,
-) -> tuple[dict[str, Any], str]:
+) -> tuple[dict[str, object], str]:
     canonical_record = canonical.record if canonical is not None and isinstance(canonical.record, dict) else {}
     projected_record = (
         projection.effective_record if projection is not None and isinstance(projection.effective_record, dict) else {}
@@ -2154,7 +2326,7 @@ def person_detail(
     s: Session,
     person_reference: str,
     tool_page: PersonToolPage | None = None,
-) -> dict[str, Any] | None:
+) -> dict[str, object] | None:
     reference = _clean(person_reference, 96)
     person = s.execute(
         select(Person).where(
@@ -2236,7 +2408,7 @@ def person_detail(
     evidence_by_key: dict[tuple[str, str], list[ToolRelationshipEvidence]] = {}
     for item in evidence:
         evidence_by_key.setdefault((item.tool_name, item.relationship_type), []).append(item)
-    roles_by_tool: dict[str, list[dict[str, Any]]] = {}
+    roles_by_tool: dict[str, list[PublicRelationship]] = {}
     for row in relationships:
         roles_by_tool.setdefault(row.tool_name, []).append(
             public_relationship_payload(
@@ -2251,9 +2423,9 @@ def person_detail(
         key = (attribution.tool_name, attribution.relationship_type)
         if attribution.tool_name in tool_names and key not in relationship_keys:
             candidate_by_key.setdefault(key, []).append(attribution)
-    for (tool_name, relationship_type), supporting in candidate_by_key.items():
+    for (tool_name, relationship_type), candidates in candidate_by_key.items():
         roles_by_tool.setdefault(tool_name, []).append(
-            _candidate_relationship_payload(person, relationship_type, supporting)
+            _candidate_relationship_payload(person, relationship_type, candidates)
         )
     canonical_by_name = {
         row.tool_name: row
@@ -2306,7 +2478,7 @@ def person_detail(
     }
 
 
-def _current_verified_clause(*, checked_at: datetime) -> Any:  # noqa: ANN401 - SQL expression
+def _current_verified_clause(*, checked_at: datetime) -> ColumnElement[bool]:
     return and_(
         ToolPersonRelationship.verification_status == AUTHOR_CLAIM_VERIFIED,
         or_(
@@ -2322,7 +2494,7 @@ def _relationship_directory_filter(
     verification: str,
     project: str,
     checked_at: datetime,
-) -> Any:  # noqa: ANN401 - compatibility SQL expression
+) -> ColumnElement[bool]:
     """Compatibility wrapper for the extracted directory filter policy."""
     # Local imports avoid a module cycle with people_directory's shared helpers.
     from backend import (  # noqa: PLC0415
@@ -2342,17 +2514,17 @@ def _directory_relationship_summaries(
     person_ids: set[int],
     *,
     checked_at: datetime | None = None,
-) -> dict[int, dict[str, Any]]:
+) -> dict[int, DirectorySummary]:
     """Compatibility wrapper for extracted relationship aggregation."""
     # Local imports avoid a module cycle with people_directory's shared helpers.
     from backend import (  # noqa: PLC0415
         people_directory as _people_directory,
     )
 
-    return _people_directory._directory_relationship_summaries(s, person_ids, checked_at=checked_at)  # noqa: SLF001
+    return _people_directory._directory_relationship_summaries(s, person_ids, checked_at=checked_at or utcnow())  # noqa: SLF001
 
 
-def find_people(s: Session, query: str, *, limit: int = 50) -> list[dict[str, Any]]:
+def find_people(s: Session, query: str, *, limit: int = 50) -> list[DirectoryPerson]:
     """Compatibility wrapper for callers that only need the first page."""
     # Local imports avoid a module cycle with people_directory's shared helpers.
     from backend import (  # noqa: PLC0415
@@ -2367,7 +2539,7 @@ def relationship_summaries_by_public_id(
     public_ids: set[str],
     *,
     checked_at: datetime | None = None,
-) -> dict[str, dict[str, Any]]:
+) -> dict[str, DirectorySummary]:
     """Compatibility wrapper for public relationship summaries."""
     # Local imports avoid a module cycle with people_directory's shared helpers.
     from backend import (  # noqa: PLC0415
@@ -2380,7 +2552,7 @@ def relationship_summaries_by_public_id(
 def search_people_directory(
     s: Session,
     search: PeopleDirectoryQuery,
-) -> dict[str, Any]:
+) -> DirectoryPage:
     """Compatibility wrapper for the public people directory."""
     # Local imports avoid a module cycle with people_directory's shared helpers.
     from backend import (  # noqa: PLC0415

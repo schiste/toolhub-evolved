@@ -1034,3 +1034,34 @@ def test_a_changed_observation_still_writes():
     with db.session_scope() as session:
         row = session.execute(select(ToolRelationshipEvidence)).scalar_one()
         assert row.confidence == 42
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"expires_at": "never"},
+        {"authenticated_claim": "false"},
+        {"toolhub_canonical": 2},
+        {"evidence_payload": []},
+        {"confidence": {}},
+        {"confidence": "unscored"},
+        {"last_error": []},
+    ],
+)
+def test_malformed_observation_cannot_withdraw_existing_evidence(invalid):
+    with db.session_scope() as session:
+        record = {"display_name": "Ada", "wiki_username": "Ada", "toolhub_canonical": 1}
+        existing = people_index.replace_source_evidence(session, "tool", "test", [record])[0]
+        with pytest.raises(ValueError, match="invalid source observation"):
+            people_index.replace_source_evidence(session, "tool", "test", [record, invalid])
+        assert existing.withdrawn_at is None
+
+
+def test_unresolved_attribution_disappears_on_tool_retirement():
+    with db.session_scope() as session:
+        record = {"display_name": "Ada", "relationship_type": PERSON_REL_AUTHOR, "confidence": "50"}
+        people_index.replace_source_evidence(session, "tool", "test", [record])
+        summary = people_index.public_people_summary(session, "tool")
+        assert summary["unresolvedAttributions"][0]["label"] == "Ada"
+        people_index.retire_tool_relationships(session, "tool")
+        assert people_index.public_people_summary(session, "tool")["unresolvedAttributions"] == []
