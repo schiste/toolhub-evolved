@@ -504,3 +504,44 @@ def test_complete_toolforge_challenge_account_unavailable_raises():
                 key_loader=lambda _uid: ["key"],
                 verifier=lambda *_args: True,
             )
+
+
+@pytest.mark.parametrize(
+    ("mutation", "valid", "message"),
+    [
+        ("completed", True, "already been used"),
+        ("expired", True, "expired"),
+        ("expired", False, "expired"),
+        ("exhausted", True, "too many failed attempts"),
+        ("exhausted", False, "too many failed attempts"),
+    ],
+)
+def test_toolforge_rechecks_open_proof_after_external_verification(mutation, valid, message):
+    user_id = seed()
+    with db.session_scope() as session:
+        user = session.get(User, user_id)
+        started = account_linking.start_toolforge_challenge(session, user, "alice-dev")
+        session.flush()
+        row = session.get(AccountLinkChallenge, started["challengeId"])
+
+        def verify(*_args):
+            if mutation == "completed":
+                row.completed_at = utcnow()
+            if mutation in {"completed", "expired"}:
+                row.expires_at = utcnow()
+            row.attempts = account_linking.MAX_ATTEMPTS
+            return valid
+
+        with pytest.raises(account_linking.AccountLinkError, match=message):
+            account_linking.complete_toolforge_challenge(
+                session,
+                user,
+                challenge_id=started["challengeId"],
+                challenge=started["challenge"],
+                signature="signed",
+                key_loader=lambda _uid: ["key"],
+                verifier=verify,
+            )
+        assert row.attempts == account_linking.MAX_ATTEMPTS
+        assert row.last_error is None
+        assert session.query(PersonAccountBinding).filter_by(provider="toolforge").count() == 0

@@ -9,13 +9,14 @@ import shlex
 import subprocess
 import tempfile
 from collections.abc import Callable, Mapping
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from sqlalchemy import func, or_, select
 
 from backend import identity_graph, people_index, public_identity
+from backend.lifecycle import InvalidStateTransitionError
 from backend.models import (
     AccountLinkChallenge,
     PersonAccountBinding,
@@ -310,6 +311,30 @@ def verify_ssh_signature(challenge: str, signature: str, public_keys: list[str])
     return result.returncode == 0
 
 
+def _require_open(row: AccountLinkChallenge, now: datetime) -> None:
+    """Completed outranks expiry, which in turn outranks the failed-attempt limit."""
+    if row.completed_at is not None:
+        raise InvalidStateTransitionError(ERROR_CHALLENGE_USED)
+    if row.expires_at <= now:
+        raise InvalidStateTransitionError(ERROR_CHALLENGE_EXPIRED)
+    if row.attempts >= MAX_ATTEMPTS:
+        raise InvalidStateTransitionError(ERROR_TOO_MANY_ATTEMPTS)
+
+
+def _open_challenge(
+    session: Session, user: User, challenge_id: str, *, lock: bool
+) -> tuple[AccountLinkChallenge, datetime]:
+    row = session.get(AccountLinkChallenge, challenge_id, populate_existing=lock, with_for_update=lock)
+    if row is None or row.user_id != user.id or row.provider != identity_graph.PROVIDER_TOOLFORGE:
+        raise _error(ERROR_CHALLENGE_NOT_FOUND)
+    now = utcnow()
+    try:
+        _require_open(row, now)
+    except InvalidStateTransitionError as exc:
+        raise _error(str(exc)) from exc
+    return row, now
+
+
 def complete_toolforge_challenge(  # noqa: PLR0913 - injected proof providers keep tests deterministic
     session: Session,
     user: User,
@@ -321,21 +346,17 @@ def complete_toolforge_challenge(  # noqa: PLR0913 - injected proof providers ke
     verifier: SignatureVerifier = verify_ssh_signature,
 ) -> dict[str, object]:
     """Verify, consume, and turn one challenge into a durable account binding."""
-    row = session.get(AccountLinkChallenge, _clean(challenge_id, 64))
-    if row is None or row.user_id != user.id or row.provider != identity_graph.PROVIDER_TOOLFORGE:
-        raise _error(ERROR_CHALLENGE_NOT_FOUND)
-    if row.completed_at is not None:
-        raise _error(ERROR_CHALLENGE_USED)
-    if row.expires_at <= utcnow():
-        raise _error(ERROR_CHALLENGE_EXPIRED)
-    if row.attempts >= MAX_ATTEMPTS:
-        raise _error(ERROR_TOO_MANY_ATTEMPTS)
+    key = _clean(challenge_id, 64)
+    row, _ = _open_challenge(session, user, key, lock=False)
     if hashlib.sha256(challenge.encode()).hexdigest() != row.challenge_hash:
         row.attempts += 1
         row.last_error = "challenge_mismatch"
         raise _error(ERROR_CHALLENGE_MISMATCH)
     public_keys = key_loader(row.external_id)
-    if not verifier(challenge, signature, public_keys):
+    valid = verifier(challenge, signature, public_keys)
+    # Re-read after the external lookup, holding the row only while consuming the proof.
+    row, checked_at = _open_challenge(session, user, key, lock=True)
+    if not valid:
         row.attempts += 1
         row.last_error = "signature_invalid"
         raise _error(ERROR_SIGNATURE_INVALID)
@@ -356,7 +377,7 @@ def complete_toolforge_challenge(  # noqa: PLR0913 - injected proof providers ke
         },
         verified_by_user_id=user.id,
     )
-    row.completed_at = utcnow()
+    row.completed_at = checked_at
     row.last_error = None
     identity_graph.synchronize(session)
     return {
