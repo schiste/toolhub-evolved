@@ -327,3 +327,66 @@ def test_crawl_tolerates_url_deleted_before_status_update(monkeypatch):
 
     monkeypatch.setattr(crawl, "_ingest_items", ingest_and_delete)
     assert crawl.run_crawl().ok is True
+
+
+@pytest.mark.parametrize("size", [1, 50, crawl.MAX_ITEMS_PER_URL])
+def test_one_tool_read_for_each_feed_even_on_refresh(monkeypatch, size):
+    from sqlalchemy import event
+
+    owner = add_url()
+    feed = [{**ITEM, "name": f"tool-{i}"} for i in range(size)]
+    session = FakeSession(feed_body=json.dumps(feed).encode())
+    statements = []
+
+    def capture(_conn, _cursor, statement, _params, _context, _many):
+        if statement.lstrip().upper().startswith("SELECT"):
+            statements.append(" ".join(statement.lower().split()))
+
+    engine = db.engine()
+    event.listen(engine, "before_cursor_execute", capture)
+    try:
+        for expected in [(size, 0), (0, size)]:
+            statements.clear()
+            result = run_with(monkeypatch, session)
+            assert result.ok and (result.added, result.updated) == expected
+            assert len([sql for sql in statements if "from tools " in sql or "join tools " in sql]) == 1
+            assert len([sql for sql in statements if "from crawler_urls " in sql]) == 1
+    finally:
+        event.remove(engine, "before_cursor_execute", capture)
+    with db.session_scope() as s:
+        assert {tool.user_id for tool in s.query(ToolRecord)} == {owner}
+
+
+def test_duplicate_feed_entries_preserve_order_and_owner(monkeypatch):
+    owner = add_url()
+    with db.session_scope() as s:
+        other = User(wm_sub="other", username="Unrelated")
+        s.add(other)
+        s.flush()
+        s.add(ToolRecord(tool_name=ITEM["name"], user_id=other.id, record={"title": "Unrelated"}))
+    feed = [ITEM, {**ITEM, "name": "another"}, {**ITEM, "title": "Last"}]
+    result = run_with(monkeypatch, FakeSession(feed_body=json.dumps(feed).encode()))
+    assert result.ok and (result.added, result.updated) == (2, 1)
+    with db.session_scope() as s:
+        rows = s.query(ToolRecord).filter_by(tool_name=ITEM["name"]).all()
+        assert len(rows) == 2
+        for row in rows:
+            assert row.record["title"] == ("Last" if row.user_id == owner else "Unrelated")
+
+
+def test_crawl_does_not_assign_a_failed_fetch_to_a_replacement(monkeypatch):
+    add_url()
+
+    def replace_before_error(_session, _url):
+        with db.session_scope() as s:
+            row = s.query(CrawlerUrl).one()
+            row.url = "https://example.org/replacement.json"
+        raise ValueError("old request failed")
+
+    monkeypatch.setattr(crawl, "_fetch_json", replace_before_error)
+    result = run_with(monkeypatch, FakeSession())
+    assert not result.ok
+    with db.session_scope() as s:
+        row = s.query(CrawlerUrl).one()
+        assert row.last_checked_at is None
+        assert row.last_status is None and row.last_error is None

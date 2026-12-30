@@ -1256,3 +1256,46 @@ Approved narrow policies only. Use pure field and visibility functions for histo
 - The view gate found 11 sites on the original tree and zero after repairs. Synthetic cases exercise listener, timer and retry cleanup. Three cold scans took 0.62 to 0.76 seconds. The integrated gate ran in 0.37 seconds. It checks syntax and does not prove all runtime paths.
 - Route dispatch captures an abort signal before lazy loading. Navigation releases view readers, graph handles, delayed form work, global listeners and animation frames. A successful retry belongs to the canonical route module for the rest of the session. Failed imports can retry. Author history changes and home effects wait for mount. Diff review checked that shared producers and submitted writes retain their own lifetime and that URLs and API shapes are unchanged.
 - The initial unit suite caught a missing mutation test assignment and an outdated changelog assertion. Added the route helper to the router group and verified that the changelog passes its signal to the read. All 1,705 unit tests then passed (94.98% lines, 84.05% branches), along with 45 build tests, 42 source and 16 packed browser tests. All 34 packed modules linked. Types, lint, dependency, duplication, spelling, formatting and budgets passed. The scheduled mutation campaign was not run locally.
+
+### Wave 4 — #3 Data fetching and sequential I/O
+
+#### Phase A — Job entry points at ab76c8e
+
+- `proxy/crawl.py:121–140` checks the same owner's tool table for each absent item (up to 200). Batch the lookups, retaining duplicate ordering, the database's comparison rules, attribution, signed evidence and the upstream absence requirement. At 198–217 replace each post-fetch status read with a conditional update that tolerates a concurrently removed URL. Each target has its own success or error commit. Preserve that durability and the rate-limited Toolhub requests.
+- `proxy/toolforge_account_sync.py:325–348` does a membership lookup for every validated LDAP edge. Use ordered, bounded upserts under the generation lock. Preserve first observation, account foreign keys, generation validation and pruning order. Compare query counts across small and large inputs.
+- `proxy/migrate.py:699–713,1143–1177` issues a delete for each legacy pair and a read for each display attribution. Use parameter batches and ordered conflict updates that retain the first observation on the full six-field unique key. Preserve per-window migration commits, schema inspection and cursor-dependent backfills (388,432,493,1079).
+- The job scan excluded descriptor traversal at `proxy/app.py:331`, scheduled cadence probes at `digest_liftwing_preflight.py:77` that must stop at the first failed model response, the explicit request interval at `maintainer_backfill.py:119,161` and per-repository scan budgets. Database sessions cannot be used concurrently.
+
+#### Phase A — Browser I/O at ab76c8e
+
+- Scanned 107 library modules and 32 views. Of 12 library and 23 view functions with multiple direct awaits, most sequence dependent reads, alternate branches, cursor pages, ordered writes or already concurrent work. No direct leaf fetch was found. Keep the roster gate at `views/userscripts.js:330–357` and the unknown-count page walk at `lib/core/api.js:799`.
+- `public_html/lib/core/api.js:821,842,852,874–886` launches two requests per cold name, plus one per outage. A deferred test saw six requests before the first reply for three distinct names and five for three including a duplicate. Coalesce identical names and bound workers, preserving order, generation, 404, local drafts and individual failures. The canonical batch alone lacks the required projection and related artifacts. Callers include `views/lists.js:216,295` and `views/home.js:297`.
+- `lib/core/home-data.js:77–93` waits for every live result before starting fallback on a single failure. Overlap one shared fallback with the outstanding work on first failure, keeping live normalization authoritative. `views/home.js:471–484,500–527` stacks two independent 250 ms waits for featured and recent tool summaries. Share a window and keep the seed fast path.
+- `views/static.js:790–800` stalls the public catalog read behind independent docs imports. Start it as soon as the explorer resolves. `views/router.js:121,318` and `views/members.js:8–10` delay the author stylesheet until dispatch completes. Start the existing stylesheet owner early.
+- `public_html/index.html:39–66,145–193` lacks fixed public request hints for list aliases, changelog, wiki roster, audit history and API docs. Verify hint URLs against actual requests, expiry and cancellation. Avoid speculative private or dynamic fetches. Test overlap with unresolved dependencies, sibling rejection and no duplicate fetches.
+
+#### Phase A — Backend modules at ab76c8e
+
+Scanned 177 modules and 1,632 loop or comprehension nodes. Counts are static upper estimates until measured. Paths are relative to `proxy/backend`. Preserve the same responses, permissions, first-match rules, write locks and per-target retries.
+
+1. `recent_owners.py:199–204` can do 50 cache reads and 10 local catalog reads. Batch hits and budgeted misses, preserving stale and deferred handling.
+2. `discovery_repository.py:35–52` does a suffix query per package. Group escaped matches under the dependency filter with bounded parameters.
+3. `people_index.py:1470–1482` repeats activity and contribution counts for each person and account. Group the same predicates by id and compare privacy, totals and timestamps.
+4. `people_reconcile.py:722–754,990–994` resolves every label before a 100 account cap. Batch candidates and reject ambiguous labels.
+5. `source_attestations.py:171–190,687,822,906` repeats identifier and source item reads. Group by person and source while retaining conflict order.
+6. `wikimedia_user_reconciliation.py:146–149` reads each eligible person. Batch only unambiguous ids.
+7. `v1_moderation.py:245–247,279–282` does up to 50 owner conflict lookups. Batch pending reads in the repository. Keep review-time locks.
+8. `account_linking.py:71–136` and `profile_repository.py:94–98` repeat account and membership queries. Join or group without altering disabled or missing cases.
+9. `home_payload.py:93,128–152` can read all list pages five times. Share a build snapshot, preserving order and visibility before or after each original limit.
+10. `digests.py:309–369` repeats earliest capture reads. Include times in the horizon pass without losing early evidence or grace boundaries.
+11. `wiki_tool_store.py:57–68` checks each new name for foreign ownership. Batch collisions. Retain isolated cleanup failures.
+12. `v1_tools.py:351–354` and `tool_repository.py:38–65` repeat thanks counts. Use conditional aggregation without changing viewer or visibility policy.
+13. `catalog_validation.py:143–145` fetches one projection per target tool. Batch by name in the same transaction, rechecking current values.
+
+No change to paced revision, identity, gadget or registry requests, validated redirect chains, sorted upserts, queue retries, analyzer rollback boundaries or fixed distinct overlay limits. Dynamic callbacks and transitive wrappers need runtime count tests as well as static checks.
+
+#### Phases B–D — Job queries
+
+- The gate detected six sites and now reports zero in 0.32 seconds. Negative tests cover loops and comprehensions. Before repair the 200 item crawler fixture read the tool table 200 times. A bounded relation now joins accepted names under the database comparison rules. Feeds of 1, 50 and 200 each require one tool read on insert or refresh. Repeated names keep input order and owner isolation. Status updates match the original registration and tolerate removal or replacement. The number of upstream probes remains subject to each tool's own result.
+- Flush account parents before batched membership updates. Keep first observation and generation fencing. Use ordered conflict updates for display evidence and bounded pairs for legacy deletes because the MySQL driver would otherwise execute one delete per parameter set. Reviewed the rollback path, ownership scope and preservation of the six-field key. Added the SQLAlchemy parameter binding names to the spelling dictionary.
+- The 25 crawler tests and nine gate tests passed. The crawler reached 100% branch and line coverage on the initial 24 cases. Migration and sync verification passed 84 focused cases with two existing LDAP warnings. SQLite exercised counts and rollback. MySQL and MariaDB statements were compiled without a live server. Type checking and formatting passed across 216 files.

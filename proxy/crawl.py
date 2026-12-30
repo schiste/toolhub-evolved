@@ -14,7 +14,8 @@ exit code the job guard counts failures from.
 import sys
 
 import requests
-from sqlalchemy import select
+from sqlalchemy import and_, false, func, literal, select, union_all, update
+from sqlalchemy.orm import Session
 
 from backend import db, job_runner, json_boundary, outbound
 from backend.author_claims import SignedToolinfoProvider
@@ -106,6 +107,52 @@ def classify_upstream(state: str, name: str) -> tuple[str, str] | None:
     return BUCKET_SKIPPED, f"{name}: upstream check unavailable — skipped (never shadow an upstream record)"
 
 
+def _store_feed(
+    s: Session, owner_id: int, accepted: list[tuple[str, dict[str, object]]], counts: dict[str, int]
+) -> None:
+    """Resolve all accepted names in one read while preserving feed order."""
+    if not accepted:
+        return
+    names = list(dict.fromkeys(name for name, _ in accepted))
+    # Seed with the real column so MariaDB compares both incoming and stored
+    # names using the table collation. The feed cap bounds the parameter count.
+    requested = union_all(
+        select(ToolRecord.tool_name.label("name"), literal(-1).label("pos")).where(false()),
+        *(select(literal(name), literal(pos)) for pos, name in enumerate(names)),
+    ).subquery()
+    first = func.min(requested.c.pos).over(partition_by=requested.c.name)
+    lookup = (
+        select(requested.c.pos, first, ToolRecord)
+        .select_from(requested)
+        .outerjoin(ToolRecord, and_(ToolRecord.user_id == owner_id, ToolRecord.tool_name == requested.c.name))
+    )
+    keys: dict[str, int] = {}
+    records: dict[int, ToolRecord | None] = {}
+    for match in s.execute(lookup):
+        pos, key, row = match[0], match[1], match[2]
+        keys[names[pos]] = key
+        records[key] = row
+    for name, record in accepted:
+        key = keys[name]
+        existing = records[key]
+        if existing is None:
+            existing = ToolRecord(tool_name=name, user_id=owner_id)
+            records[key] = existing
+            s.add(existing)
+            counts["added"] += 1
+        else:
+            counts["updated"] += 1
+        existing.record = record
+        existing.modified_at = utcnow()
+        existing.visibility = "public"
+        existing.source = SOURCE_LOCAL
+        existing.sync_status = SYNC_EVOLVED_REAL
+        existing.review_status = REVIEW_APPROVED
+        if existing.created_by_user_id is None:
+            existing.created_by_user_id = owner_id
+        existing.last_error = None
+
+
 def _ingest_items(  # noqa: PLR0913, PLR0917 - signed-toolinfo evidence needs the source URL plus crawl state.
     items: list,
     owner_id: int,
@@ -118,6 +165,7 @@ def _ingest_items(  # noqa: PLR0913, PLR0917 - signed-toolinfo evidence needs th
     affected_names: set[str] = set()
     with db.session_scope() as s:
         owner = s.get(User, owner_id)
+        accepted: list[tuple[str, dict[str, object]]] = []
         for item in items[:MAX_ITEMS_PER_URL]:
             record = normalize_record(item) if isinstance(item, dict) else None
             if record is None:
@@ -135,35 +183,8 @@ def _ingest_items(  # noqa: PLR0913, PLR0917 - signed-toolinfo evidence needs th
                     counts["unreachable"] += 1
                 (errors if bucket == BUCKET_ERROR else skipped).append(message)
                 continue
-            existing = s.execute(
-                select(ToolRecord).where(ToolRecord.tool_name == name, ToolRecord.user_id == owner_id)
-            ).scalar_one_or_none()
-            if existing is None:
-                s.add(
-                    ToolRecord(
-                        tool_name=name,
-                        user_id=owner_id,
-                        created_by_user_id=owner_id,
-                        record=record,
-                        modified_at=utcnow(),
-                        visibility="public",
-                        source=SOURCE_LOCAL,
-                        sync_status=SYNC_EVOLVED_REAL,
-                        review_status=REVIEW_APPROVED,
-                    )
-                )
-                counts["added"] += 1
-            else:
-                existing.record = record
-                existing.modified_at = utcnow()
-                existing.visibility = "public"
-                existing.source = SOURCE_LOCAL
-                existing.sync_status = SYNC_EVOLVED_REAL
-                existing.review_status = REVIEW_APPROVED
-                if existing.created_by_user_id is None:
-                    existing.created_by_user_id = owner_id
-                existing.last_error = None
-                counts["updated"] += 1
+            accepted.append((name, record))
+        _store_feed(s, owner_id, accepted, counts)
     if affected_names:
         from backend.people_reconcile import enqueue_tool_names  # noqa: PLC0415 - avoid crawler startup cycles.
 
@@ -201,21 +222,21 @@ def _run_crawl_with_session(session: requests.Session) -> tuple[CrawlerRun, int]
             data = _fetch_json(session, url)
         except (requests.RequestException, ValueError) as exc:
             errors.append(f"{url}: {exc}")
-            with db.session_scope() as s:
-                row = s.get(CrawlerUrl, url_id)
-                if row:
-                    row.last_checked_at = utcnow()
-                    row.last_status = SYNC_ERROR
-                    row.last_error = str(exc)[:2000]
-            continue
-        _ingest_items(data if isinstance(data, list) else [data], owner_id, url, session, counts, errors, skipped)
+            status = SYNC_ERROR
+            detail: str | None = str(exc)[:2000]
+        else:
+            _ingest_items(data if isinstance(data, list) else [data], owner_id, url, session, counts, errors, skipped)
+            failed = len(errors) != error_count  # skips leave the URL healthy
+            status = SYNC_ERROR if failed else SYNC_EVOLVED_REAL
+            detail = errors[-1][:2000] if failed else None
+        # Each completed URL is durable independently. A removed or replaced
+        # registration must not acquire the status of the old target.
         with db.session_scope() as s:
-            row = s.get(CrawlerUrl, url_id)
-            if row:
-                failed = len(errors) != error_count  # skips leave the URL healthy
-                row.last_checked_at = utcnow()
-                row.last_status = SYNC_ERROR if failed else SYNC_EVOLVED_REAL
-                row.last_error = errors[-1][:2000] if failed else None
+            s.execute(
+                update(CrawlerUrl)
+                .where(CrawlerUrl.id == url_id, CrawlerUrl.user_id == owner_id, CrawlerUrl.url == url)
+                .values(last_checked_at=utcnow(), last_status=status, last_error=detail)
+            )
     run = CrawlerRun(
         started_at=utcnow(),
         ended_at=utcnow(),
