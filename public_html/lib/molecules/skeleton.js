@@ -124,12 +124,13 @@ export function tableSkeleton(options = {}) {
 	const rows = Math.max(1, options.rows || TABLE_ROWS);
 	const wrapClass = options.wrapClass || "skeleton-table-wrap";
 	const tableClass = options.tableClass || "skeleton-table";
+	/** @type {[string, ...string[]]} */
 	const widthClasses = ["skeleton--w-md", "skeleton--w-xl", "skeleton--w-sm", "skeleton--w-lg", "skeleton--w-xs"];
 	const cells = () =>
 		repeat(
 			columns,
 			(index) =>
-				`<td><span class="${classes("skeleton", "skeleton--line", widthClasses[index % widthClasses.length])}"></span></td>`
+				`<td><span class="${classes("skeleton", "skeleton--line", widthClasses[index % widthClasses.length] ?? widthClasses[0])}"></span></td>`
 		);
 	return `<div class="${classes(wrapClass, "skeleton-table-wrap")}">
 		<table class="${classes(tableClass, "skeleton-table")}">
@@ -289,14 +290,14 @@ function routeSkeleton(path = "") {
 			body: listDetailSkeleton()
 		};
 	}
-	if (["lists", "published-lists", "my-lists", "favorites"].includes(seg[0])) {
+	if (["lists", "published-lists", "my-lists", "favorites"].includes(seg[0] ?? "")) {
 		return {
 			modifier: "lists",
 			label: t("router.loadingLists", "Loading lists"),
 			body: listOverviewSkeleton()
 		};
 	}
-	if (["my-tools", "preferences"].includes(seg[0])) {
+	if (["my-tools", "preferences"].includes(seg[0] ?? "")) {
 		const label =
 			seg[0] === "preferences"
 				? t("router.loadingPreferences", "Loading preferences")

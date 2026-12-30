@@ -161,6 +161,12 @@ test("dispatch /user/login and /user/logout → signInPage with their copy", asy
 	]);
 });
 
+test("dispatch considers only explicitly registered route names", async () => {
+	for (const route of ["/constructor", "/toString", "/hasOwnProperty"]) {
+		assert.deepEqual(await at(route), { tag: "notfound" });
+	}
+});
+
 test("dispatch /user/<other> is not a sign-in route → viewNotFound", async () => {
 	// Guards the `seg[1] === "logout"` check from collapsing to `true`.
 	const v = await at("/user/profile");

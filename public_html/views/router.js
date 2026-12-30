@@ -311,13 +311,13 @@ const ROUTES = {
 	experiments: () => loadExperiments().then((m) => m.viewExperiments()),
 	styleguide: () => loadStyleguide().then((m) => m.viewStyleguide())
 };
-/** Tool sub-routes (/tools/:name and its create/edit/history variants). @param {string[]} seg */
-function dispatchToolRoute(seg) {
-	if (seg[1] === "create") {
+/** Tool sub-routes (/tools/:name and its create/edit/history variants). @param {string} name @param {string} [action] @param {string} [from] @param {string} [to] */
+function dispatchToolRoute(name, action, from, to) {
+	if (name === "create") {
 		return redirectTo("/my-tools");
 	}
-	const nm = decodeURIComponent(seg[1]);
-	if (seg[2] === "edit") {
+	const nm = decodeURIComponent(name);
+	if (action === "edit") {
 		return requireSignIn(
 			() => loadToolForms().then((m) => m.viewToolForm(nm)),
 			t("router.editToolTitle", "Edit tool"),
@@ -327,7 +327,7 @@ function dispatchToolRoute(seg) {
 			)
 		);
 	}
-	if (seg[2] === "edit-annotations") {
+	if (action === "edit-annotations") {
 		return requireSignIn(
 			() => loadToolForms().then((m) => m.viewAnnotationsEdit(nm)),
 			t("router.editAnnotationsTitle", "Edit annotations"),
@@ -339,29 +339,29 @@ function dispatchToolRoute(seg) {
 	}
 	// /tools/:name/history/:from/:to compares two revisions; :from alone is the
 	// edit that produced :to, which is how /recent and the history list link in.
-	if (seg[2] === "history") {
-		if (seg[3] && seg[4]) return loadTool().then((m) => m.viewToolDiff(nm, seg[3], seg[4]));
+	if (action === "history") {
+		if (from && to) return loadTool().then((m) => m.viewToolDiff(nm, from, to));
 		return loadTool().then((m) => m.viewToolHistory(nm));
 	}
 	return loadTool().then((m) => m.viewTool(nm));
 }
-/** List sub-routes (/lists/:id and its create/edit/history variants). @param {string[]} seg */
-function dispatchListRoute(seg) {
-	if (seg[1] === "create") {
+/** List sub-routes (/lists/:id and its create/edit/history variants). @param {string} id @param {string} [action] */
+function dispatchListRoute(id, action) {
+	if (id === "create") {
 		return requireSignIn(
 			() => loadLists().then((m) => m.viewListEdit(null)),
 			t("router.createListTitle", "Create a list"),
 			t("router.createListLead", "Create a new list to group and share useful tools.")
 		);
 	}
-	if (seg[2] === "edit") {
+	if (action === "edit") {
 		return requireSignIn(
-			() => loadLists().then((m) => m.viewListEdit(decodeURIComponent(seg[1]))),
+			() => loadLists().then((m) => m.viewListEdit(decodeURIComponent(id))),
 			t("router.editListTitle", "Edit list"),
 			t("router.editListLead", "Edit this list's title, description and tools.")
 		);
 	}
-	if (seg[2] === "history") {
+	if (action === "history") {
 		return loadStatic().then((m) =>
 			m.prosePage(
 				t("router.listHistoryTitle", "List history"),
@@ -369,47 +369,50 @@ function dispatchListRoute(seg) {
 			)
 		);
 	}
-	return loadLists().then((m) => m.viewList(decodeURIComponent(seg[1])));
+	return loadLists().then((m) => m.viewList(decodeURIComponent(id)));
 }
+/** @param {string} route @returns {route is keyof typeof ROUTES} */
+function hasRoute(route) {
+	return Object.hasOwn(ROUTES, route);
+}
+
 export function dispatch() {
 	const { path } = parseRoute();
-	const seg = path.split("/").filter(Boolean); // e.g. ["tools","foo"]
+	const [route, subject, subroute, from, to] = path.split("/").filter(Boolean); // e.g. ["tools","foo"]
 	if (path === "/") return loadHome().then((m) => m.viewHome());
-	if (seg[0] === "user" && seg[1] === "login") {
+	if (route === "user" && subject === "login") {
 		return staticSignInPage(
 			t("router.signInTitle", "Sign in"),
 			t("router.signInLead", "Sign in to save favourites, build lists, and edit tool information.")
 		);
 	}
-	if (seg[0] === "user" && seg[1] === "logout") {
+	if (route === "user" && subject === "logout") {
 		return staticSignInPage(
 			t("router.signedOutTitle", "Signed out"),
 			t("router.signedOutLead", "You are signed out of this Toolhub prototype.")
 		);
 	}
-	if (seg[0] === "search") return loadSearch().then((m) => m.viewSearch());
-	if (seg[0] === "skills" && !seg[1]) {
+	if (route === "search") return loadSearch().then((m) => m.viewSearch());
+	if (route === "skills" && !subject) {
 		const params = new URLSearchParams(location.search);
 		return loadSkills().then((m) => m.viewSkillsCatalog(params));
 	}
-	if (seg[0] === "by" && seg[1]) return loadAuthors().then((m) => m.viewAuthor(decodeURIComponent(seg[1])));
-	if (seg[0] === "people" && !seg[1]) {
+	if (route === "by" && subject) return loadAuthors().then((m) => m.viewAuthor(decodeURIComponent(subject)));
+	if (route === "people" && !subject) {
 		return new URLSearchParams(location.search).has("account")
 			? loadAccounts().then((m) => m.viewAccounts())
 			: loadAuthors().then((m) => m.viewPeople());
 	}
-	if (seg[0] === "people" && seg[1]) return loadAuthors().then((m) => m.viewPerson(decodeURIComponent(seg[1])));
-	if (seg[0] === "workers" && seg[1]) return loadWorkers().then((m) => m.viewWorker(decodeURIComponent(seg[1])));
-	if (seg[0] === "tools" && seg[1]) return dispatchToolRoute(seg);
-	if (seg[0] === "lists" && seg[1]) return dispatchListRoute(seg);
-	if (seg[0] === "digests") {
-		const action = seg[1] === "confirm" || seg[1] === "unsubscribe" ? seg[1] : undefined;
-		return loadDigests().then((module) => module.viewDigests(action ? undefined : seg[1], seg[2], action));
+	if (route === "people" && subject) return loadAuthors().then((m) => m.viewPerson(decodeURIComponent(subject)));
+	if (route === "workers" && subject) return loadWorkers().then((m) => m.viewWorker(decodeURIComponent(subject)));
+	if (route === "tools" && subject) return dispatchToolRoute(subject, subroute, from, to);
+	if (route === "lists" && subject) return dispatchListRoute(subject, subroute);
+	if (route === "digests") {
+		const action = subject === "confirm" || subject === "unsubscribe" ? subject : undefined;
+		return loadDigests().then((module) => module.viewDigests(action ? undefined : subject, subroute, action));
 	}
-	if (ROUTES[/** @type {keyof typeof ROUTES} */ (seg[0])]) {
-		return ROUTES[/** @type {keyof typeof ROUTES} */ (seg[0])]();
-	}
-	if (isStaticSlug(seg[0])) return loadStatic().then((m) => m.viewStatic(seg[0]));
+	if (route && hasRoute(route)) return ROUTES[route]();
+	if (route && isStaticSlug(route)) return loadStatic().then((m) => m.viewStatic(route));
 	return loadStatic().then((m) => m.viewNotFound());
 }
 /**
