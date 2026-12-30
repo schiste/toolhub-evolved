@@ -2,6 +2,7 @@
 """Tests for deterministic people and evidence reconciliation."""
 
 import sys
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -1955,3 +1956,67 @@ def test_a_refresh_that_can_never_succeed_is_not_swallowed():
         patch.setattr(db, "run_with_lock_retry", lambda *_a, **_k: (_ for _ in ()).throw(broken))
         with pytest.raises(OperationalError):
             people_reconcile.refresh_conflicts_seen([7], run_id=3)
+
+
+@pytest.mark.parametrize(
+    ("source_status", "target_status", "source_score", "target_score", "winner"),
+    [
+        ("withdrawn", "current", 99, 10, "target"),
+        ("current", "withdrawn", 10, 99, "source"),
+        ("expired", "withdrawn", 10, 99, "source"),
+        ("expired", "current", 99, 10, "target"),
+        ("current", "expired", 10, 99, "source"),
+        ("withdrawn", "withdrawn", 99, 10, "source"),
+        ("current", "current", 50, 50, "target"),
+        ("current", "current", 51, 50, "source"),
+    ],
+)
+def test_duplicate_uses_one_complete_observation(
+    monkeypatch, source_status, target_status, source_score, target_score, winner
+):
+    _configure()
+    now = datetime(2026, 1, 5)
+    monkeypatch.setattr(people_reconcile, "utcnow", lambda: now)
+
+    def proof(side, status, score):
+        seen = now - timedelta(days=2 if side == "source" else 1)
+        return {
+            "observed_name": side,
+            "confidence": score,
+            "verification_status": "verified" if side == "source" else "unverified",
+            "toolhub_canonical": side == "source",
+            "evidence_url": f"https://example.org/{side}",
+            "evidence_payload": {"side": side},
+            "first_seen_at": seen,
+            "checked_at": seen + timedelta(minutes=1),
+            "expires_at": now if status == "expired" else now + timedelta(days=1),
+            "withdrawn_at": seen if status == "withdrawn" else None,
+            "last_error": side,
+            "created_at": seen,
+            "updated_at": seen + timedelta(minutes=2),
+        }
+
+    with db.session_scope() as session:
+        source = people_index.ensure_person(session, display_name="Alias", toolhub_user_id="123")
+        target = people_index.ensure_person(session, display_name="Stable", toolhub_user_id="456")
+        observations = {
+            "source": proof("source", source_status, source_score),
+            "target": proof("target", target_status, target_score),
+        }
+        for side, person in (("source", source), ("target", target)):
+            session.add(
+                ToolRelationshipEvidence(
+                    tool_name="duplicate",
+                    person_id=person.id,
+                    relationship_type=sync.PERSON_REL_AUTHOR,
+                    evidence_key="shared",
+                    **observations[side],
+                )
+            )
+        session.flush()
+        mapping = PersonReconciliationMapping(source_person_id=source.id, target_person_id=target.id)
+        assert people_reconcile._move_mapping_evidence(session, mapping) == {"duplicate"}
+        session.expire_all()
+        result = session.query(ToolRelationshipEvidence).one()
+        assert result.person_id == target.id
+        assert {k: getattr(result, k) for k in observations[winner]} == observations[winner]

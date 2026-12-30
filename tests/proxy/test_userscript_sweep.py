@@ -1,7 +1,7 @@
 """Tests for reading a wiki's user scripts into the directory."""
 
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "proxy"))
 import backend  # noqa: E402
 from backend import db, userscript_census as census, userscript_sweep as sweeper  # noqa: E402
 from backend import userscripts, wiki_replica  # noqa: E402
+from backend.lifecycle import InvalidStateTransitionError  # noqa: E402
 from backend.models import UserScriptCensusState, UserScriptImport, UserScriptPage, utcnow  # noqa: E402
 
 FRWIKI = "fr.wikipedia.org"
@@ -1711,3 +1712,99 @@ def test_a_page_loading_several_modules_stores_one_row_each():
         stored = session.query(UserScriptImport).filter(UserScriptImport.wiki == FRWIKI).all()
     assert sorted(row.target_module for row in stored) == ["ext.gadget.A", "ext.gadget.B", "ext.gadget.C"]
     assert {row.target_title for row in stored} == {""}
+
+
+@pytest.mark.parametrize("cursor", [0, 1])
+def test_sweep_failure_preserves_cursors_and_retries_in_same_second(monkeypatch, cursor):
+    wiki = FakeWiki(THREE)
+    prior = datetime(2026, 1, 1)
+    now = datetime(2026, 1, 5, 6, 7, 8, 765432)
+    monkeypatch.setattr(sweeper, "utcnow", lambda: now)
+    with db.session_scope() as session:
+        session.add(
+            UserScriptCensusState(
+                wiki=FRWIKI,
+                sweep_cursor=cursor,
+                sweeps_completed=3,
+                changes_cursor="2025-12-15T00:00:00Z",
+                last_success_at=prior,
+            )
+        )
+    failure = RuntimeError("GET https://private.invalid/?token=secret")
+
+    def fail(*_args):
+        raise failure
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sweeper, "discover", fail)
+        with pytest.raises(RuntimeError) as caught:
+            sweeper.sweep(wiki.request, FRWIKI)
+        assert caught.value is failure
+    with db.session_scope() as session:
+        row = session.get(UserScriptCensusState, FRWIKI)
+        assert row.status == "error"
+        assert row.last_error and "secret" not in row.last_error and "private.invalid" not in row.last_error
+        assert row.last_success_at == prior
+        assert row.sweeps_completed == 3
+        assert row.sweep_cursor == cursor
+        assert row.changes_cursor == "2025-12-15T00:00:00Z"
+    sweeper.sweep(wiki.request, FRWIKI, limit=1)
+    with db.session_scope() as session:
+        row = session.get(UserScriptCensusState, FRWIKI)
+        assert row.status == "idle"
+        assert row.last_error == ""
+        assert row.sweep_cursor == cursor + 1
+        assert row.last_success_at == now
+
+
+def test_sweep_does_not_replace_an_indistinguishable_active_run(monkeypatch):
+    stamp = datetime(2026, 1, 5, 6, 7, 8)
+    monkeypatch.setattr(sweeper, "utcnow", lambda: stamp)
+    with db.session_scope() as session:
+        session.add(UserScriptCensusState(wiki=FRWIKI, status="running", last_started_at=stamp, sweep_cursor=1))
+    with pytest.raises(InvalidStateTransitionError):
+        sweeper.sweep(FakeWiki(THREE).request, FRWIKI)
+    assert state()["status"] == "running"
+    assert state()["sweep_cursor"] == 1
+
+
+@pytest.mark.parametrize("failure", [False, True])
+@pytest.mark.parametrize("replacement", ["idle", "running"])
+def test_sweep_cannot_finalize_another_run(monkeypatch, failure, replacement):
+    wiki = FakeWiki(THREE)
+    discover = sweeper.discover
+
+    def supersede(request, domain):
+        with db.session_scope() as session:
+            row = session.get(UserScriptCensusState, domain)
+            row.status = replacement
+            if replacement == "running":
+                row.last_started_at += timedelta(seconds=2)
+            row.sweep_cursor = 1
+        if failure:
+            raise RuntimeError("failed old run")
+        return discover(request, domain)
+
+    monkeypatch.setattr(sweeper, "discover", supersede)
+    with pytest.raises(RuntimeError if failure else InvalidStateTransitionError):
+        sweeper.sweep(wiki.request, FRWIKI)
+    assert state()["status"] == replacement
+    assert state()["sweep_cursor"] == 1
+    assert state()["sweeps"] == 0
+
+
+def test_sweep_diagnostic_failure_keeps_original_exception(monkeypatch):
+    failure = RuntimeError("enumeration failed")
+
+    def broken_session():
+        raise OSError("database unavailable")
+
+    def disconnect(*_args):
+        monkeypatch.setattr(db, "session_scope", broken_session)
+        raise failure
+
+    monkeypatch.setattr(sweeper, "discover", disconnect)
+    with pytest.raises(RuntimeError) as caught:
+        sweeper.sweep(FakeWiki(THREE).request, FRWIKI)
+    assert caught.value is failure
+    assert caught.value.__notes__

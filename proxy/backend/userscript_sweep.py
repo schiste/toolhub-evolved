@@ -28,18 +28,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Final, NamedTuple, TypeVar
 
-from sqlalchemy import and_, func, or_, tuple_
+from sqlalchemy import and_, func, or_, tuple_, update
 from sqlalchemy.exc import IntegrityError
 
 from backend import db, userscripts, wiki_prefixes
 from backend import userscript_census as census
 from backend import userscript_enumeration as enumeration
+from backend.lifecycle import InvalidStateTransitionError
 from backend.models import UserScriptCensusState, UserScriptImport, UserScriptPage, utcnow
 from backend.userscript_directory import basename_of, owner_of_user_page
 from backend.wikimedia_delivery import ERROR_RESPONSE_TOO_LARGE
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
+    from datetime import datetime
 
     from sqlalchemy.orm import Session
     from sqlalchemy.sql.elements import ColumnElement
@@ -743,9 +745,9 @@ def resolve_pending(session: Session, wiki: str) -> int:
     return len(rows)
 
 
-def _state(session: Session, wiki: str) -> UserScriptCensusState:
+def _state(session: Session, wiki: str, *, lock: bool = False) -> UserScriptCensusState:
     """Fetch the census state row for one wiki, creating it on first sight."""
-    row = session.get(UserScriptCensusState, wiki)
+    row = session.get(UserScriptCensusState, wiki, with_for_update=lock)
     if row is None:
         row = UserScriptCensusState(wiki=wiki)
         session.add(row)
@@ -802,28 +804,42 @@ def sweep(
     wiki no longer lists, and lets the wiki fall through to watching.
     """
     with db.session_scope() as session:
-        state = _state(session, wiki)
-        started = utcnow()
+        state = _state(session, wiki, lock=True)
+        # MariaDB stores this DATETIME to whole seconds. A concurrent start in
+        # the same second cannot be distinguished from the current owner.
+        started = utcnow().replace(microsecond=0)
+        if state.status == "running" and state.last_started_at == started:
+            msg = "A sweep is already running for this start time"
+            raise InvalidStateTransitionError(msg)
         state.status = "running"
         state.last_started_at = started
         state.last_error = ""
         cursor = state.sweep_cursor
-        # A pass beginning here is about to read the whole wiki as of now, so
-        # the watch that follows it needs the changes made from now on and
-        # nothing older. Left unset, `changes_params` sends no `rcstart`, and
-        # `rcdir=newer` then starts the first watch at the oldest row recent
-        # changes still keeps -- a wiki fresh from a complete sweep began
-        # watching a month in the past, re-reading a month of edits to pages it
-        # had just read. Small wikis climbed out within a day and it looked
-        # like nothing; enwiki fills windows faster than a one-window watch
-        # empties them and could not climb out at all.
-        #
-        # Seeded when the pass starts rather than when it finishes because a
-        # bounded sweep spans runs: a page read in the first run can be edited
-        # before the last one ends, and a cursor set at the end would step over
-        # that edit for good.
-        if not cursor:
-            state.changes_cursor = census.api_timestamp(started)
+    try:
+        return _sweep_window(request, wiki, limit, cursor, started)
+    except Exception as error:
+        # A newer run may already own the wiki. Never publish exception text
+        # from a remote wiki or an upstream request to the shared status row.
+        try:
+            with db.session_scope() as session:
+                session.execute(
+                    update(UserScriptCensusState)
+                    .where(
+                        UserScriptCensusState.wiki == wiki,
+                        UserScriptCensusState.status == "running",
+                        UserScriptCensusState.last_started_at == started,
+                    )
+                    .values(status="error", last_error="User script sweep failed before completion.")
+                )
+        except Exception as diagnostic_error:
+            error.add_note("Could not record the sweep failure in the census state.")
+            raise error from diagnostic_error
+        raise
+
+
+def _sweep_window(
+    request: Callable[[str, str, dict[str, str | int]], object], wiki: str, limit: int, cursor: int, started: datetime
+) -> dict[str, object]:
     found = discover(request, wiki)
     start = _resume_from(cursor, found)
     window = found.titles[start : start + limit] if limit else found.titles[start:]
@@ -837,6 +853,15 @@ def sweep(
     if summary["lagged"]:
         finished = False
     with db.session_scope() as session:
+        state = session.get(UserScriptCensusState, wiki, with_for_update=True)
+        if state is None or state.status != "running" or state.last_started_at != started:
+            msg = "A superseded sweep cannot advance the census"
+            raise InvalidStateTransitionError(msg)
+        # Start watching from the beginning of a bounded pass so the watch
+        # includes edits made between slices. Commit this seed only after a
+        # successful window, preserving the previous watch cursor on failure.
+        if not cursor:
+            state.changes_cursor = census.api_timestamp(started)
         # A partial walk says nothing about the pages it never asked for, so it
         # is never allowed to declare them gone. Tombstoning compares against the
         # whole enumeration rather than this run's slice: by the time a bounded

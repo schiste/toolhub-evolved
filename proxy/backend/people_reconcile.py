@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 from datetime import datetime, timedelta
+from enum import IntEnum
 from typing import TYPE_CHECKING, TypedDict
 
 from sqlalchemy import func, or_, select, update
@@ -111,6 +112,22 @@ def _same_evidence_query(row: ToolRelationshipEvidence, target_person_id: int) -
     )
 
 
+class _EvidenceState(IntEnum):
+    """Lifecycle order takes precedence over confidence when two proofs collide."""
+
+    WITHDRAWN = 0
+    EXPIRED = 1
+    CURRENT = 2
+
+
+def _evidence_rank(row: ToolRelationshipEvidence, now: datetime) -> tuple[_EvidenceState, int]:
+    if row.withdrawn_at is not None:
+        return _EvidenceState.WITHDRAWN, row.confidence
+    if row.expires_at is not None and row.expires_at <= now:
+        return _EvidenceState.EXPIRED, row.confidence
+    return _EvidenceState.CURRENT, row.confidence
+
+
 def _move_mapping_evidence(
     s: Session,
     mapping: PersonReconciliationMapping,
@@ -125,21 +142,28 @@ def _move_mapping_evidence(
         statement = statement.where(ToolRelationshipEvidence.tool_name == tool_name)
     evidence = list(s.execute(statement.order_by(ToolRelationshipEvidence.id)).scalars())
     affected_tools = {row.tool_name for row in evidence}
+    now = utcnow()
     for row in evidence:
         duplicate = s.execute(_same_evidence_query(row, mapping.target_person_id)).scalar_one_or_none()
         if duplicate is None:
             row.person_id = mapping.target_person_id
             continue
-        if row.confidence > duplicate.confidence:
+        # Keep the target's unique key and row ID. All observation fields must
+        # describe one proof, including its original timestamps. Ties stay put.
+        if _evidence_rank(row, now) > _evidence_rank(duplicate, now):
+            duplicate.observed_name = row.observed_name
             duplicate.confidence = row.confidence
             duplicate.verification_status = row.verification_status
+            duplicate.toolhub_canonical = row.toolhub_canonical
             duplicate.evidence_url = row.evidence_url
             duplicate.evidence_payload = row.evidence_payload
+            duplicate.first_seen_at = row.first_seen_at
             duplicate.checked_at = row.checked_at
             duplicate.expires_at = row.expires_at
+            duplicate.withdrawn_at = row.withdrawn_at
             duplicate.last_error = row.last_error
-            duplicate.updated_at = utcnow()
-        duplicate.withdrawn_at = None if row.withdrawn_at is None else duplicate.withdrawn_at
+            duplicate.created_at = row.created_at
+            duplicate.updated_at = row.updated_at
         s.delete(row)
     s.flush()
     return affected_tools
