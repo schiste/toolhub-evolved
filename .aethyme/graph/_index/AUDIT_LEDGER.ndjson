@@ -33,8 +33,10 @@
 {"module":"AUDIT_LEDGER","symbol":"Phase D · Python constants and CI prerequisite","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5toy2zrpau2ar5qahdkh36tqxi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D — Backend controller verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:jfov5nb6cmqsvksusduzzdusha","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D — Backend verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6txgewpfaajjp6qpndp6qxqdqu","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase D — Browser verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fnrqhdcdrcflwlhon3zfmtv4o4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D — Browser verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xj7f4x2alkemmcpocmg5jlybvi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B and C — Browser boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xse4wyxe75mmqgljd2liuplq4m","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B and C — Browser state","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tc2sivwjhtn32kdb5dljjjwffy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–C — Backend controller and policy boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dqvy2pb4q7hh2ybvebug7i3v5y","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Backend import cycles","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a7y2ap2us3yc75s6lkjonh3ewe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Private Python helpers · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q6ytkb4xk2jrzgdmavsjmcqtgm","file":"AUDIT_LEDGER.md"}
