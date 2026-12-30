@@ -164,6 +164,8 @@ def test_identical_icon_content_is_deduplicated_on_disk(monkeypatch):
     )
 
     first = tool_assets.refresh_tool("alpha")
+    published = next(tool_assets.cache_dir().glob("*.png"))
+    before = published.stat()
     second = tool_assets.refresh_tool("beta")
 
     assert first["status"] == "ready"
@@ -171,7 +173,9 @@ def test_identical_icon_content_is_deduplicated_on_disk(monkeypatch):
     assert first["sha256"] == second["sha256"]
     # The second store finds the digest-named file already on disk and must
     # not rewrite it.
-    assert len(list(tool_assets.cache_dir().glob("*.png"))) == 1
+    assert list(tool_assets.cache_dir().iterdir()) == [published]
+    assert published.stat().st_ino == before.st_ino
+    assert published.stat().st_mtime_ns == before.st_mtime_ns
 
 
 def test_cached_asset_ignores_rows_pointing_outside_the_cache_dir(tmp_path):

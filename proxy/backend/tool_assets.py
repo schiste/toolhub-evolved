@@ -4,17 +4,21 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import tempfile
 from datetime import timedelta
 from pathlib import Path
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 import requests
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from backend import config, db, outbound, run_budget
 from backend.models import CatalogToolProjection, ToolAssetCache, utcnow
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import Session
 
 ALLOWED_CONTENT_TYPES = {
     "image/gif": ".gif",
@@ -152,9 +156,16 @@ def _store_file(body: bytes, suffix: str) -> tuple[str, str]:
     target_dir.mkdir(mode=0o750, parents=True, exist_ok=True)
     target = target_dir / f"{digest}{suffix}"
     if not target.exists():
-        temporary = target_dir / f".{digest}.tmp"
-        temporary.write_bytes(body)
-        temporary.replace(target)
+        # No writer may reopen another writer's temporary inode once that
+        # inode has been renamed into the public, content-addressed cache.
+        descriptor, filename = tempfile.mkstemp(dir=target_dir, prefix=f".{digest}.", suffix=".tmp")
+        temporary = Path(filename)
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(body)
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
     return digest, str(target)
 
 
@@ -164,6 +175,45 @@ def _content_suffix(content_type: str) -> str:
         message = f"unsupported icon content type: {content_type or 'missing'}"
         raise ValueError(message)
     return suffix
+
+
+def _locked_sources(s: Session, names: list[str]) -> dict[str, tuple[str, str]]:
+    """Lock projections first, including those with no asset row yet."""
+    projection = CatalogToolProjection
+    selected = projection.tool_name.in_(names)
+    if s.get_bind().dialect.name == "sqlite":
+        # SQLite ignores FOR UPDATE, so acquire the write reservation first.
+        s.execute(update(projection).where(selected).values(tool_name=projection.tool_name))
+    rows = s.execute(
+        select(projection.tool_name, projection.effective_record, projection.provenance)
+        .where(selected)
+        .order_by(projection.tool_name)
+        .with_for_update()
+    )
+    return {row.tool_name: _icon_source(row) for row in rows}
+
+
+def _current_asset(s: Session, name: str, url: str, source: str) -> ToolAssetCache | None:
+    if _locked_sources(s, [name]).get(name) != (url, source):
+        return None
+    row = s.get(ToolAssetCache, name, with_for_update=True) or ToolAssetCache(tool_name=name)
+    s.add(row)
+    row.source_url = url
+    row.source_type = source
+    row.checked_at = utcnow()
+    return row
+
+
+def _record_asset_error(name: str, url: str, source: str, message: str) -> dict[str, object]:
+    with db.session_scope() as s:
+        row = _current_asset(s, name, url, source)
+        if row is None:
+            return {"toolName": name, "status": "skipped"}
+        row.status = "error"
+        row.attempts = (row.attempts or 0) + 1
+        row.next_attempt_at = utcnow() + timedelta(hours=min(24, 2 ** min(row.attempts, 4)))
+        row.last_error = message
+    return {"toolName": name, "status": "error", "error": message}
 
 
 def refresh_tool(tool_name: str, *, session: requests.Session | None = None) -> dict[str, object]:
@@ -176,37 +226,18 @@ def refresh_tool(tool_name: str, *, session: requests.Session | None = None) -> 
             return {"toolName": name, "status": "missing_projection"}
         url, source = _icon_source(projection)
     if not url:
-        with db.session_scope() as s:
-            row = s.get(ToolAssetCache, name) or ToolAssetCache(tool_name=name)
-            s.add(row)
-            row.source_url = ""
-            row.source_type = source
-            row.status = "missing"
-            row.checked_at = utcnow()
-            row.next_attempt_at = None
-            row.last_error = None
-        return {"toolName": name, "status": "missing"}
+        settled = _settle_missing([(name, source)])
+        return {"toolName": name, "status": "missing" if settled else "skipped"}
     try:
         with outbound.managed_session(session) as http:
             response, suffix = _fetch_icon(http, url)
         digest, path = _store_file(response.body, suffix)
     except (requests.RequestException, OSError, ValueError) as exc:
-        with db.session_scope() as s:
-            row = s.get(ToolAssetCache, name) or ToolAssetCache(tool_name=name)
-            s.add(row)
-            row.source_url = url
-            row.source_type = source
-            row.status = "error"
-            row.attempts = (row.attempts or 0) + 1
-            row.checked_at = utcnow()
-            row.next_attempt_at = utcnow() + timedelta(hours=min(24, 2 ** min(row.attempts, 4)))
-            row.last_error = str(exc)[:1000]
-        return {"toolName": name, "status": "error", "error": str(exc)[:1000]}
+        return _record_asset_error(name, url, source, str(exc)[:1000])
     with db.session_scope() as s:
-        row = s.get(ToolAssetCache, name) or ToolAssetCache(tool_name=name)
-        s.add(row)
-        row.source_url = url
-        row.source_type = source
+        row = _current_asset(s, name, url, source)
+        if row is None:
+            return {"toolName": name, "status": "skipped"}
         row.content_type = response.content_type
         row.size_bytes = len(response.body)
         row.sha256 = digest
@@ -214,7 +245,6 @@ def refresh_tool(tool_name: str, *, session: requests.Session | None = None) -> 
         row.etag = response.etag
         row.last_modified = response.last_modified
         row.status = "ready"
-        row.checked_at = utcnow()
         row.next_attempt_at = None
         row.attempts = 0
         row.last_error = None
@@ -224,19 +254,26 @@ def refresh_tool(tool_name: str, *, session: requests.Session | None = None) -> 
 def _settle_missing(settlements: list[tuple[str, str]]) -> int:
     """Record "this tool declares no icon" for tools that need no request to decide.
 
-    `refresh_tool` reaches the same verdict, but it re-reads the projection to
-    do it and is called one tool at a time under the fetch limit. The scan
-    above has already read the only two columns the verdict depends on, so
-    these rows are written straight from it, in chunks rather than one
-    transaction, because a single statement over the whole wiki lane would hold
-    row locks across a table the projection refresh is also writing.
+    The candidate scan is a snapshot. Recheck one bounded chunk at a time
+    under lock so an icon added during the scan cannot be marked missing.
     """
     written = 0
     for start in range(0, len(settlements), STREAM_BATCH_SIZE):
         chunk = settlements[start : start + STREAM_BATCH_SIZE]
         with db.session_scope() as s:
+            names = [name for name, _source in chunk]
+            sources = _locked_sources(s, names)
+            assets = s.scalars(
+                select(ToolAssetCache)
+                .where(ToolAssetCache.tool_name.in_(names))
+                .order_by(ToolAssetCache.tool_name)
+                .with_for_update()
+            )
+            existing = {asset.tool_name: asset for asset in assets}
             for name, source in chunk:
-                row = s.get(ToolAssetCache, name) or ToolAssetCache(tool_name=name)
+                if sources.get(name) != ("", source):
+                    continue
+                row = existing.get(name) or ToolAssetCache(tool_name=name)
                 s.add(row)
                 row.source_url = ""
                 row.source_type = source
