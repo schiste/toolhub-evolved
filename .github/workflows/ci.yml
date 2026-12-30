@@ -64,6 +64,8 @@ jobs:
               run: npx prettier --check .
             - name: Check browser failure handling
               run: time node tools/check-browser-failures.mjs
+            - name: Browser concurrency
+              run: time node tools/check-browser-concurrency.mjs
             - name: Check browser lifecycle states
               run: time node tools/check-browser-lifecycles.mjs
             - name: Check browser architecture

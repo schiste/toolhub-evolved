@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { readFileSync, readdirSync } from "node:fs";
+import { checkBrowserFiles } from "./browser-sources.mjs";
 import { pathToFileURL } from "node:url";
 import { parse } from "espree";
 
@@ -72,12 +72,5 @@ export function failureViolations(file, source) {
 	return errors;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-	const root = "public_html";
-	for (const file of readdirSync(root, { recursive: true }).sort()) {
-		if (!file.endsWith(".js")) continue;
-		for (const error of failureViolations(file, readFileSync(`${root}/${file}`, "utf8"))) {
-			console.error(error);
-			process.exitCode = 1;
-		}
-	}
+	checkBrowserFiles(failureViolations);
 }
