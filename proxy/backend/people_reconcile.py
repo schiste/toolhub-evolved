@@ -232,6 +232,22 @@ def apply_durable_mappings_for_tool(s: Session, tool_name: str) -> int:
     return applied
 
 
+def _current_queue_item(
+    s: Session, name: str, enqueued: datetime, reason: str, attempts: int
+) -> PersonReconciliationQueue | None:
+    """Hold only this task until completion. Never acknowledge its replacement."""
+    if s.get_bind().dialect.name == "sqlite":
+        s.execute(
+            update(PersonReconciliationQueue)
+            .where(PersonReconciliationQueue.tool_name == name)
+            .values(attempts=PersonReconciliationQueue.attempts)
+        )
+    row = s.get(PersonReconciliationQueue, name, with_for_update=True, populate_existing=True)
+    if row is None or (row.enqueued_at, row.reason, row.attempts) != (enqueued, reason, attempts):
+        return None
+    return row
+
+
 def process_queue(*, limit: int = DEFAULT_QUEUE_LIMIT, reason: str | None = None) -> dict[str, int]:
     capped = max(1, min(DEFAULT_QUEUE_LIMIT, int(limit or DEFAULT_QUEUE_LIMIT)))
     now = utcnow()
@@ -244,10 +260,15 @@ def process_queue(*, limit: int = DEFAULT_QUEUE_LIMIT, reason: str | None = None
         ]
         if reason:
             filters.append(PersonReconciliationQueue.reason == _clean(reason, 64))
-        names = [
-            row[0]
+        candidates = [
+            (row.tool_name, row.enqueued_at, row.reason, row.attempts)
             for row in s.execute(
-                select(PersonReconciliationQueue.tool_name)
+                select(
+                    PersonReconciliationQueue.tool_name,
+                    PersonReconciliationQueue.enqueued_at,
+                    PersonReconciliationQueue.reason,
+                    PersonReconciliationQueue.attempts,
+                )
                 .where(*filters)
                 .order_by(PersonReconciliationQueue.enqueued_at, PersonReconciliationQueue.tool_name)
                 .limit(capped)
@@ -255,10 +276,10 @@ def process_queue(*, limit: int = DEFAULT_QUEUE_LIMIT, reason: str | None = None
         ]
     processed = 0
     failed = 0
-    for name in names:
+    for name, enqueued, why, attempts in candidates:
         try:
             with db.session_scope() as s:
-                row = s.get(PersonReconciliationQueue, name)
+                row = _current_queue_item(s, name, enqueued, why, attempts)
                 if row is None:
                     continue
                 _reconcile_tool(s, name, retired=row.reason == "canonical_retired")
@@ -267,12 +288,12 @@ def process_queue(*, limit: int = DEFAULT_QUEUE_LIMIT, reason: str | None = None
         except Exception as exc:  # noqa: BLE001 - persisted bounded retry state
             failed += 1
             with db.session_scope() as s:
-                row = s.get(PersonReconciliationQueue, name)
+                row = _current_queue_item(s, name, enqueued, why, attempts)
                 if row is not None:
                     row.attempts += 1
                     row.next_attempt_at = utcnow() + timedelta(minutes=min(60, 2 ** min(row.attempts, 6)))
                     row.last_error = _clean(str(exc), 2000)
-    return {"claimed": len(names), "processed": processed, "failed": failed}
+    return {"claimed": len(candidates), "processed": processed, "failed": failed}
 
 
 def drain_queue(*, reason: str | None = None, max_batches: int = 100) -> dict[str, int]:

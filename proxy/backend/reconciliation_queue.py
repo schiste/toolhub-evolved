@@ -28,7 +28,7 @@ def enqueue_tool_names_in_session(s: Session, tool_names: list[str], *, reason: 
     clean_reason = clean_value(reason, 64) or "data_ingestion"
     rows = [{"tool_name": name, "reason": clean_reason, "enqueued_at": now} for name in names]
     dialect = s.get_bind().dialect.name
-    if dialect == "mysql":
+    if dialect in {"mysql", "mariadb"}:
         statement = mysql_insert(PersonReconciliationQueue).values(rows)
         s.execute(
             statement.on_duplicate_key_update(

@@ -1022,9 +1022,7 @@ def test_enqueue_supports_mysql_and_portable_database_dialects(monkeypatch):
         def add(cls, row):
             cls.added.append(row)
 
-    assert people_reconcile.enqueue_tool_names_in_session(
-        PortableSession(), ["new", "existing"], reason=""
-    ) == 2
+    assert people_reconcile.enqueue_tool_names_in_session(PortableSession(), ["new", "existing"], reason="") == 2
     assert PortableSession.added[0].tool_name == "new"
     assert existing.reason == "data_ingestion"
     assert existing.next_attempt_at is None
@@ -1605,9 +1603,7 @@ def test_discover_identity_candidates_records_conflict_and_skips_the_source():
 def test_discover_identity_candidates_counts_conflict_when_account_person_is_refused(monkeypatch):
     _configure()
     with db.session_scope() as s:
-        source = Person(
-            canonical_key="display:refused", display_name="Refused Label", identity_quality="display_name"
-        )
+        source = Person(canonical_key="display:refused", display_name="Refused Label", identity_quality="display_name")
         s.add(source)
         s.flush()
         s.add(
@@ -1633,9 +1629,7 @@ def test_discover_identity_candidates_counts_conflict_when_account_person_is_ref
         s.flush()
         monkeypatch.setattr(people_index, "ensure_official_account_person", lambda *_a, **_k: None)
 
-        result = people_reconcile.discover_identity_candidates(
-            s, run_id=run.id, identity_resolver=_identity_resolver()
-        )
+        result = people_reconcile.discover_identity_candidates(s, run_id=run.id, identity_resolver=_identity_resolver())
 
         assert result["conflicts"] == 1
         assert result["created"] == 0
@@ -1690,8 +1684,9 @@ def test_reconvergence_runs_after_every_evidence_phase_of_the_same_pass(monkeypa
     monkeypatch.setattr(
         people_reconcile.source_attestations,
         "refresh_incremental",
-        lambda *_args, **_kwargs: events.append("sources")
-        or {"sources": 0, "tools": 0, "authorEvidence": 0, "maintainerEvidence": 0},
+        lambda *_args, **_kwargs: (
+            events.append("sources") or {"sources": 0, "tools": 0, "authorEvidence": 0, "maintainerEvidence": 0}
+        ),
     )
     monkeypatch.setattr(
         people_reconcile,
@@ -2020,3 +2015,27 @@ def test_duplicate_uses_one_complete_observation(
         result = session.query(ToolRelationshipEvidence).one()
         assert result.person_id == target.id
         assert {k: getattr(result, k) for k in observations[winner]} == observations[winner]
+
+
+def test_failed_old_attempt_does_not_delay_new_queue_work(monkeypatch):
+    _configure()
+    people_reconcile.enqueue_tool_names(["renewed"])
+
+    def replace_before_failure(s, name, *, retired=False):
+        row = s.get(PersonReconciliationQueue, name)
+        row.reason = "canonical_retired"
+        s.commit()
+        raise RuntimeError("previous attempt")
+
+    monkeypatch.setattr(people_reconcile, "_reconcile_tool", replace_before_failure)
+    assert people_reconcile.process_queue(limit=1)["failed"] == 1
+    with db.session_scope() as s:
+        row = s.get(PersonReconciliationQueue, "renewed")
+        assert (row.reason, row.attempts, row.next_attempt_at, row.last_error) == ("canonical_retired", 0, None, None)
+
+
+def test_acknowledged_queue_work_cannot_be_claimed_again(monkeypatch):
+    _configure()
+    with db.session_scope() as session:
+        monkeypatch.setattr(session.get_bind().dialect, "name", "mariadb")
+        assert people_reconcile._current_queue_item(session, "gone", datetime.now(), "test", 0) is None
