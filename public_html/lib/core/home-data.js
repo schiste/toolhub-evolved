@@ -1,0 +1,91 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord } from "./json.js";
+import { apiGet, backendGetJson, cachedCanonicalTools, normalizeTool, normalizeList, paginate } from "./api.js";
+import { isAccountPerson } from "./tool-records.js";
+import { seedEvolvedSummaries } from "./signals.js";
+
+/** @typedef {{ tools: Tool[], error?: boolean, loading?: boolean }} PersonalTools */
+/** @returns {Promise<PersonalTools>} */
+export async function ownToolsForHome() {
+	const data = await backendGetJson("/v1/me/tools/");
+	if (!data || data.error || (!Array.isArray(data.verified) && !Array.isArray(data.possible))) {
+		return { tools: [], error: true };
+	}
+	// Shipped with the tools, so the score is present for the first render
+	// instead of arriving in a second round trip.
+	seedEvolvedSummaries(data.summaries || {});
+	const tools = [];
+	const seen = new Set();
+	const person = isAccountPerson(data.person)
+		? data.person
+		: data.personId
+			? { id: String(data.personId), displayName: String(data.username || "") }
+			: undefined;
+	for (const item of [
+		...(isJsonArray(data.verified) ? data.verified : []),
+		...(isJsonArray(data.possible) ? data.possible : [])
+	]) {
+		if (!isJsonRecord(item) || !isJsonRecord(item.tool)) continue;
+		const tool = normalizeTool(item.tool);
+		tool.accountRelationships = Array.isArray(item.relationships) ? item.relationships : [];
+		tool.accountPerson = person;
+		if (seen.has(tool.name)) continue;
+		seen.add(tool.name);
+		tools.push(tool);
+	}
+	return { tools };
+}
+
+export async function featuredLists() {
+	const rawLists = await paginate("/lists/", { featured: "true" }, { pageSize: 30, maxPages: 10 });
+	return rawLists.map((list) => normalizeList(list));
+}
+
+export async function homeSnapshot() {
+	/** @type {Record<string,unknown>|null} */
+	const data = await backendGetJson("/v1/home/");
+	if (!data || !isJsonArray(data.lists)) return null;
+	/** @type {ToolList[]} */
+	const lists = data.lists.filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
+	/** @type {Tool[]} */
+	const recentTools = (isJsonArray(data.recentTools) ? data.recentTools : [])
+		.filter((tool) => isJsonRecord(tool))
+		.map((tool) => normalizeTool(tool));
+	return { lists, recentTools, summaries: data.summaries, endorsements: data.endorsements, replica: data.replica };
+}
+
+/** @param {URLSearchParams} filters */
+export async function homeSections(filters) {
+	const filtered = filters.toString() !== "";
+	const listParams = { featured: "true", page_size: filtered ? "30" : "6" };
+	const recentParams = new URLSearchParams(filters);
+	recentParams.set("ordering", "-modified_date");
+	recentParams.set("page_size", "5");
+	const toolParams = new URLSearchParams(filters);
+	toolParams.set("page_size", "24");
+	// Each section degrades independently (one endpoint down still renders the
+	// rest), but a *total* outage must not masquerade as an empty catalog — we
+	// count failures and, if nothing loaded at all, rethrow to the error boundary.
+	let failures = 0;
+	const onFail = () => {
+		failures += 1;
+		// Stryker disable next-line ObjectLiteral: `{}` is equivalent to `{ results: [] }` — every consumer reads the value as `.results || []`.
+		return { results: [] };
+	};
+	const [flists, recent, filteredToolsData] = await Promise.all([
+		apiGet("/lists/", listParams).catch(onFail),
+		apiGet("/search/tools/", recentParams).catch(onFail),
+		filtered ? apiGet("/search/tools/", toolParams).catch(onFail) : Promise.resolve(null)
+	]);
+	const fallbackTools = failures > 0 ? await cachedCanonicalTools({ limit: filtered ? 24 : 18 }).catch(() => []) : [];
+	/** @type {ToolList[]} */
+	const lists = (flists.results || []).filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
+	const recentTools = (recent.results || []).map((tool) => normalizeTool(tool));
+	const filteredTools = (filteredToolsData?.results || []).map((tool) => normalizeTool(tool));
+	return { lists, recentTools, filteredTools, filtered, failures, fallbackTools };
+}
+
+export async function homeReplica() {
+	const data = await apiGet("/ui/home/").catch(() => ({ replica: undefined }));
+	return { replica: data.replica };
+}

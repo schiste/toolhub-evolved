@@ -3,7 +3,7 @@ import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc } from "../lib/core/dom.js";
 import { publicActivityRows } from "../lib/core/activity-privacy.js";
 import { t, tWithElements, timeTag } from "../lib/core/i18n.js";
-import { apiGet, backendGetJson } from "../lib/core/api.js";
+import { lookupRecentOwners, recentChanges } from "../lib/core/recent-data.js";
 import { authorHref, navigateTo, listHref, toolHref } from "../lib/core/routing.js";
 import { DEMO_KEYS, demoFeed, recentOwnerCacheGet, recentOwnerCacheSet } from "../lib/core/store.js";
 
@@ -222,18 +222,11 @@ function missingOwnerNames(rows) {
 async function enrichRecentOwnersProgressively(names, onOwner) {
 	for (let i = 0; i < names.length; i += RECENT_OWNER_FETCH_BATCH) {
 		const batch = names.slice(i, i + RECENT_OWNER_FETCH_BATCH);
-		const params = new URLSearchParams();
-		for (const name of batch) params.append("tool", name);
-		const data = await backendGetJson(`/v1/recent/owners/?${params.toString()}`).catch(() => null);
-		const owners = isJsonRecord(data?.owners) ? data.owners : {};
-		const meta = isJsonRecord(data?.meta) ? data.meta : {};
-		for (const name of batch) {
-			const owner = Object.hasOwn(owners, name) ? String(owners[name] || "") : "";
+		for (const { name, owner, deferred } of await lookupRecentOwners(batch)) {
 			// A deferred name hit the server's per-request fetch budget: it is unknown,
 			// not known-ownerless. Caching "" here would make missingOwnerNames() skip
 			// it for the life of the client cache, so leave it out and ask again later.
-			const source = meta[name];
-			if (!isJsonRecord(source) || source.source !== "deferred") recentOwnerCacheSet(name, owner);
+			if (!deferred) recentOwnerCacheSet(name, owner);
 			onOwner(name, owner);
 		}
 	}
@@ -496,21 +489,20 @@ function ownerSensitiveRecentState(state) {
  * fails closed and the Lists filter comes up empty. Say that it is policy rather
  * than a fault. How many rows were withheld is deliberately not shown: a count
  * would itself disclose that an unpublished list changed.
- * @param {Record<string,unknown>} data
+ * @param {boolean} listActivityAvailable
  */
-function recentListNoticeHTML(data) {
-	if (data.listActivityAvailable !== false) return "";
+function recentListNoticeHTML(listActivityAvailable) {
+	if (listActivityAvailable) return "";
 	return `<div class="account-directory__notice" role="status">${t("parity.recentListActivityHidden", "List activity is hidden while the catalog replica refreshes.")}</div>`;
 }
 
 // Recent changes — from the local catalog replica (deep-links tools via content_id slug).
 export async function viewRecent() {
 	const state = recentState(new URLSearchParams(location.search));
-	// Stryker disable next-line ObjectLiteral: the catch shape is unobservable — the only read is `data.results || []`, which coerces a missing `results` to the same [] as the {results:[]} fallback.
-	const data = await apiGet("/recent/", { page_size: "30" }).catch(() => ({ results: [] }));
+	const { changes, listActivityAvailable } = await recentChanges();
 	// Local Evolved edits appear at the top of the live feed.
 	const merged = applyCachedRecentOwners(
-		publicActivityRows(demoFeed(DEMO_KEYS.revisions, publicActivityRows(data.results || [])))
+		publicActivityRows(demoFeed(DEMO_KEYS.revisions, changes))
 			.map((row) => recentActivity(row))
 			.filter((row) => row !== null)
 	);
@@ -536,7 +528,7 @@ export async function viewRecent() {
 				<h1 class="page__title">${t("parity.recentChanges", "Recent changes")}</h1>
 				<p class="page__intro">${t("parity.recentIntroHybrid", "Background-synchronized Toolhub activity, merged with Evolved-local write activity when a change is saved here.")}</p>
 			</header>
-			${recentListNoticeHTML(data)}
+			${recentListNoticeHTML(listActivityAvailable)}
 			<form class="recent-controls" id="recent-filter-form">
 				<div class="recent-controls__filters">
 					<label class="recent-control recent-control--wide"><span class="recent-control__label">${t("parity.searchRecent", "Search")}</span><input class="le__input" id="recent-q" type="search" value="${esc(state.q)}" placeholder="${t("parity.searchRecentPlaceholder", "Title, id, comment, owner...")}"></label>
