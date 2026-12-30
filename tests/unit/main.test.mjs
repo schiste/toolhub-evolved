@@ -254,6 +254,12 @@ test("API cache refresh events show a toast and repaint once fresh data arrives"
 		assert.equal($("#toast-region").textContent, "Checking the local catalog…");
 
 		document.dispatchEvent(
+			new CustomEvent("toolhub:api-cache-refresh", { detail: { url: "/api/ui/home/", state: "cancelled" } })
+		);
+		vi.advanceTimersByTime(2400);
+		assert.equal($("#toast-region").textContent, "");
+		assert.equal(router.render.mock.calls.length, 0);
+		document.dispatchEvent(
 			new CustomEvent("toolhub:api-cache-refresh", { detail: { url: "/api/ui/home/", state: "success" } })
 		);
 		assert.equal($("#toast-region").textContent, "Local catalog data updated.");

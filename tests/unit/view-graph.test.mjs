@@ -318,3 +318,24 @@ test("invalid graph payloads cannot replace a working map", async () => {
 		assert.equal(forceGraphMod.forceGraph.mock.calls.length, 1);
 	}
 });
+
+test("late graph filters cannot change a different route", async () => {
+	const initial = { nodes: [{ id: "one" }], edges: [], communityMeta: [], groupMeta: [], truncated: false };
+	const request = Promise.withResolvers();
+	api.backendGetJson.mockResolvedValueOnce(initial).mockReturnValueOnce(request.promise);
+	forceGraphMod.communityColors.mockReturnValue(new Map());
+	forceGraphMod.forceGraph.mockReturnValue({ stop: vi.fn(), setFilters: vi.fn() });
+	const view = await viewGraph();
+	document.body.innerHTML = view.html;
+	view.mount();
+	await vi.waitFor(() => assert.equal(forceGraphMod.forceGraph.mock.calls.length, 1));
+	const select = document.querySelector('[data-graph-option="groupBy"]');
+	select.value = "language";
+	select.dispatchEvent(new Event("change", { bubbles: true }));
+	document.body.innerHTML = "<main>Other route</main>";
+	const before = location.href;
+	request.resolve(initial);
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(location.href, before);
+	assert.equal(forceGraphMod.forceGraph.mock.calls.length, 1);
+});

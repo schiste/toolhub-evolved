@@ -22,7 +22,7 @@ import {
 	tData,
 	tWithElements
 } from "./lib/core/i18n.js";
-import { dismissSiteNotice, setAuthRender, signedIn } from "./lib/core/session.js";
+import { dismissSiteNotice, serverSession, setAuthRender, signedIn } from "./lib/core/session.js";
 import { initServerSync, officialWrite, officialWriteAvailable } from "./lib/core/serversync.js";
 import { initTheme, setThemeChoice } from "./lib/core/theme.js";
 import { listToolToggle, toggleFav } from "./lib/core/store.js";
@@ -70,11 +70,8 @@ function loadQuickView() {
 	return quickViewModule;
 }
 function closeQuickViewIfLoaded() {
-	const qv = $("#qv");
-	if (!qv || qv.classList.contains("hidden")) return;
-	loadQuickView()
-		.then((m) => m.closeQuickView())
-		.catch(() => reportFailure("close-quickview", true));
+	if (!quickViewModule) return;
+	quickViewModule.then((m) => m.closeQuickView()).catch(() => reportFailure("close-quickview", true));
 }
 /** @param {KeyboardEvent} e */
 function trapQuickViewIfLoaded(e) {
@@ -197,8 +194,10 @@ function toggleFavorite(name) {
 	if (on === null) return;
 	syncFavButtons(name, on);
 	if (officialWriteAvailable()) {
+		const owner = serverSession();
 		const path = on ? "/v1/write/user/favorites/" : `/v1/write/user/favorites/${encodeURIComponent(name)}/`;
 		officialWrite(on ? "POST" : "DELETE", path, on ? { name } : undefined).catch((error) => {
+			if (owner !== serverSession()) return;
 			// Keep the local overlay responsive, but explain that official sync failed.
 			showApiToast(
 				t(
@@ -351,6 +350,8 @@ document.addEventListener("toolhub:api-cache-refresh", (e) => {
 	if (detail.state === "success") {
 		showApiToast(t("api.liveDataUpdated", "Local catalog data updated."), "success");
 		scheduleApiRefreshRender();
+		hideApiToastSoon();
+	} else if (detail.state === "cancelled") {
 		hideApiToastSoon();
 	} else if (detail.state === "error") {
 		showApiToast(t("api.refreshFailed", "Showing saved Toolhub data; refresh failed."), "warning");

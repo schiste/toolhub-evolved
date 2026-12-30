@@ -240,10 +240,10 @@ export function viewGraph() {
 			graph.setAttribute("aria-busy", "true");
 			try {
 				const next = await fetchToolGraph(nextState);
-				if (id !== requestId) return;
+				if (id !== requestId || !graph.isConnected || !graph.contains(target)) return;
 				showPayload(next, nextState, updateUrl);
 			} catch {
-				if (id !== requestId) return;
+				if (id !== requestId || !graph.isConnected || !graph.contains(target)) return;
 				graph.removeAttribute("aria-busy");
 				if (!currentHandle) {
 					target.innerHTML = `<div class="graph__loading graph__loading--error" role="alert"><span>${esc(t("graph.loadError", "The tool map could not be loaded."))}</span>${button(t("graph.retry", "Try again"), { size: "sm", attrs: 'data-graph-action="retry"' })}</div>`;
