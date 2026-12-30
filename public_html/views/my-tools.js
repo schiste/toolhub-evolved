@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { sectionResult } from "../lib/core/section-result.js";
 import { accountTools } from "../lib/core/account-api.js";
 import { readRelationships } from "../lib/core/tool-records.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
@@ -326,16 +327,11 @@ async function myTools() {
 }
 
 export async function viewMyTools() {
-	/** @type {Tool[]} */
-	let tools = [];
-	/** @type {Record<string,unknown>} */
-	let payload = {};
-	let error = null;
-	try {
-		({ tools, payload } = await myTools());
-	} catch (e) {
-		error = e;
-	}
+	const result = await sectionResult(myTools);
+	// The registration and generator workspaces stay usable during a failed read.
+	const tools = result.status === "ready" ? result.data.tools : [];
+	/** @type {Record<string, unknown>} */
+	const payload = result.status === "ready" ? result.data.payload : {};
 	const registration = toolRegistrationWorkspace();
 	const sourceAnalysis = sourceAnalysisWorkspace();
 	const wikiUserScripts = wikiUserScriptOwnerEditsWorkspace();
@@ -353,13 +349,14 @@ export async function viewMyTools() {
 			(typeof payload.username === "string" && payload.username) ||
 			USER.name
 	});
-	const content = error
-		? accountEmptyState({
-				iconName: "tools",
-				title: t("accountTools.loadFailedTitle", "Tools could not be loaded"),
-				body: t("accountTools.loadFailed", "Unable to load your Toolhub tools right now.")
-			})
-		: toolsTable(tools, generator.entryKeyByTool);
+	const content =
+		result.status === "failed"
+			? accountEmptyState({
+					iconName: "tools",
+					title: t("accountTools.loadFailedTitle", "Tools could not be loaded"),
+					body: t("accountTools.loadFailed", "Unable to load your Toolhub tools right now.")
+				})
+			: toolsTable(tools, generator.entryKeyByTool);
 	const html = accountWorkbenchPage({
 		active: "tools",
 		title: t("accountTools.title", "My tools"),

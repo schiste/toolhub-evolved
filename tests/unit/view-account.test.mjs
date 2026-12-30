@@ -697,3 +697,10 @@ test("account settings keep malformed optional data out of profile fields and cl
 	assert.equal(document.querySelector('[name="links"]').value, "https://example.test/");
 	assert.equal(document.querySelectorAll(".account-claim").length, 1);
 });
+
+test("viewMyTools distinguishes falsy rejections from empty results", async () => {
+	h.backendGetJson.mockRejectedValueOnce(undefined);
+	const result = await viewMyTools();
+	assert.match(result.html, /Tools could not be loaded/);
+	assert.doesNotMatch(result.html, /No maintained tools found/);
+});
