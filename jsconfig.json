@@ -8,6 +8,7 @@
 		"target": "es2022",
 		"moduleResolution": "bundler",
 		"strict": true,
+		"noUncheckedIndexedAccess": true,
 		"allowJs": true,
 		"types": [],
 		"lib": ["es2022", "dom", "dom.iterable"],

@@ -469,8 +469,9 @@ function renderListEdit(src, { editing, officialEditing }) {
 			const li = target.closest("[data-tn]");
 			// Stryker disable next-line ConditionalExpression: clicks always originate inside a rendered row, so `li` is never null here — defensive guard, unreachable false case.
 			if (!li) return;
-			const n = /** @type {string} */ (li.getAttribute("data-tn")),
-				i = work.tools.indexOf(n);
+			const n = li.getAttribute("data-tn");
+			if (n === null) return;
+			const i = work.tools.indexOf(n);
 			// Stryker disable next-line ConditionalExpression: rows are rendered from work.tools, so the clicked name is always present (i !== -1) — defensive guard.
 			if (i === -1) return;
 			const up = target.closest('[data-move="up"]');
@@ -480,7 +481,8 @@ function renderListEdit(src, { editing, officialEditing }) {
 				// up/down boundary rows render their move button `disabled`, so a clickable
 				// up implies i>0 and a clickable down implies i<len-1; `up || down` is enough.
 			} else if (up || down) {
-				work.tools.splice(i + (up ? -1 : 1), 0, work.tools.splice(i, 1)[0]);
+				work.tools.splice(i, 1);
+				work.tools.splice(i + (up ? -1 : 1), 0, n);
 			} else {
 				return;
 			}

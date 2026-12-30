@@ -150,7 +150,9 @@ export function endorsementOf(name, map) {
 
 /** @param {{ id: string, title: string }[]} lists */
 function endorsementFingerprint(lists) {
-	return JSON.stringify(lists.map((list) => [String(list.id), list.title]).sort((a, b) => a[0].localeCompare(b[0])));
+	/** @type {[string, string][]} */
+	const pairs = lists.map((list) => [String(list.id), list.title]);
+	return JSON.stringify(pairs.sort(([a], [b]) => a.localeCompare(b)));
 }
 
 /* ---- Fit to your context --------------------------------------------------
