@@ -62,6 +62,7 @@ import json
 import re
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from dataclasses import dataclass
 from datetime import timedelta
 from itertools import zip_longest
@@ -1221,10 +1222,11 @@ def liftwing_caller() -> _LiftWingCaller:
         with sessions_lock:
             owned = tuple(sessions)
             sessions.clear()
-        for http in owned:
-            close = getattr(http, "close", None)
-            if callable(close):
-                close()
+        with ExitStack() as cleanup:
+            for http in owned:
+                close = getattr(http, "close", None)
+                if callable(close):
+                    cleanup.callback(close)
 
     # `sweep()` keeps the public callable shape for existing callers while
     # retaining an explicit cleanup hook for the worker-owned sessions.

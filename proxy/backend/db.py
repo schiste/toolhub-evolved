@@ -12,7 +12,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import TypeVar
 
-from sqlalchemy import Engine, create_engine, inspect, text
+from sqlalchemy import Connection, Engine, create_engine, inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -682,7 +682,6 @@ def advisory_lock(name: str, *, timeout_seconds: int = 0) -> Iterator[bool]:
         yield True
         return
     connection = engine().connect()
-    acquired = False
     try:
         acquired = (
             connection.scalar(
@@ -691,18 +690,26 @@ def advisory_lock(name: str, *, timeout_seconds: int = 0) -> Iterator[bool]:
             )
             == 1
         )
-        yield acquired
-    finally:
         try:
+            yield acquired
+        finally:
             if acquired:
-                connection.scalar(text("SELECT RELEASE_LOCK(:name)"), {"name": name})
-        except SQLAlchemyError:
-            # MariaDB releases connection-scoped locks automatically when an
-            # idle connection is reset. A failed explicit release after a
-            # successful long-running job must not turn that job into a
-            # reported failure.
-            connection.invalidate()
+                _release_advisory_lock(connection, name)
+    finally:
         connection.close()
+
+
+def _release_advisory_lock(connection: Connection, name: str) -> None:
+    try:
+        connection.scalar(text("SELECT RELEASE_LOCK(:name)"), {"name": name})
+    except SQLAlchemyError:
+        # MariaDB releases connection-scoped locks when an idle connection
+        # resets. A failed explicit release must not fail a successful job.
+        connection.invalidate()
+    except BaseException:
+        # Never return a potentially locked connection to the pool.
+        connection.invalidate()
+        raise
 
 
 def advisory_lock_holder(name: str) -> int | None:

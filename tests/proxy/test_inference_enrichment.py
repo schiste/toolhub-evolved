@@ -24,6 +24,7 @@ fixture written to match the current prompt.
 import string
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 from datetime import timedelta
 from pathlib import Path
@@ -949,6 +950,36 @@ def test_liftwing_caller_exposes_cleanup_for_worker_owned_sessions(_liftwing):
     assert callable(ask.close)
     ask.close()
     assert session.closed is True
+
+
+def test_cleanup_attempts_every_owned_session_once_even_when_the_first_close_fails(_liftwing, monkeypatch):
+    ask = enrichment.liftwing_caller()
+    barrier = threading.Barrier(3, timeout=10)
+    closed = []
+
+    def call():
+        barrier.wait()
+        ask({"messages": []})
+
+    def close(session):
+        closed.append(session)
+        if len(closed) == 1:
+            raise OSError("close failed")
+
+    monkeypatch.setattr(_FakeSession, "close", close)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        futures = [pool.submit(call) for _ in range(3)]
+        for future in futures:
+            future.result()
+    owned = set(_FakeSession.opened)
+    assert len(owned) == 3
+    unowned = _FakeSession()
+    with pytest.raises(OSError, match="close failed"):
+        ask.close()
+    ask.close()
+    assert len(closed) == len(owned)
+    assert set(closed) == owned
+    assert unowned not in closed
 
 
 def test_sweep_cleans_up_when_a_worker_session_has_no_callable_close(_liftwing, monkeypatch):

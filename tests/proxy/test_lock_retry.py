@@ -76,3 +76,46 @@ def test_an_error_that_is_not_a_lock_conflict_is_raised_immediately():
         db.run_with_lock_retry(work, sleep=lambda _s: None)
     # Retrying a constraint violation would just repeat it.
     assert len(attempts) == 1
+
+
+@pytest.mark.parametrize(
+    ("fault", "expected_calls"),
+    [
+        ("acquire", ["acquire", "close"]),
+        ("body", ["acquire", "release", "close"]),
+        ("release", ["acquire", "release", "invalidate", "close"]),
+        ("invalidate", ["acquire", "release", "invalidate", "close"]),
+    ],
+)
+def test_advisory_lock_always_closes_its_connection(monkeypatch, fault, expected_calls):
+    from types import SimpleNamespace
+
+    from sqlalchemy.exc import SQLAlchemyError
+
+    calls = []
+
+    class Connection:
+        def scalar(self, query, _params):
+            operation = "acquire" if "GET_LOCK" in str(query) else "release"
+            calls.append(operation)
+            if operation == fault:
+                raise RuntimeError(fault)
+            if operation == "release" and fault == "invalidate":
+                raise SQLAlchemyError("idle connection reset")
+            return 1
+
+        def invalidate(self):
+            calls.append("invalidate")
+            if fault == "invalidate":
+                raise RuntimeError(fault)
+
+        def close(self):
+            calls.append("close")
+
+    engine = SimpleNamespace(dialect=SimpleNamespace(name="mariadb"), connect=Connection)
+    monkeypatch.setattr(db, "engine", lambda: engine)
+    with pytest.raises(RuntimeError, match=fault), db.advisory_lock("test-lock") as acquired:
+        assert acquired
+        if fault == "body":
+            raise RuntimeError(fault)
+    assert calls == expected_calls
