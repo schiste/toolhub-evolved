@@ -1358,11 +1358,15 @@ def test_display_attributions_batch_in_order_and_keep_original_dates(configured_
     monkeypatch.setattr(migrate, "BACKFILL_CHUNK", 2)
     first = utcnow() - timedelta(days=7)
     next_day = first + timedelta(days=1)
-    key = dict(tool_name="one", source="source", method="method", relationship_type="author")
+    relationship = dict(tool_name="one", source="source", method="method", relationship_type="author")
     with db.session_scope() as s:
         s.add(
             UnresolvedAttributionEvidence(
-                **key, normalized_label="strasse", evidence_key="existing", first_seen_at=first, created_at=first
+                **relationship,
+                normalized_label="strasse",
+                evidence_key="existing",
+                first_seen_at=first,
+                created_at=first,
             )
         )
         for index, evidence_key in enumerate(["existing", "new", "other", "new", "existing"]):
@@ -1372,7 +1376,7 @@ def test_display_attributions_batch_in_order_and_keep_original_dates(configured_
             observed = next_day + timedelta(minutes=index)
             s.add(
                 ToolRelationshipEvidence(
-                    **key,
+                    **relationship,
                     evidence_key=evidence_key,
                     person_id=person.id,
                     observed_name=f"Label {index}",

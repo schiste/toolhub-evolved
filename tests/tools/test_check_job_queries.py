@@ -13,6 +13,7 @@ from tools.check_job_queries import violations
 @pytest.mark.parametrize(
     ("filename", "stage", "body"),
     [
+        ("crawl", "_store_feed", "for name in accepted: s.execute(query(name))"),
         ("crawl", "_ingest_items", "for item in items: s.execute(select(ToolRecord))"),
         ("crawl", "_run_crawl_with_session", "for key in targets: s.get(CrawlerUrl, key)"),
         ("toolforge_account_sync", "_replace_generation", "for row in rows:\n        for key in row: session.get(M, key)"),
