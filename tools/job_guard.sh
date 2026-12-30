@@ -133,77 +133,41 @@ LOCK_DIR="$STATE_DIR/.$JOB_NAME.lock"
 RUN_FILE="$STATE_DIR/.$JOB_NAME.run"
 mkdir -p "$STATE_DIR"
 
-lock_age_seconds() {
-	lock_started="$(stat -c %Y "$LOCK_DIR" 2>/dev/null || stat -f %m "$LOCK_DIR" 2>/dev/null || echo '')"
-	[ -n "$lock_started" ] || return 1
-	echo $(($(date +%s) - lock_started))
-}
-
-if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-	reclaimed=0
-	if [ "$STALE_AFTER" -gt 0 ] && lock_age="$(lock_age_seconds)" && [ "$lock_age" -ge "$STALE_AFTER" ]; then
-		# Abandoned, not overlapping: stderr so the failure mail reports that a
-		# previous run died without releasing its lock.
-		echo "job-guard: reclaiming $JOB_NAME lock abandoned ${lock_age}s ago" >&2
-		rmdir "$LOCK_DIR" 2>/dev/null || true
-		mkdir "$LOCK_DIR" 2>/dev/null && reclaimed=1
-	fi
-	if [ "$reclaimed" -eq 0 ]; then
-		# stdout, not stderr: a skipped overlap is a deliberate non-run with a
-		# zero exit, like --reset and the disabled branch below. Minute-scheduled
-		# jobs overlap routinely, and routing that to <job>.err buries real
-		# failures.
-		printf '%s\n' "job-guard: another $JOB_NAME invocation is already running; skipping"
-		exit 0
-	fi
-fi
+# Build a non-empty lock before publishing it. A same-filesystem rename
+# cannot replace a non-empty directory, even if every contender read the
+# same old timestamp. Never remove a lock based on its shared name alone.
+CANDIDATE="$(mktemp -d "$STATE_DIR/.$JOB_NAME.claim.XXXXXXXXXXXX")"
+token="owner.${CANDIDATE##*.}"
+OWNER="$LOCK_DIR/$token"
+SUMMARY_FILE="$OWNER/$JOB_NAME.summary.json"
 child=""
 heartbeat=""
-# Touch the lock while this run works, so its age means "silent since" rather
-# than "started at". Backgrounded rather than woven into the child's own loop
-# because the guard wraps arbitrary commands and cannot ask them to check in.
-# It exits on its own if the lock disappears, so a reclaimed owner stops
-# refreshing a directory that now belongs to somebody else.
-if [ "$STALE_AFTER" -gt 0 ] && [ "$HEARTBEAT_SECONDS" -gt 0 ]; then
-	# Wait for the timer as an asynchronous child so a shutdown trap can stop
-	# and reap it without leaving a timer running after the job exits.
-	(
-		stop_requested=0
-		timer_pid=""
-		stop_heartbeat() {
-			stop_requested=1
-			if [ -n "$timer_pid" ]; then
-				kill "$timer_pid" 2>/dev/null || true
-				wait "$timer_pid" 2>/dev/null || true
-				exit 0
-			fi
-		}
-		trap stop_heartbeat HUP INT TERM
-		while [ "$stop_requested" -eq 0 ]; do
-			sleep "$HEARTBEAT_SECONDS" &
-			timer_pid=$!
-			[ "$stop_requested" -eq 0 ] || stop_heartbeat
-			wait "$timer_pid" || exit 0
-			timer_pid=""
-			# -c so this can only ever update an existing directory. A plain
-			# touch would recreate a reclaimed lock as a *file*, which mkdir can
-			# never take again -- the job would be locked out permanently by the
-			# very thing meant to keep it running.
-			touch -c "$LOCK_DIR" 2>/dev/null || exit 0
-			[ -d "$LOCK_DIR" ] || exit 0
-		done
-	) >/dev/null 2>&1 </dev/null &
-	heartbeat=$!
-fi
+
+discard_owner() {
+	# Only remove files this guard can have created, never a successor's.
+	rm -f "$1/$JOB_NAME.summary.json" "$1/state" "$1/run" "$1/legacy"
+	rmdir "$1" 2>/dev/null
+}
+
 cleanup() {
-	# Stop the heartbeat before releasing, or it can recreate the directory it
-	# was touching a moment after rmdir and lock the job out for good.
 	if [ -n "$heartbeat" ]; then
 		kill "$heartbeat" 2>/dev/null || true
 		wait "$heartbeat" 2>/dev/null || true
 	fi
-	rm -f "$RUN_FILE"
-	rmdir "$LOCK_DIR" 2>/dev/null || true
+	if [ -d "$OWNER" ]; then
+		# The destination disappears on reclaim. A late cleanup therefore
+		# cannot remove the public marker belonging to a newer invocation.
+		mv -T "$RUN_FILE" "$OWNER/run" 2>/dev/null || true
+		rmdir "$LOCK_DIR/pulse.$token."* 2>/dev/null || true
+		if discard_owner "$OWNER"; then
+			rmdir "$LOCK_DIR" 2>/dev/null || true
+		fi
+	fi
+	if [ -d "$CANDIDATE" ]; then
+		rmdir "$CANDIDATE/pulse.$token.0" 2>/dev/null || true
+		rmdir "$CANDIDATE/$token" 2>/dev/null || true
+		rmdir "$CANDIDATE" 2>/dev/null || true
+	fi
 }
 terminated() {
 	# The platform stops a job by signalling this shell and killing the pod a
@@ -224,8 +188,83 @@ trap 'terminated 1' HUP
 trap 'terminated 2' INT
 trap 'terminated 15' TERM
 
+reclaim() {
+	[ "$STALE_AFTER" -gt 0 ] || return 1
+	# Capture the generation before reading the age. If a heartbeat or a
+	# successor raced the observation, only this generation can be moved.
+	set -- "$LOCK_DIR"/owner.*
+	[ "$#" -eq 1 ] || return 1
+	observed="$1"
+	# A heartbeat renames this empty directory. Removing the version we
+	# observed is a compare-and-swap against a concurrent heartbeat.
+	set -- "$LOCK_DIR/pulse.${observed##*/}."*
+	[ "$#" -eq 1 ] || return 1
+	pulse="$1"
+	lock_started="$(stat -c %Y "$LOCK_DIR" 2>/dev/null || stat -f %m "$LOCK_DIR" 2>/dev/null || echo '')"
+	[ -n "$lock_started" ] || return 1
+	lock_age=$(($(date +%s) - lock_started))
+	[ "$lock_age" -ge "$STALE_AFTER" ] || return 1
+	if [ -d "$observed" ]; then
+		# No pulse means a previous reclaimer died before moving the owner.
+		if [ "$pulse" != "$LOCK_DIR/pulse.${observed##*/}.*" ]; then
+			rmdir "$pulse" 2>/dev/null || return 1
+		fi
+		mv -T "$observed" "$CANDIDATE.expired" 2>/dev/null || return 1
+		discard_owner "$CANDIDATE.expired" || true
+	else
+		# An empty legacy lock, or a guard killed during release. rmdir
+		# refuses to remove any newly published, non-empty replacement.
+		rmdir "$LOCK_DIR" 2>/dev/null || return 1
+	fi
+	echo "job-guard: reclaiming $JOB_NAME lock abandoned ${lock_age}s ago" >&2
+}
+
+mkdir "$CANDIDATE/$token" "$CANDIDATE/pulse.$token.0"
+if { [ -d "$LOCK_DIR" ] && ! reclaim; } || ! mv -T "$CANDIDATE" "$LOCK_DIR" 2>/dev/null; then
+	printf '%s\n' "job-guard: another $JOB_NAME invocation is already running; skipping"
+	exit 0
+fi
+# Retire markers from a killed predecessor under the new owner's path.
+if [ -f "$RUN_FILE" ]; then mv -T "$RUN_FILE" "$OWNER/run"; fi
+
+# Touch the lock while this run works, so its age means "silent since" rather
+# than "started at". Backgrounded rather than woven into the child's own loop
+# because the guard wraps arbitrary commands and cannot ask them to check in.
+# It exits on its own if the lock disappears, so a reclaimed owner stops
+# refreshing a directory that now belongs to somebody else.
+if [ "$STALE_AFTER" -gt 0 ] && [ "$HEARTBEAT_SECONDS" -gt 0 ]; then
+	# Wait for the timer as an asynchronous child so a shutdown trap can stop
+	# and reap it without leaving a timer running after the job exits.
+	(
+		tick=0
+		stop_requested=0
+		timer_pid=""
+		stop_heartbeat() {
+			stop_requested=1
+			if [ -n "$timer_pid" ]; then
+				kill "$timer_pid" 2>/dev/null || true
+				wait "$timer_pid" 2>/dev/null || true
+				exit 0
+			fi
+		}
+		trap stop_heartbeat HUP INT TERM
+		while [ "$stop_requested" -eq 0 ]; do
+			sleep "$HEARTBEAT_SECONDS" &
+			timer_pid=$!
+			[ "$stop_requested" -eq 0 ] || stop_heartbeat
+			wait "$timer_pid" || exit 0
+			timer_pid=""
+			# Rename our generation only. This advances the public lock's
+			# mtime for /workers without ever touching a replacement lock.
+			next=$((tick + 1))
+			mv -T "$LOCK_DIR/pulse.$token.$tick" "$LOCK_DIR/pulse.$token.$next" 2>/dev/null || exit 0
+			tick=$next
+		done
+	) >/dev/null 2>&1 </dev/null &
+	heartbeat=$!
+fi
 if [ "$RESET" -eq 1 ]; then
-	rm -f "$STATE_FILE"
+	if [ -f "$STATE_FILE" ]; then mv -T "$STATE_FILE" "$OWNER/state"; fi
 	echo "job-guard: reset $JOB_NAME"
 	exit 0
 fi
@@ -255,18 +294,15 @@ if [ "$NO_BREAKER" -eq 0 ] && { [ "$disabled" -eq 1 ] || [ "$failure_streak" -ge
 fi
 
 [ "$#" -gt 0 ] || { echo "job-guard: missing child command" >&2; exit 2; }
-# Where the child leaves the summary it printed, for the recorder below to
-# attach to the run row. The child knows what work it did but cannot write the
-# row -- only this guard can tell a run that finished from one that was killed
-# without a word -- so the two halves meet in a file. Removed before the child
-# starts rather than matched by timestamp afterwards: the lock above already
-# guarantees one run of this job at a time, so anything present when the child
-# exits was written by that child.
-SUMMARY_FILE="$STATE_DIR/$JOB_NAME.summary.json"
-rm -f "$SUMMARY_FILE"
+# Keep each summary in its owner's directory. The old shared path may
+# still exist after upgrading from an earlier guard.
+if [ -f "$STATE_DIR/$JOB_NAME.summary.json" ]; then
+	mv -T "$STATE_DIR/$JOB_NAME.summary.json" "$OWNER/legacy"
+fi
 export TOOLHUB_JOB_SUMMARY_FILE="$SUMMARY_FILE"
 run_started="$(date +%s)"
-printf '%s\n' "$run_started" > "$RUN_FILE"
+printf '%s\n' "$run_started" > "$OWNER/run"
+mv -T "$OWNER/run" "$RUN_FILE"
 set +e
 # Started in the background and waited for, not run in the foreground. A shell
 # waiting on a foreground command defers a trapped signal until that command
@@ -297,6 +333,10 @@ if [ "$status" -eq 75 ]; then
 	exit 0
 fi
 
+# A child may outlive its lease. It must not publish the successor's
+# summary or replace the breaker state after another invocation took over.
+[ -d "$OWNER" ] || exit "$status"
+
 # Publish the run so /workers can show it. Best effort in every direction: a
 # missing recorder or an unreachable database must never turn a healthy job
 # into a failed one, which is why the exit status is captured above and
@@ -312,7 +352,7 @@ if [ -n "${TOOLHUB_DB_URL:-}" ] && [ -x "${TOOLHUB_JOB_RUN_PYTHON:-$HOME/www/pyt
 fi
 rm -f "$SUMMARY_FILE"
 
-tmp="$STATE_FILE.$$"
+tmp="$OWNER/state"
 if [ "$status" -eq 0 ]; then
 	cat > "$tmp" <<EOF
 failure_streak=0
@@ -320,7 +360,7 @@ disabled=0
 last_exit=0
 last_failure_at=0
 EOF
-	mv "$tmp" "$STATE_FILE"
+	mv -T "$OWNER/state" "$STATE_FILE"
 	exit 0
 fi
 
@@ -335,7 +375,7 @@ disabled=$disabled
 last_exit=$status
 last_failure_at=$run_finished
 EOF
-mv "$tmp" "$STATE_FILE"
+mv -T "$OWNER/state" "$STATE_FILE"
 if [ "$disabled" -eq 1 ]; then
 	echo "job-guard: $JOB_NAME reached $failure_streak consecutive failures and is now disabled" >&2
 fi

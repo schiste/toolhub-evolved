@@ -458,7 +458,7 @@ def test_the_heartbeat_never_leaves_the_lock_behind_as_a_file(tmp_path):
     lock = tmp_path / "guard" / ".example.lock"
     result = subprocess.run(
         ["sh", str(GUARD), "--job-name", "example", "--stale-after", "2", "--",
-         "sh", "-c", f"rmdir {lock}; sleep 4"],
+         "sh", "-c", 'mv "$1" "$1.retired" && sleep 4', "sh", str(lock)],
         cwd=ROOT,
         env=_guard_env(tmp_path),
         capture_output=True,
@@ -466,4 +466,4 @@ def test_the_heartbeat_never_leaves_the_lock_behind_as_a_file(tmp_path):
         check=False,
     )
     assert result.returncode == 0
-    assert not lock.is_file(), "the heartbeat recreated the lock as a file"
+    assert not lock.exists(), "the heartbeat recreated a reclaimed lock"
