@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import js from "@eslint/js";
+import tseslint from "typescript-eslint";
 import globals from "globals";
 // eslint-plugin-import-x: the maintained fork of eslint-plugin-import, used
 // because upstream eslint-plugin-import has no ESLint 10 peer support yet. Same
@@ -218,6 +219,15 @@ const importRules = {
 };
 
 export default [
+	{
+		files: ["public_html/**/*.js"],
+		plugins: { "@typescript-eslint": tseslint.plugin },
+		languageOptions: {
+			parser: tseslint.parser,
+			parserOptions: { project: "./jsconfig.json", tsconfigRootDir: import.meta.dirname }
+		},
+		rules: { "@typescript-eslint/no-unnecessary-condition": "error" }
+	},
 	{
 		ignores: [
 			"node_modules/**",

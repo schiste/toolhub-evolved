@@ -17,7 +17,7 @@ const eslint = new ESLint({ cwd: ROOT });
 
 // Import ESLint's configuration and plugins before checking individual paths.
 beforeAll(async () => {
-	await eslint.calculateConfigForFile("public_html/main.js");
+	await eslint.lintText("export {};", { filePath: "public_html/main.js" });
 }, 30_000);
 
 test("a broker worktree's copy of the app is not linted as if it were ours", async () => {
@@ -70,7 +70,7 @@ test("nothing git ignores is left for eslint to walk", async () => {
 });
 
 test("browser modules cannot consume deployment settings", async () => {
-	for (const filePath of ["public_html/main.js", "public_html/lib/core/api.js", "public_html/lib/atoms/view.js"]) {
+	for (const filePath of ["public_html/main.js", "public_html/lib/core/api.js", "public_html/lib/atoms/avatar.js"]) {
 		for (const source of [
 			"process.env.VALUE",
 			"import.meta.env.VALUE",
@@ -90,7 +90,7 @@ test("only the JSON adapter may decode untyped browser input", async () => {
 	for (const filePath of [
 		"public_html/main.js",
 		"public_html/lib/core/api.js",
-		"public_html/lib/atoms/view.js",
+		"public_html/lib/atoms/avatar.js",
 		"public_html/lib/core/json.js"
 	]) {
 		for (const source of ["JSON.parse('{}')", "JSON['parse']('{}')", "const parse = JSON.parse"]) {
@@ -102,4 +102,15 @@ test("only the JSON adapter may decode untyped browser input", async () => {
 			);
 		}
 	}
+});
+
+test("normalized arrays cannot be defaulted again", async () => {
+	const [result] = await eslint.lintText("const items = [1]; export const size = (items || []).length;", {
+		filePath: "public_html/lib/atoms/avatar.js"
+	});
+	assert.ok(
+		result.messages.some(
+			({ ruleId, severity }) => ruleId === "@typescript-eslint/no-unnecessary-condition" && severity === 2
+		)
+	);
 });
