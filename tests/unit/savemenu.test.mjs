@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "vitest";
 import { installStorage } from "./_storage-setup.mjs";
-import { saveToListControl } from "../../public_html/lib/molecules/savemenu.js";
+import { saveToListControl } from "../../public_html/lib/organisms/save-controls.js";
 import { icon } from "../../public_html/lib/atoms/icon.js";
 
 let store;

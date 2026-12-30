@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "vitest";
 import { installStorage } from "./_storage-setup.mjs";
-import { favBtn, syncFavButtons } from "../../public_html/lib/molecules/favbtn.js";
+import { syncFavButtons } from "../../public_html/lib/molecules/favbtn.js";
+import { favBtn } from "../../public_html/lib/organisms/save-controls.js";
 import { icon } from "../../public_html/lib/atoms/icon.js";
 
 let store;

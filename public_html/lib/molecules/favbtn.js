@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { $$, esc } from "../core/dom.js";
 import { t } from "../core/i18n.js";
-import { isFav } from "../core/store.js";
+
 import { icon } from "../atoms/icon.js";
 
 /**
  * @param {string} name
+ * @param {boolean} on
  * @param {{ label?: boolean; cls?: string }} [opts]
  * @returns {string}
  */
-export function favBtn(name, opts = {}) {
-	const on = isFav(name);
+export function renderFavoriteButton(name, on, opts = {}) {
 	const txt = opts.label
 		? `<span class="favbtn__t">${on ? t("favbtn.saved", "Saved") : t("favbtn.save", "Save")}</span>`
 		: "";
