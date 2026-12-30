@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard
+from typing import TYPE_CHECKING, NotRequired, TypedDict, TypeGuard, TypeVar
 from uuid import uuid4
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import NotNullable, func, or_, select
 
 from backend import paging, people_directory, people_policy, people_read, sync
 from backend.models import (
@@ -81,7 +82,7 @@ from backend.sync import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
 
     from sqlalchemy.orm import Session
     from sqlalchemy.sql import ColumnElement
@@ -1387,40 +1388,82 @@ def retire_tool_relationships(s: Session, tool_name: str) -> int:
     return len(relationships)
 
 
-def _contribution_dates(s: Session, user_id: int) -> list[datetime]:
-    """Return dates of public, substantive Evolved contributions only."""
+# Bound IN lists and keep label joins under SQLite's compound SELECT limit.
+QUERY_BATCH_SIZE = 250
+_Key = TypeVar("_Key")
+
+
+def query_batches(keys: list[_Key]) -> Iterator[list[_Key]]:
+    """Partition ordered lookup keys without changing their order."""
+    for start in range(0, len(keys), QUERY_BATCH_SIZE):
+        yield keys[start : start + QUERY_BATCH_SIZE]
+
+
+def _contribution_dates(s: Session, user_ids: list[int]) -> dict[int, list[datetime]]:
+    """Return dates of public, substantive Evolved contributions by user."""
     queries = (
-        select(ToolRecord.modified_at).where(
-            ToolRecord.user_id == user_id,
+        select(ToolRecord.user_id, ToolRecord.modified_at).where(
+            ToolRecord.user_id.in_(user_ids),
             ToolRecord.visibility == "public",
             ToolRecord.review_status == REVIEW_APPROVED,
             ToolRecord.deleted_at.is_(None),
         ),
-        select(CatalogCuration.modified_at).where(
-            CatalogCuration.created_by_user_id == user_id,
+        select(CatalogCuration.created_by_user_id, CatalogCuration.modified_at).where(
+            CatalogCuration.created_by_user_id.in_(user_ids),
             CatalogCuration.review_status == REVIEW_APPROVED,
             CatalogCuration.deleted_at.is_(None),
         ),
-        select(ToolOverlay.modified_at).where(
-            ToolOverlay.user_id == user_id,
+        select(ToolOverlay.user_id, ToolOverlay.modified_at).where(
+            ToolOverlay.user_id.in_(user_ids),
             ToolOverlay.review_status == REVIEW_APPROVED,
             ToolOverlay.deleted_at.is_(None),
         ),
-        select(SourceAnalysisReport.reviewed_at).where(
-            SourceAnalysisReport.user_id == user_id,
+        select(SourceAnalysisReport.user_id, SourceAnalysisReport.reviewed_at).where(
+            SourceAnalysisReport.user_id.in_(user_ids),
             SourceAnalysisReport.review_status == REVIEW_APPROVED,
         ),
-        select(ActivityRow.created_at).where(
-            ActivityRow.user_id == user_id,
+        select(ActivityRow.user_id, ActivityRow.created_at).where(
+            ActivityRow.user_id.in_(user_ids),
             ActivityRow.kind == "revisions",
             ActivityRow.official_status == SYNC_OFFICIAL,
             ActivityRow.object_type != "favorite",
         ),
     )
-    dates: list[datetime] = []
+    dates: dict[int, list[datetime]] = defaultdict(list)
     for query in queries:
-        dates.extend(value for (value,) in s.execute(query).all() if value is not None)
+        for user_id, value in s.execute(query):
+            if value is not None:
+                dates[user_id].append(value)
     return dates
+
+
+def _activity_inputs(
+    s: Session, ids: list[int], now: datetime
+) -> Iterator[tuple[int, PersonActivitySummary | None, list[ToolPersonRelationship], list[datetime]]]:
+    """Keep only one batch of public evidence in memory, in person-id order."""
+    for batch in query_batches(ids):
+        users = list(s.execute(select(User.id, NotNullable(User.person_id)).where(User.person_id.in_(batch))))
+        dates: dict[int, list[datetime]] = defaultdict(list)
+        for user_batch in query_batches(users):
+            by_user = _contribution_dates(s, [user.id for user in user_batch])
+            for user_id, person_id in user_batch:
+                dates[person_id].extend(by_user[user_id])
+
+        relationships: dict[int, list[ToolPersonRelationship]] = defaultdict(list)
+        for item in s.scalars(
+            select(ToolPersonRelationship).where(
+                ToolPersonRelationship.person_id.in_(batch),
+                ToolPersonRelationship.relationship_type.in_(PUBLIC_ROLES),
+                _current_relationship_clause(checked_at=now),
+            )
+        ):
+            relationships[item.person_id].append(item)
+        summaries = {
+            row.person_id: row
+            for row in s.scalars(select(PersonActivitySummary).where(PersonActivitySummary.person_id.in_(batch)))
+        }
+        for person_id in batch:
+            yield person_id, summaries.get(person_id), relationships[person_id], dates[person_id]
 
 
 def _activity_summary_values(
@@ -1467,19 +1510,8 @@ def refresh_activity_summaries(s: Session, *, person_ids: set[int] | None = None
     # deadlock cycle MySQL kept reporting. Withholding the writes lets them
     # flush together, in person_id order, after the reads are done.
     with s.no_autoflush:
-        for person_id in sorted(ids):
-            users = list(s.execute(select(User).where(User.person_id == person_id)).scalars())
-            dates = [date for user in users for date in _contribution_dates(s, user.id)]
-            relationships = list(
-                s.execute(
-                    select(ToolPersonRelationship).where(
-                        ToolPersonRelationship.person_id == person_id,
-                        ToolPersonRelationship.relationship_type.in_(PUBLIC_ROLES),
-                        _current_relationship_clause(checked_at=now),
-                    )
-                ).scalars()
-            )
-            row = s.get(PersonActivitySummary, person_id)
+        for person_id, existing, relationships, dates in _activity_inputs(s, sorted(ids), now):
+            row = existing
             if row is None:
                 row = PersonActivitySummary(person_id=person_id)
                 s.add(row)

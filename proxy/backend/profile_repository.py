@@ -79,24 +79,23 @@ def active_claims(session: Session, owner: ColumnElement[bool], names: list[str]
 
 
 def toolforge_accounts(session: Session, person_id: int) -> tuple[dict[str, str], dict[str, set[str]]]:
-    bindings = list(
+    developer_accounts = dict(
         session.execute(
-            select(PersonAccountBinding)
+            select(PersonAccountBinding.external_id, ToolforgeAccountProjection.uid)
+            .join(
+                ToolforgeAccountProjection,
+                ToolforgeAccountProjection.uid_number == PersonAccountBinding.external_id,
+            )
             .where(
                 PersonAccountBinding.person_id == person_id,
                 PersonAccountBinding.provider == "toolforge",
                 PersonAccountBinding.status == "verified",
                 PersonAccountBinding.revoked_at.is_(None),
+                ToolforgeAccountProjection.disabled.is_(False),
             )
             .order_by(PersonAccountBinding.external_id)
-        ).scalars()
+        ).all()
     )
-    developer_accounts = {
-        binding.external_id: account.uid
-        for binding in bindings
-        if (account := session.get(ToolforgeAccountProjection, binding.external_id)) is not None
-        and not account.disabled
-    }
     project_developers: dict[str, set[str]] = {}
     if developer_accounts:
         memberships = session.execute(

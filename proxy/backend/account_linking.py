@@ -68,25 +68,28 @@ def _person_for_user(session: Session, user: User):  # noqa: ANN202 - SQLAlchemy
     return people_index.link_user(session, user)
 
 
-def _toolforge_account_summary(session: Session, external_id: str) -> dict[str, object]:
-    account = session.get(ToolforgeAccountProjection, external_id)
-    if account is None:
-        return {}
-    tool_count = int(
-        session.scalar(
-            select(func.count())
-            .select_from(ToolforgeMembershipProjection)
-            .where(ToolforgeMembershipProjection.uid_number == external_id)
+def _toolforge_accounts(session: Session, external_ids: list[str]) -> dict[str, dict[str, object]]:
+    """Load each account and membership count once for both link-state lists."""
+    summaries: dict[str, dict[str, object]] = {}
+    for batch in people_index.query_batches(external_ids):
+        counts = dict(
+            session.execute(
+                select(ToolforgeMembershipProjection.uid_number, func.count())
+                .where(ToolforgeMembershipProjection.uid_number.in_(batch))
+                .group_by(ToolforgeMembershipProjection.uid_number)
+            ).all()
         )
-        or 0
-    )
-    return {
-        "username": account.developer_username,
-        "developerUsername": account.developer_username,
-        "shellUsername": account.uid,
-        "toolCount": tool_count,
-        "sshSignatureAvailable": account.ssh_key_count > 0,
-    }
+        for account in session.scalars(
+            select(ToolforgeAccountProjection).where(ToolforgeAccountProjection.uid_number.in_(batch))
+        ):
+            summaries[account.uid_number] = {
+                "username": account.developer_username,
+                "developerUsername": account.developer_username,
+                "shellUsername": account.uid,
+                "toolCount": counts.get(account.uid_number, 0),
+                "sshSignatureAvailable": account.ssh_key_count > 0,
+            }
+    return summaries
 
 
 def link_state(session: Session, user: User) -> dict[str, object]:
@@ -100,13 +103,13 @@ def link_state(session: Session, user: User) -> dict[str, object]:
             )
         ).scalars()
     )
+    accounts = _toolforge_accounts(
+        session, [row.external_id for row in rows if row.provider == identity_graph.PROVIDER_TOOLFORGE]
+    )
     bindings = []
+    candidates = []
     for row in rows:
-        provider_data = (
-            _toolforge_account_summary(session, row.external_id)
-            if row.provider == identity_graph.PROVIDER_TOOLFORGE
-            else {}
-        )
+        provider_data = accounts.get(row.external_id, {}) if row.provider == identity_graph.PROVIDER_TOOLFORGE else {}
         bindings.append(
             {
                 "provider": row.provider,
@@ -118,22 +121,14 @@ def link_state(session: Session, user: User) -> dict[str, object]:
                 **provider_data,
             }
         )
-    candidates = []
-    for row in rows:
-        if row.provider != identity_graph.PROVIDER_TOOLFORGE or row.status != identity_graph.STATUS_CANDIDATE:
-            continue
-        account = session.get(ToolforgeAccountProjection, row.external_id)
-        if account is not None:
+        if provider_data and row.status == identity_graph.STATUS_CANDIDATE:
             candidates.append(
                 {
-                    "provider": "toolforge",
-                    "externalId": account.uid_number,
-                    "username": account.developer_username,
-                    "developerUsername": account.developer_username,
-                    "shellUsername": account.uid,
+                    "provider": row.provider,
+                    "externalId": row.external_id,
                     "status": row.status,
                     "proofMethod": row.proof_method,
-                    **_toolforge_account_summary(session, account.uid_number),
+                    **provider_data,
                 }
             )
     return {

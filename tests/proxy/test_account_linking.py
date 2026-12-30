@@ -242,12 +242,12 @@ def test_account_link_routes_are_private_csrf_protected_and_return_challenges(mo
 
 
 # ---------------------------------------------------------------------------
-# _toolforge_account_summary / link_state edge cases
+# _toolforge_accounts / link_state edge cases
 
 
-def test_toolforge_account_summary_returns_empty_dict_for_missing_account():
+def test_toolforge_accounts_returns_empty_dict_for_missing_account():
     with db.session_scope() as session:
-        assert account_linking._toolforge_account_summary(session, "does-not-exist") == {}
+        assert account_linking._toolforge_accounts(session, ["does-not-exist"]) == {}
 
 
 def test_link_state_skips_candidate_row_with_missing_toolforge_account():
@@ -555,7 +555,7 @@ def test_concurrent_mismatches_consume_the_attempt_budget(tmp_path: Path) -> Non
     db.init_schema()
     uid = seed()
     with db.session_scope() as session:
-        started = account_linking.start_toolforge_challenge(session, session.get(User, uid), "alice-dev")
+        started = account_linking.start_toolforge_challenge(session, session.get_one(User, uid), "alice-dev")
         challenge_id = str(started["challengeId"])
 
     start = Barrier(10, timeout=30)
