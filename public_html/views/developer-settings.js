@@ -262,10 +262,10 @@ export function viewDeveloperSettings() {
 			setDeveloperResult(t("developerSettings.buildingPayload", "Building canonical payload..."));
 			try {
 				const data = await serverWrite("POST", "/v1/toolinfo/signing-payload/", { keyId, toolinfo });
-				setTextAreaValue("signature-canonical", data.canonicalPayload || "");
-				setTextAreaValue("signature-canonical-base64", data.canonicalPayloadBase64 || "");
-				setTextAreaValue("signature-metadata", JSON.stringify(data.signatureMetadata || {}, null, 2));
-				setTextAreaValue("signature-preview", JSON.stringify(data.signedToolinfoPreview || {}, null, 2));
+				setTextAreaValue("signature-canonical", data.canonicalPayload);
+				setTextAreaValue("signature-canonical-base64", data.canonicalPayloadBase64);
+				setTextAreaValue("signature-metadata", JSON.stringify(data.signatureMetadata, null, 2));
+				setTextAreaValue("signature-preview", JSON.stringify(data.signedToolinfoPreview, null, 2));
 				const output = $("[data-signature-output]");
 				if (output) output.hidden = false;
 				setDeveloperResult(t("developerSettings.payloadReady", "Canonical payload ready."), "ok");

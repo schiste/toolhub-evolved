@@ -44,7 +44,7 @@ function crawlerDateLabel(value) {
 /** @param {Array<{ start_date?: string, crawled_urls?: number, new_tools?: number, updated_tools?: number, total_tools?: number }>} runs */
 function crawlerGraph(runs) {
 	const points = runs
-		.filter((run) => run && (run.start_date || run.total_tools || run.new_tools || run.updated_tools))
+		.filter((run) => run.start_date || run.total_tools || run.new_tools || run.updated_tools)
 		.reverse();
 	const first = points[0];
 	const last = points.at(-1);
@@ -173,7 +173,7 @@ export function viewCrawler() {
 				.then((data) => {
 					const target = document.querySelector("[data-crawler-history-content]");
 					if (!target) return;
-					const runs = Array.isArray(data?.results) ? data.results.filter(isJsonRecord) : [];
+					const runs = Array.isArray(data.results) ? data.results.filter(isJsonRecord) : [];
 					target.innerHTML = crawlerContent(runs);
 					target.setAttribute("aria-busy", "false");
 				})

@@ -76,7 +76,7 @@ function claimHistory(claims) {
 	return `<div class="account-claims">${claims
 		.map(
 			(claim) => `<article class="account-claim">
-				<div><a href="${toolHref(claim.toolName)}"><strong>${esc(claim.toolName)}</strong></a><p>${esc(relationshipLabel(claim.requestedRelationship || ""))} · ${esc(claimMethodLabel(claim.verificationMethod || ""))}</p></div>
+				<div><a href="${toolHref(claim.toolName)}"><strong>${esc(claim.toolName)}</strong></a><p>${esc(relationshipLabel(claim.requestedRelationship))} · ${esc(claimMethodLabel(claim.verificationMethod))}</p></div>
 				<span class="claim-status claim-status--${esc(claim.verificationStatus || "unverified")}">${esc(claimStatusLabel(claim.verificationStatus || "unverified"))}</span>
 			</article>`
 		)
@@ -318,7 +318,7 @@ export function viewAccountSettings() {
 							const command = /** @type {HTMLTextAreaElement | null} */ (
 								challengeNode.querySelector("[data-account-link-command]")
 							)?.value;
-							if (command && navigator.clipboard) await navigator.clipboard.writeText(command);
+							if (command && "clipboard" in navigator) await navigator.clipboard.writeText(command);
 						});
 						const verifyForm = /** @type {HTMLFormElement | null} */ (
 							challengeNode.querySelector("[data-account-link-verify]")
