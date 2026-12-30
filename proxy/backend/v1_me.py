@@ -3,17 +3,19 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from flask import Blueprint, Response, jsonify
-from sqlalchemy import select
 
 from backend import (
     authz,
     canonical_tools,
     catalog_projection,
     db,
+    login_repository,
     people_index,
+    profile_repository,
     tool_summaries,
     toolinfo_discovery,
     toolinfo_sources,
@@ -22,27 +24,15 @@ from backend import (
     wikimedia_urls,
 )
 from backend import v1_common as common
-from backend.models import (
-    CanonicalToolCache,
-    CatalogCuration,
-    CatalogToolProjection,
-    PersonAccountBinding,
-    PersonProfile,
-    ToolAuthorClaim,
-    ToolforgeAccountProjection,
-    ToolforgeMembershipProjection,
-    ToolPersonRelationship,
-    User,
-    UserScriptDirectoryEntry,
-    utcnow,
-)
 from backend.request_body import json_object
 from backend.security import current_user_id, login_required, write_guard
 from backend.sync import (
     AUTHOR_CLAIM_AUTHOR_DISPLAY_NAME,
     AUTHOR_CLAIM_TOOLFORGE_MAINTAINER,
-    SOURCE_WIKI_USERSCRIPT,
 )
+
+if TYPE_CHECKING:
+    from backend.models import ToolPersonRelationship, User
 
 v1_me_bp = Blueprint("v1_me", __name__)
 
@@ -57,16 +47,7 @@ def v1_me_claims() -> Response:
     assert uid is not None  # noqa: S101 - login_required guarantees a session
     user = common.require_policy_or_abort(authz.ACTION_PRIVATE_READ, authz.Resource(owner_user_id=uid))
     with db.session_scope() as session:
-        rows = list(
-            session.execute(
-                select(ToolAuthorClaim)
-                .where(
-                    common.author_claim_owned_by(user),
-                    ToolAuthorClaim.requested_relationship.in_(people_index.PUBLIC_ROLES),
-                )
-                .order_by(ToolAuthorClaim.updated_at.desc(), ToolAuthorClaim.id.desc())
-            ).scalars()
-        )
+        rows = profile_repository.account_claims(session, common.author_claim_owned_by(user))
         return jsonify({"claims": [common.claim_payload(row) for row in rows]})
 
 
@@ -91,7 +72,7 @@ def _relationship_claim(relationship: ToolPersonRelationship) -> dict[str, objec
 def _canonical_account_tools(user: User) -> dict[str, object]:
     """Return exactly the relationship graph used by public person profiles."""
     with db.session_scope() as session:
-        stored_user = session.get(User, user.id)
+        stored_user = login_repository.session_user(session, user.id)
         if stored_user is None:
             return {
                 "username": user.username,
@@ -102,34 +83,10 @@ def _canonical_account_tools(user: User) -> dict[str, object]:
                 "errors": [],
             }
         person = people_index.link_user(session, stored_user)
-        relationships = list(
-            session.execute(
-                select(ToolPersonRelationship)
-                .where(
-                    ToolPersonRelationship.person_id == person.id,
-                    ToolPersonRelationship.relationship_type.in_(people_index.PUBLIC_ROLES),
-                )
-                .order_by(ToolPersonRelationship.tool_name, ToolPersonRelationship.relationship_type)
-            ).scalars()
-        )
+        relationships = profile_repository.person_relationships(session, person.id)
         names = sorted({row.tool_name for row in relationships})
-        records = {
-            row.tool_name: row.record
-            for row in session.execute(
-                select(CanonicalToolCache).where(CanonicalToolCache.tool_name.in_(names or {""}))
-            ).scalars()
-            if isinstance(row.record, dict)
-        }
-        stored_claims = list(
-            session.execute(
-                select(ToolAuthorClaim).where(
-                    common.author_claim_owned_by(stored_user),
-                    ToolAuthorClaim.revoked_at.is_(None),
-                    ToolAuthorClaim.tool_name.in_(names or {""}),
-                    ToolAuthorClaim.requested_relationship.in_(people_index.PUBLIC_ROLES),
-                )
-            ).scalars()
-        )
+        records = profile_repository.canonical_records(session, names)
+        stored_claims = profile_repository.active_claims(session, common.author_claim_owned_by(stored_user), names)
         claims_by_tool: dict[str, list[dict[str, object]]] = {}
         for claim in stored_claims:
             claims_by_tool.setdefault(claim.tool_name, []).append(common.claim_payload(claim))
@@ -141,33 +98,7 @@ def _canonical_account_tools(user: User) -> dict[str, object]:
         sources = toolinfo_sources.sources_for_tools(names)
         verified: list[dict[str, object]] = []
         possible: list[dict[str, object]] = []
-        bindings = list(
-            session.execute(
-                select(PersonAccountBinding)
-                .where(
-                    PersonAccountBinding.person_id == person.id,
-                    PersonAccountBinding.provider == "toolforge",
-                    PersonAccountBinding.status == "verified",
-                    PersonAccountBinding.revoked_at.is_(None),
-                )
-                .order_by(PersonAccountBinding.external_id)
-            ).scalars()
-        )
-        developer_accounts = {
-            binding.external_id: account.uid
-            for binding in bindings
-            if (account := session.get(ToolforgeAccountProjection, binding.external_id)) is not None
-            and not account.disabled
-        }
-        project_developers: dict[str, set[str]] = {}
-        if developer_accounts:
-            memberships = session.execute(
-                select(ToolforgeMembershipProjection.uid_number, ToolforgeMembershipProjection.tool_name)
-                .where(ToolforgeMembershipProjection.uid_number.in_(developer_accounts))
-                .order_by(ToolforgeMembershipProjection.tool_name, ToolforgeMembershipProjection.uid_number)
-            ).all()
-            for uid_number, project_name in memberships:
-                project_developers.setdefault(project_name, set()).add(developer_accounts[uid_number])
+        developer_accounts, project_developers = profile_repository.toolforge_accounts(session, person.id)
         toolforge_projects = [
             {"name": project_name, "developerUsernames": sorted(usernames, key=str.casefold)}
             for project_name, usernames in sorted(project_developers.items(), key=lambda item: item[0].casefold())
@@ -269,14 +200,7 @@ def v1_me_wiki_user_scripts() -> Response:
     usernames = _mediawiki_username_spellings(user.username)
 
     with db.session_scope() as session:
-        directory_rows = list(
-            session.execute(
-                select(UserScriptDirectoryEntry)
-                .where(UserScriptDirectoryEntry.owner.in_(usernames or {""}))
-                .order_by(UserScriptDirectoryEntry.wiki, UserScriptDirectoryEntry.title)
-                .limit(MAX_ME_WIKI_USER_SCRIPTS + 1)
-            ).scalars()
-        )
+        directory_rows = profile_repository.owned_scripts(session, usernames, MAX_ME_WIKI_USER_SCRIPTS + 1)
         directory_truncated = len(directory_rows) > MAX_ME_WIKI_USER_SCRIPTS
         directory_rows = directory_rows[:MAX_ME_WIKI_USER_SCRIPTS]
         candidate_entries = {
@@ -284,38 +208,13 @@ def v1_me_wiki_user_scripts() -> Response:
             for entry in directory_rows
             if (name := userscript_toolinfo.tool_name(entry.wiki, entry.owner, entry.basename))
         }
-        history_names = list(
-            session.execute(
-                select(CatalogCuration.tool_name)
-                .where(
-                    CatalogCuration.created_by_user_id == user.id,
-                    CatalogCuration.edit_kind == wiki_user_script_edits.OWNER_EDIT_KIND,
-                )
-                .distinct()
-                .order_by(CatalogCuration.tool_name)
-                .limit(MAX_ME_WIKI_USER_SCRIPTS + 1)
-            ).scalars()
-        )
+        history_names = profile_repository.edited_script_names(session, user.id, MAX_ME_WIKI_USER_SCRIPTS + 1)
         history_truncated = len(history_names) > MAX_ME_WIKI_USER_SCRIPTS
         history_names = history_names[:MAX_ME_WIKI_USER_SCRIPTS]
         names = sorted(set(candidate_entries) | set(history_names))
         truncated = directory_truncated or history_truncated or len(names) > MAX_ME_WIKI_USER_SCRIPTS
         names = names[:MAX_ME_WIKI_USER_SCRIPTS]
-        canonical_by_name = {
-            row.tool_name: row
-            for row in session.execute(
-                select(CanonicalToolCache).where(
-                    CanonicalToolCache.tool_name.in_(names or {""}),
-                    CanonicalToolCache.source == SOURCE_WIKI_USERSCRIPT,
-                )
-            ).scalars()
-        }
-        projection_by_name = {
-            row.tool_name: row
-            for row in session.execute(
-                select(CatalogToolProjection).where(CatalogToolProjection.tool_name.in_(names or {""}))
-            ).scalars()
-        }
+        canonical_by_name, projection_by_name = profile_repository.script_records(session, names)
         entries: list[dict[str, object]] = []
         for name in names:
             canonical = canonical_by_name.get(name)
@@ -403,11 +302,13 @@ def v1_me_profile_get() -> Response:
     uid = current_user_id()
     assert uid is not None  # noqa: S101 - login_required guarantees a session
     with db.session_scope() as session:
-        user = session.get(User, uid)
+        user = login_repository.session_user(session, uid)
         if user is None:
             return common.deny(common.HTTP_UNAUTHORIZED, "sign in required")
         person = people_index.link_user(session, user)
-        return jsonify({"profile": common.profile_payload(session.get(PersonProfile, person.id), person)})
+        return jsonify(
+            {"profile": common.profile_payload(profile_repository.profile_for_person(session, person.id), person)}
+        )
 
 
 @v1_me_bp.route("/v1/me/profile/", methods=["PUT"])
@@ -417,25 +318,24 @@ def v1_me_profile_put() -> Response:
     uid = current_user_id()
     assert uid is not None  # noqa: S101 - write_guard guarantees a session
     with db.session_scope() as session:
-        user = session.get(User, uid)
+        user = login_repository.session_user(session, uid)
         if user is None:
             return common.deny(common.HTTP_UNAUTHORIZED, "sign in required")
         person = people_index.link_user(session, user)
-        profile = session.get(PersonProfile, person.id)
+        profile = profile_repository.profile_for_person(session, person.id)
         payload = json_object()
         if payload is None:
             return common.bad("JSON object required")
-        if profile is None:
-            profile = PersonProfile(person_id=person.id)
-            session.add(profile)
-        profile.bio = str(payload.get("bio") or "").strip()[:2000]
-        profile.avatar_url = _profile_url(payload.get("avatarUrl"))
-        profile.website_url = _profile_url(payload.get("websiteUrl"))
-        profile.location = str(payload.get("location") or "").strip()[:255]
         raw_links = payload.get("links")
         links = raw_links if isinstance(raw_links, list) else []
-        profile.links = [url for value in links[:10] if (url := _profile_url(value))]
-        profile.visibility = "private" if payload.get("visibility") == "private" else "public"
-        profile.updated_at = utcnow()
+        fields = profile_repository.ProfileUpdate(
+            bio=str(payload.get("bio") or "").strip()[:2000],
+            avatar_url=_profile_url(payload.get("avatarUrl")),
+            website_url=_profile_url(payload.get("websiteUrl")),
+            location=str(payload.get("location") or "").strip()[:255],
+            links=[url for value in links[:10] if (url := _profile_url(value))],
+            visibility="private" if payload.get("visibility") == "private" else "public",
+        )
+        profile = profile_repository.replace_profile(session, person.id, profile, fields)
         session.flush()
         return jsonify({"profile": common.profile_payload(profile, person)})

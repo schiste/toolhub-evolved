@@ -3,8 +3,7 @@
 
 from flask import Blueprint, Response, jsonify
 
-from backend import account_linking, db, identity_graph
-from backend.models import User
+from backend import account_linking, db, identity_graph, login_repository
 from backend.request_body import json_object
 from backend.security import current_user_id, login_required, write_guard
 
@@ -35,7 +34,7 @@ def account_links_get() -> Response:
     if error is not None:
         return error
     with db.session_scope() as session:
-        user = session.get(User, user_id)
+        user = login_repository.session_user(session, user_id)
         if user is None:
             return _bad_link(account_linking.AccountLinkError("sign in required"))
         response = jsonify(account_linking.link_state(session, user))
@@ -55,7 +54,7 @@ def account_link_challenge_create() -> Response:
         return _bad_link(account_linking.AccountLinkError("JSON object required"))
     try:
         with db.session_scope() as session:
-            user = session.get(User, user_id)
+            user = login_repository.session_user(session, user_id)
             if user is None:
                 return _bad_link(account_linking.AccountLinkError("sign in required"))
             try:
@@ -82,7 +81,7 @@ def account_link_challenge_verify() -> Response:
         return _bad_link(account_linking.AccountLinkError("JSON object required"))
     try:
         with db.session_scope() as session:
-            user = session.get(User, user_id)
+            user = login_repository.session_user(session, user_id)
             if user is None:
                 return _bad_link(account_linking.AccountLinkError("sign in required"))
             try:
