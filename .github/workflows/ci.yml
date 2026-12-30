@@ -150,6 +150,9 @@ jobs:
                   mypy --follow-imports=skip --disallow-any-explicit \
                     proxy/backend/{request_body,mcp_server,config,job_config,gadget_source,wiki_api}.py \
                     proxy/backend/{toolinfo_discovery,oauth,toolhub,github_issues,wiki_replica,toolinfo_authors}.py
+                  mypy --strict --follow-imports=silent \
+                    proxy/backend/{cache_json,snapshot_cache,catalog_facets,json_boundary,wiki_api}.py \
+                    proxy/backend/{skill_discovery,source_analyzer,v1_write,write_lifecycle}.py
             - name: Proxy tests + whole-tree coverage ratchet
               run: |
                   PYTHONPATH=proxy pytest tests/proxy -q --cov --cov-report=term-missing --durations=25

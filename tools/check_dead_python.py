@@ -233,7 +233,7 @@ def environment_reads(sources):
 def unchecked_replies(sources):
     """External JSON is unknown until decoded. Never promise a shape by annotation."""
     for path, source in sources.items():
-        if path.parts[0] != "proxy" or not re.search(rb"\.\s*json\s*\(", source):
+        if path.parts[0] != "proxy" or not re.search(rb"(?:\.\s*json|return[\s(]+(?:json_boundary|cache_json)\s*\.\s*decode)\s*\(", source):
             continue
         tree = ast.parse(source)
         parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
@@ -241,7 +241,13 @@ def unchecked_replies(sources):
             if not isinstance(node, ast.Return) or not isinstance(node.value, ast.Call):
                 continue
             method = node.value.func
-            if not isinstance(method, ast.Attribute) or method.attr != "json":
+            if not isinstance(method, ast.Attribute):
+                continue
+            boundary = (
+                method.attr == "decode" and isinstance(method.value, ast.Name)
+                and method.value.id in {"json_boundary", "cache_json"}
+            )
+            if method.attr != "json" and not boundary:
                 continue
             scope = parents[node]
             while not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -250,9 +256,71 @@ def unchecked_replies(sources):
                 yield f"{path}:{node.lineno}: validate decoded JSON or return untrusted object"
 
 
+def raw_json_accesses(sources):
+    """Keep JSON parsing behind one object-typed boundary, including in jobs."""
+    decoders = {"load", "loads", "JSONDecoder"}
+    for path, source in sources.items():
+        if path.parts[0] != "proxy" or path == Path("proxy/backend/json_boundary.py"):
+            continue
+        if b"json" not in source or not re.search(rb"\b(?:loads?|JSONDecoder)\s*\(|from\s+json\b", source):
+            continue
+        nodes = list(ast.walk(ast.parse(source)))
+        modules = {"json"}
+        functions = set()
+        for node in nodes:
+            if isinstance(node, ast.Import):
+                modules.update(alias.asname or "json" for alias in node.names if alias.name == "json")
+            elif isinstance(node, ast.ImportFrom) and node.module in {"json", "json.decoder"}:
+                for alias in node.names:
+                    if alias.name == "*":
+                        functions.update(decoders)
+                    elif alias.name in decoders:
+                        functions.add(alias.asname or alias.name)
+        for node in nodes:
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            if (isinstance(fn, ast.Name) and fn.id in functions) or (
+                isinstance(fn, ast.Attribute) and fn.attr in decoders
+                and isinstance(fn.value, ast.Name) and fn.value.id in modules
+            ):
+                yield f"{path}:{node.lineno}: decode JSON with backend.json_boundary or backend.cache_json"
+
+
+def unchecked_writes(sources):
+    """JSON booleans must be parsed, not inferred from arbitrary truthy values."""
+    for module in ("v1_write", "write_lifecycle", "v1_common"):
+        path = Path("proxy/backend") / f"{module}.py"
+        if path not in sources:
+            continue
+        tree = ast.parse(sources[path])
+        for node in ast.walk(tree):
+            if module != "v1_common" and (
+                isinstance(node, ast.ImportFrom) and node.module in {"typing", "typing_extensions"}
+                and any(alias.name == "Any" for alias in node.names)
+                or isinstance(node, ast.Attribute) and node.attr == "Any"
+            ):
+                yield f"{path}:{node.lineno}: replace Any in write boundary"
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id != "bool" or not node.args:
+                continue
+            value = node.args[0]
+            if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "get" and value.args:
+                key = value.args[0]
+            elif isinstance(value, ast.Subscript):
+                key = value.slice
+            else:
+                continue
+            if isinstance(key, ast.Constant) and key.value in {"experimental", "deprecated"}:
+                yield f"{path}:{node.lineno}: parse the {key.value} flag before writing"
+
+
 def unchecked_ingress(sources):
-    """Report direct HTTP decoders in REST views and runtime typing suppressions."""
+    """Report unchecked HTTP and cache boundaries and typing suppressions."""
+    yield from raw_json_accesses(sources)
     yield from unchecked_replies(sources)
+    yield from unchecked_writes(sources)
     for path, source in sources.items():
         if path.parts[0] != "proxy":
             continue
@@ -335,7 +403,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dependencies-only", action="store_true", help="Run the startup and dependency gate alone")
     parser.add_argument("--configuration-only", action="store_true", help="Check service environment access alone")
-    parser.add_argument("--ingress-only", action="store_true", help="Check HTTP boundaries alone")
+    parser.add_argument("--ingress-only", action="store_true", help="Check HTTP and cache boundaries alone")
     args = parser.parse_args()
     if args.ingress_only:
         findings = list(unchecked_ingress({path: path.read_bytes() for path in Path("proxy").rglob("*.py")}))

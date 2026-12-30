@@ -195,9 +195,56 @@ def test_ingress_gate_ignores_examples_and_protocol_adapters():
 def test_decoded_responses_require_narrowing_before_a_typed_return():
     sources = {
         Path("proxy/client.py"): b"def read() -> dict:\n    return reply.json()",
+        Path("proxy/file.py"): b"def read() -> dict:\n    return json_boundary.decode(data)",
+        Path("proxy/cache.py"): b"def read() -> object:\n    return cache_json.decode(data)",
         Path("proxy/model.py"): b"async def read() -> object:\n    return reply.json()",
         Path("proxy/token.py"): b"def read() -> Grant:\n    return parse_grant(reply.json())",
     }
     assert list(check_dead_python.unchecked_ingress(sources)) == [
-        "proxy/client.py:2: validate decoded JSON or return untrusted object"
+        "proxy/client.py:2: validate decoded JSON or return untrusted object",
+        "proxy/file.py:2: validate decoded JSON or return untrusted object",
+    ]
+
+
+def test_cache_readers_use_typed_decoders_including_aliased_imports():
+    samples = {
+        Path("proxy/backend/snapshot_cache.py"): b"import json as codec\ncodec.loads(raw)",
+        Path("proxy/backend/toolhub.py"): b"from json import loads as parse\nparse(data)",
+        Path("proxy/cache_prewarm.py"): b"json.loads(text)",
+        Path("proxy/backend/catalog_read.py"): b"# json.loads(example)\nserializer.loads(data)",
+        Path("proxy/backend/json_boundary.py"): b"json.loads(data)",
+    }
+    assert list(check_dead_python.unchecked_ingress(samples)) == [
+        "proxy/backend/snapshot_cache.py:2: decode JSON with backend.json_boundary or backend.cache_json",
+        "proxy/backend/toolhub.py:2: decode JSON with backend.json_boundary or backend.cache_json",
+        "proxy/cache_prewarm.py:1: decode JSON with backend.json_boundary or backend.cache_json",
+    ]
+
+
+def test_new_jobs_and_modules_cannot_bypass_the_json_boundary():
+    samples = {
+        Path("proxy/new_job.py"): b"from json import load as parse\nparse(stream)",
+        Path("proxy/backend/new_service.py"): b"import json as codec\ncodec.JSONDecoder().decode(text)",
+        Path("proxy/worker.py"): b"from json import *\nloads(raw)",
+        Path("proxy/consumer.py"): b"import json\njson.dumps(payload)\nother.loads(raw)",
+        Path("tests/proxy/test_job.py"): b"json.loads(body)",
+    }
+    assert list(check_dead_python.unchecked_ingress(samples)) == [
+        f"{name}:2: decode JSON with backend.json_boundary or backend.cache_json"
+        for name in ("proxy/new_job.py", "proxy/backend/new_service.py", "proxy/worker.py")
+    ]
+
+
+def test_write_boundary_requires_typed_flags_and_handlers():
+    samples = {
+        Path("proxy/backend/v1_write.py"): b"from typing import Any as Value\nbool(data.get('deprecated'))\nbool(flag)",
+        Path("proxy/backend/write_lifecycle.py"): b"payload: typing.Any = {}",
+        Path("proxy/backend/v1_common.py"): b"bool(item['experimental'])\nbool(item.get('other'))",
+        Path("proxy/backend/v1_facets.py"): b"bool(item.get('deprecated'))",
+    }
+    assert list(check_dead_python.unchecked_ingress(samples)) == [
+        "proxy/backend/v1_write.py:1: replace Any in write boundary",
+        "proxy/backend/v1_write.py:2: parse the deprecated flag before writing",
+        "proxy/backend/write_lifecycle.py:1: replace Any in write boundary",
+        "proxy/backend/v1_common.py:1: parse the experimental flag before writing",
     ]
