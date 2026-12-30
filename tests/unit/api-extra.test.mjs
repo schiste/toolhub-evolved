@@ -1126,7 +1126,7 @@ test("getTool ignores newToolBase when not signed in (uses the live API path)", 
 test("getToolsByName resolves each name and filters out failures", async () => {
 	globalThis.fetch = async (url) => {
 		// 500 is non-retryable → getTool("B") throws an ApiError instantly; the
-		// batch must swallow that one (its own .catch) and keep A and C.
+		// batch must swallow that one and keep A and C.
 		if (/\/tools\/B\//.test(String(url))) return { ok: false, status: 500 };
 		const m = /\/tools\/([^/]+)\//.exec(String(url));
 		const name = m ? decodeURIComponent(m[1]) : "?";
@@ -1140,6 +1140,174 @@ test("getToolsByName resolves each name and filters out failures", async () => {
 	assert.deepEqual(await api.getToolsByName([]), []);
 	// undefined uses the `names || []` fallback => empty (a non-empty fallback would fetch).
 	assert.deepEqual(await api.getToolsByName(undefined), []);
+});
+
+test("getToolsByName overlaps four names, refills a free slot and restores duplicate order", async () => {
+	const names = ["A", "B", "A", "C", "D", "E"];
+	const inputs = [...names];
+	const fifth = Promise.withResolvers();
+	const gates = new Map([...new Set(names)].map((name) => [name, Promise.withResolvers()]));
+	const started = [];
+	const artifact = { name: "Skill", evolved: { artifact_id: "approved" } };
+	globalThis.fetch = async (url) => {
+		const name = url.split("/")[4];
+		started.push(url);
+		if (name === "E") fifth.resolve();
+		await gates.get(name).promise;
+		return Response.json(
+			url.endsWith("/projection/")
+				? { record: { title: `Projected ${name}` }, asset: { url: "/icon" } }
+				: { name, title: "Raw", related_artifacts: [artifact] }
+		);
+	};
+	const pending = api.getToolsByName(inputs);
+	inputs.reverse();
+	assert.equal(started.length, 8);
+	assert.equal(
+		started.some((url) => url.includes("/E/")),
+		false
+	);
+	gates.get("D").resolve();
+	await fifth.promise;
+	assert.equal(started.length, 10);
+	assert.equal(new Set(started).size, 10);
+	for (const name of ["E", "C", "B", "A"]) gates.get(name).resolve();
+	const tools = await pending;
+	assert.deepEqual(
+		tools.map((tool) => tool.name),
+		names
+	);
+	assert.deepEqual(
+		tools.map((tool) => tool.title),
+		names.map((name) => `Projected ${name}`)
+	);
+	assert.equal(tools[0].cachedIconUrl, "/icon");
+	assert.deepEqual(tools[0].relatedArtifacts, [artifact]);
+	assert.deepEqual(tools[0], tools[2]);
+	assert.notEqual(tools[0], tools[2]);
+});
+
+test("getToolsByName cancels unused projections before reusing a slot and keeps local 404s", async () => {
+	session.applyExp(true);
+	session.setServerUser("Ada Lovelace");
+	demoStore.set(DEMO_KEYS.toolNew, { Local: { title: "Local title" } });
+	let active = 0;
+	let peak = 0;
+	const projections = [];
+	const details = [];
+	globalThis.fetch = async (url, { signal }) => {
+		if (!url.endsWith("/projection/")) {
+			details.push(signal);
+			return new Response(null, { status: 404 });
+		}
+		projections.push(signal);
+		active++;
+		peak = Math.max(peak, active);
+		return new Promise((resolve, reject) => {
+			signal.addEventListener(
+				"abort",
+				() => {
+					active--;
+					reject(signal.reason);
+				},
+				{ once: true }
+			);
+		});
+	};
+	const shared = assert.rejects(api.apiGet("/tools/gone/"), { status: 404 });
+	const tools = await api.getToolsByName(["gone", "Local", "B", "C", "D", "E"]);
+	await shared;
+	assert.deepEqual(
+		tools.map((tool) => tool.title),
+		["Local title"]
+	);
+	assert.equal(peak, 4);
+	assert.equal(projections.length, 6);
+	assert.equal(active, 0);
+	assert.ok(projections.every((signal) => signal.aborted));
+	assert.equal(details.length, 6);
+	assert.ok(details.every((signal) => !signal.aborted));
+	assert.deepEqual(await api.getToolsByName(["missing", "missing"]), []);
+});
+
+test("getToolsByName still projects canonical fallback rows and skips unrecoverable names", async () => {
+	const fallback = [];
+	globalThis.fetch = async (url) => {
+		if (url.endsWith("/projection/")) return Response.json({ record: { title: "Projected" } });
+		if (url.startsWith("/v1/canonical/")) {
+			const name = new URL(url, "https://example.test").searchParams.get("names");
+			fallback.push(name);
+			return Response.json({ results: name === "saved" ? [{ record: { name } }] : [] });
+		}
+		return new Response(null, { status: 500 });
+	};
+	const tools = await api.getToolsByName(["failed", "saved", "failed"]);
+	assert.deepEqual(
+		tools.map((tool) => [tool.name, tool.title]),
+		[["saved", "Projected"]]
+	);
+	assert.deepEqual(fallback.sort(), ["failed", "saved"]);
+});
+
+test("an invalidated batch never starts queued names in the new generation", async () => {
+	const release = Promise.withResolvers();
+	const calls = [];
+	globalThis.fetch = async (url) => {
+		calls.push(url);
+		await release.promise;
+		return Response.json(url.endsWith("/projection/") ? {} : { name: url.split("/")[4] });
+	};
+	const pending = api.getToolsByName(["A", "B", "C", "D", "E", "F"]);
+	api.clearApiCache();
+	release.resolve();
+	await pending;
+	assert.equal(calls.length, 8);
+	assert.deepEqual(Object.keys(api.INDEX), []);
+});
+
+test("home sections share an early fallback, with live records authoritative when the cache responds last", async () => {
+	const { homeSections } = await import("../../public_html/lib/core/home-data.js");
+	const live = Promise.withResolvers();
+	const fallback = Promise.withResolvers();
+	const started = Promise.withResolvers();
+	const cacheUrls = [];
+	globalThis.fetch = async (url) => {
+		if (url.includes("/canonical/")) {
+			cacheUrls.push(url);
+			started.resolve();
+			return fallback.promise;
+		}
+		if (url.includes("page_size=5")) return live.promise;
+		return new Response(null, { status: 500 });
+	};
+	const pending = homeSections(new URLSearchParams("q=term"));
+	await started.promise;
+	live.resolve(Response.json({ results: [{ name: "A", title: "Live" }] }));
+	await tick();
+	fallback.resolve(Response.json({ results: [{ record: { name: "A", title: "Cached" } }] }));
+	const sections = await pending;
+	assert.equal(sections.failures, 2);
+	assert.deepEqual(cacheUrls, ["/v1/canonical/tools/?limit=24"]);
+	assert.equal(sections.fallbackTools[0].title, "Cached");
+	assert.equal(sections.recentTools[0].title, "Live");
+	assert.equal(api.INDEX.A.title, "Live");
+});
+
+test("home sections skip a healthy fallback and handle one failing unfiltered cache read", async () => {
+	const { homeSections } = await import("../../public_html/lib/core/home-data.js");
+	globalThis.fetch = vi.fn(async () => Response.json({ results: [] }));
+	const healthy = await homeSections(new URLSearchParams());
+	assert.equal(healthy.failures, 0);
+	assert.equal(fetch.mock.calls.length, 2);
+	api.clearApiCache();
+	globalThis.fetch = vi.fn(async (url) =>
+		url.includes("/canonical/") ? Response.json({ invalid: true }) : new Response(null, { status: 500 })
+	);
+	const outage = await homeSections(new URLSearchParams());
+	assert.equal(outage.failures, 2);
+	assert.deepEqual(outage.fallbackTools, []);
+	assert.equal(fetch.mock.calls.length, 3);
+	assert.equal(fetch.mock.calls[2][0], "/v1/canonical/tools/?limit=18");
 });
 
 // ----------------------------------------------------------------- normalizeList

@@ -74,8 +74,14 @@ export async function homeSections(filters) {
 	// rest), but a *total* outage must not masquerade as an empty catalog — we
 	// count failures and, if nothing loaded at all, rethrow to the error boundary.
 	let failures = 0;
+	/** @type {Promise<Tool[]> | undefined} */
+	let fallback;
 	const onFail = () => {
 		failures += 1;
+		fallback ??= cachedCanonicalTools({ limit: filtered ? 24 : 18 }).catch(() => {
+			reportFailure("home-cache");
+			return [];
+		});
 		// Stryker disable next-line ObjectLiteral: `{}` is equivalent to `{ results: [] }` — every consumer reads the value as `.results || []`.
 		return { results: [] };
 	};
@@ -84,13 +90,9 @@ export async function homeSections(filters) {
 		apiGet("/search/tools/", recentParams).catch(onFail),
 		filtered ? apiGet("/search/tools/", toolParams).catch(onFail) : Promise.resolve(null)
 	]);
-	const fallbackTools =
-		failures > 0
-			? await cachedCanonicalTools({ limit: filtered ? 24 : 18 }).catch(() => {
-					reportFailure("home-cache");
-					return [];
-				})
-			: [];
+	// Join the shared fallback before normalizing live records so fresh data
+	// wins in the tool index even when the cache responds last.
+	const fallbackTools = fallback ? await fallback : [];
 	/** @type {ToolList[]} */
 	const lists = (flists.results || []).filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
 	const recentTools = (recent.results || []).map((tool) => normalizeTool(tool));

@@ -144,6 +144,7 @@ async function readResponseBody(response, signal, format = "json") {
 		const decoder = new TextDecoder();
 		let text = "";
 		for (;;) {
+			// eslint-disable-next-line no-await-in-loop -- The next stream chunk depends on this reader position.
 			const { value, done } = await reader.read();
 			signal.throwIfAborted();
 			if (done) break;
@@ -479,6 +480,7 @@ async function fetchJson(url, attempts = API_RETRIES) {
 	for (let attempt = 1; ; attempt += 1) {
 		const state = { received: false };
 		try {
+			// eslint-disable-next-line no-await-in-loop -- Retry only after a transient failure of the previous attempt.
 			return await requestWithDeadline(url, { headers: { Accept: "application/json" } }, async (res, signal) => {
 				state.received = true;
 				markFrontendTimingOnce("first-api-response", {
@@ -500,6 +502,7 @@ async function fetchJson(url, attempts = API_RETRIES) {
 			if (attempt >= attempts || (isJsonRecord(error) && error.name === "TimeoutError")) throw error;
 			// Only connection failures and transient HTTP statuses merit a retry.
 			if (state.received && !(error instanceof ApiError && RETRYABLE_STATUS.has(error.status))) throw error;
+			// eslint-disable-next-line no-await-in-loop -- Back off before the next retry on this URL.
 			await sleep(200 * 2 ** (attempt - 1));
 		}
 	}
@@ -799,6 +802,7 @@ export async function paginate(
 	for (let page = 2; page <= maxPages; page++) {
 		let data;
 		try {
+			// eslint-disable-next-line no-await-in-loop -- The previous page alone indicates whether a next page exists.
 			data = await fetchPage(page);
 		} catch (error) {
 			pageFailure(error);
@@ -872,18 +876,44 @@ export async function getTool(name, signal) {
 }
 /** @param {string[]} [names] */
 export async function getToolsByName(names = []) {
-	// Batch name-resolution stays resilient: a single missing/erroring tool is
-	// dropped, not fatal (unlike the single-tool getTool page above).
-	const tools = await Promise.all(
-		// Stryker disable next-line ArrowFunction: `() => undefined` is equivalent — the next line's `.filter(Boolean)` drops null and undefined identically.
-		names.map((name) =>
-			getTool(name).catch(() => {
-				reportFailure("tool-read");
-				return null;
-			})
-		)
-	);
-	return tools.filter(Boolean);
+	// One slot owns both the detail and its projection. Keep the input order
+	// separate from the work queue so duplicate names share their reads.
+	const generation = toolGeneration;
+	const order = [...names];
+	const queue = new Set(order).values();
+	/** @type {Map<string, Tool>} */
+	const found = new Map();
+	/** @returns {Promise<void>} */
+	async function worker() {
+		// In-flight getTool already guards INDEX. Never start the rest of an
+		// old batch under a new identity or cache generation.
+		if (generation !== toolGeneration) return;
+		const { done, value: name } = queue.next();
+		if (done) return;
+		const owner = new AbortController();
+		try {
+			const tool = await getTool(name, owner.signal);
+			if (tool) found.set(name, tool);
+		} catch {
+			// A single outage leaves the rest of the batch usable.
+			reportFailure("tool-read");
+		} finally {
+			// A 404 or failed fallback can leave a private projection pending.
+			owner.abort();
+		}
+		return worker();
+	}
+	await Promise.all(Array.from({ length: 4 }, () => worker()));
+	const emitted = new Set();
+	const tools = [];
+	for (const name of order) {
+		const tool = found.get(name);
+		if (!tool) continue;
+		// Each slot used to have its own mutable normalized record.
+		tools.push(emitted.has(name) ? structuredClone(tool) : tool);
+		emitted.add(name);
+	}
+	return tools;
 }
 /**
  * Read structured canonical Toolhub records from Evolved's local database.
