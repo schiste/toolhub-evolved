@@ -8,6 +8,7 @@
  * adapter returns only the completed agent output on stdout.
  */
 
+import { McpClient } from "./marketing-bridge.mjs";
 import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import process from "node:process";
@@ -30,69 +31,6 @@ function readPrompt() {
 		process.stdin.on("end", () => resolve(value.trim()));
 		process.stdin.on("error", reject);
 	});
-}
-
-class McpClient {
-	constructor() {
-		this.nextId = 1;
-		this.pending = new Map();
-		this.buffer = "";
-		this.process = spawn(BRIDGE, [], { stdio: ["pipe", "pipe", "pipe"] });
-		this.process.stderr.on("data", (chunk) => process.stderr.write(chunk));
-		this.process.stdout.setEncoding("utf8");
-		this.process.stdout.on("data", (chunk) => this.receive(chunk));
-		this.process.on("error", (error) => this.fail(error));
-		this.process.on("exit", (code) => {
-			debug(`MCP bridge exited with status ${code}`);
-			if (code !== 0 && this.pending.size > 0) this.fail(new Error(`MCP bridge exited with status ${code}`));
-		});
-	}
-
-	receive(chunk) {
-		this.buffer += chunk;
-		const lines = this.buffer.split("\n");
-		this.buffer = lines.pop() || "";
-		for (const line of lines) {
-			if (!line.trim()) continue;
-			try {
-				const message = JSON.parse(line);
-				if (message.id && this.pending.has(message.id)) {
-					const { resolve, reject } = this.pending.get(message.id);
-					this.pending.delete(message.id);
-					if (message.error) {
-						reject(new Error(message.error.message || "MCP request failed"));
-					} else {
-						debug(`response ${message.id}`);
-						resolve(message.result);
-					}
-				}
-			} catch {
-				process.stderr.write(`Ignoring non-JSON MCP output: ${line.slice(0, 160)}\n`);
-			}
-		}
-	}
-
-	fail(error) {
-		for (const { reject } of this.pending.values()) reject(error);
-		this.pending.clear();
-	}
-
-	request(method, params = {}) {
-		const id = this.nextId++;
-		debug(`request ${id}: ${method}`);
-		return new Promise((resolve, reject) => {
-			this.pending.set(id, { resolve, reject });
-			this.process.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
-		});
-	}
-
-	notify(method, params = {}) {
-		this.process.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
-	}
-
-	close() {
-		this.process.kill();
-	}
 }
 
 function resultText(result) {
@@ -132,9 +70,9 @@ function hasBothSections(text) {
 async function main() {
 	const prompt = await readPrompt();
 	if (!prompt) throw new Error("No release-note prompt was supplied on stdin");
-	const client = new McpClient();
-	let tabId = null;
 	const deadline = Date.now() + TIMEOUT_MS;
+	const client = new McpClient(spawn(BRIDGE, [], { stdio: ["pipe", "pipe", "pipe"] }), deadline, debug);
+	let tabId = null;
 	try {
 		await client.request("initialize", {
 			protocolVersion: "2025-06-18",
