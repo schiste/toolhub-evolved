@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import or_, select
 
 from backend.models import CrawlerUrl, Favorite, ToolList, ToolOverlay, ToolRecord, User
+from backend.overlay_repository import live_overlays
 from backend.sync import SYNC_OFFICIAL
 
 if TYPE_CHECKING:
@@ -63,12 +64,10 @@ def active_tool(s: Session, user: User, clean_name: str) -> ToolRecord | None:
 
 def active_overlay(s: Session, user: User, clean_name: str, overlay_kind: str) -> ToolOverlay | None:
     return s.execute(
-        select(ToolOverlay).where(
+        live_overlays(overlay_kind).where(
             ToolOverlay.sync_status != SYNC_OFFICIAL,
-            ToolOverlay.kind == overlay_kind,
             ToolOverlay.tool_name == clean_name,
             ToolOverlay.user_id == user.id,
-            ToolOverlay.deleted_at.is_(None),
         )
     ).scalar_one_or_none()
 

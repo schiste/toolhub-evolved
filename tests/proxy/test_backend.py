@@ -8572,3 +8572,72 @@ def test_summary_worker_only_marks_failed_name_and_sanitizes_legacy_metadata(mon
         assert s.get(ToolSummaryCache, "gamma").last_error == "SELECT secret FROM private_table"
     result = tool_summaries.summaries_for(["gamma"], lambda _s, _n: {}, refresh_stale=False)
     assert result.cache_meta["gamma"]["lastError"] == "Summary refresh failed."
+
+
+@pytest.mark.parametrize(("key", "kind"), [("toolEdits", "edits"), ("toolAnnos", "annos")])
+def test_legacy_overlay_privacy_and_deletion(client, key, kind):
+    from backend.write_persistence import store_tool_overlay_fallback
+
+    writer = add_user(username="Writer", wm_sub="writer")
+    reader = add_user(username="Reader", wm_sub="reader")
+    sign_in(client, writer)
+    diagnostics = {
+        "last_error": "secret",
+        "last_toolhub_response": {"detail": "secret"},
+        "validation_errors": [{"message": "secret"}],
+    }
+    assert put_overlay(client, key, {"alpha": {"title": "current", **diagnostics}}).status_code == 200
+    own = client.get("/v1/overlay/").get_json()[key]["alpha"]
+    assert own["lastError"] == "secret"
+    with db.session_scope() as s:
+        row = s.execute(select(ToolOverlay)).scalar_one()
+        assert row.patch == {"title": "current"}
+        row.patch = {**row.patch, **diagnostics}
+        s.add(
+            ToolOverlay(
+                kind=kind,
+                tool_name="alpha",
+                user_id=reader,
+                deleted_at=utcnow(),
+                patch={"title": "removed"},
+                review_status="approved",
+            )
+        )
+    sign_in(client, reader)
+    foreign = client.get("/v1/overlay/").get_json()[key]["alpha"]
+    assert foreign["title"] == "current" and "secret" not in str(foreign)
+    assert put_overlay(client, key, {"alpha": foreign}).status_code == 200
+    with db.session_scope() as s:
+        assert s.execute(select(ToolOverlay)).scalar_one().user_id == writer
+        row = ToolOverlay(
+            kind=kind,
+            tool_name="beta",
+            user_id=reader,
+            deleted_at=utcnow(),
+            base_revision="old",
+            field_statuses={"field": "old"},
+            review_status="approved",
+        )
+        s.add(row)
+        s.flush()
+        saved = store_tool_overlay_fallback(
+            s,
+            s.get(User, reader),
+            "beta",
+            kind,
+            {"title": "new"},
+            {"lastError": "failed", "details": {}, "validationErrors": []},
+        )
+        assert saved.deleted_at is None and saved.review_status == "open"
+        assert saved.field_statuses is None and saved.base_revision is None
+
+
+def test_malformed_historical_patch_does_not_break_echo_comparison(client):
+    from backend.overlay_repository import other_patches
+
+    writer = add_user(username="Writer", wm_sub="writer")
+    reader = add_user(username="Reader", wm_sub="reader")
+    with db.session_scope() as s:
+        s.add(ToolOverlay(kind="edits", tool_name="broken", user_id=writer, patch=[]))
+        s.flush()
+        assert other_patches(s, reader, "edits") == {"broken": {}}

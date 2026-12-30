@@ -8,6 +8,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from backend.models import ActivityRow, CrawlerUrl, Favorite, ToolList, ToolOverlay, ToolRecord
+from backend.overlay_repository import live_overlays
 from backend.sync import SOURCE_LOCAL, SYNC_EVOLVED_REAL, SYNC_OFFICIAL, VISIBILITY_PUBLIC, clean_error
 
 
@@ -86,9 +87,7 @@ def visible_or_owned_records(s: Session, uid: int) -> list[ToolRecord]:
 
 
 def overlays_for_kind(s: Session, kind: str) -> list[ToolOverlay]:
-    return list(
-        s.execute(select(ToolOverlay).where(ToolOverlay.kind == kind).order_by(ToolOverlay.modified_at)).scalars()
-    )
+    return list(s.execute(live_overlays(kind).order_by(ToolOverlay.modified_at, ToolOverlay.id)).scalars())
 
 
 def recent_activity(s: Session, key: str, limit: int) -> list[ActivityRow]:

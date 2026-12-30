@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 
+from backend import write_policy
 from backend.models import ActivityRow, CrawlerUrl, Favorite, ToolList, ToolOverlay, ToolRecord, utcnow
 from backend.mutation_lease import MutationConflictError
 from backend.sync import SOURCE_LOCAL, SYNC_LOCAL_DRAFT
@@ -76,18 +77,22 @@ def replace_registrations(
     )
 
 
+def live_overlays(kind: str) -> Select[ToolOverlay]:
+    """Exclude tombstones before merging, comparing or inheriting review state."""
+    return select(ToolOverlay).where(ToolOverlay.kind == kind, ToolOverlay.deleted_at.is_(None))
+
+
 def other_patches(s: Session, uid: int, kind: str) -> dict[str, dict[str, object]]:
     return {
-        r.tool_name: r.patch
-        for r in s.execute(select(ToolOverlay).where(ToolOverlay.kind == kind, ToolOverlay.user_id != uid)).scalars()
+        r.tool_name: write_policy.data_patch(r.patch) if isinstance(r.patch, dict) else {}
+        for r in s.execute(
+            live_overlays(kind).where(ToolOverlay.user_id != uid).order_by(ToolOverlay.modified_at, ToolOverlay.id)
+        ).scalars()
     }
 
 
 def owned_overlays(s: Session, uid: int, kind: str) -> dict[str, ToolOverlay]:
-    return {
-        r.tool_name: r
-        for r in s.execute(select(ToolOverlay).where(ToolOverlay.kind == kind, ToolOverlay.user_id == uid)).scalars()
-    }
+    return {r.tool_name: r for r in s.execute(live_overlays(kind).where(ToolOverlay.user_id == uid)).scalars()}
 
 
 def replace_overlays(

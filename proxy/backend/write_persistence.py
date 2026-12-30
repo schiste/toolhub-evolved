@@ -81,6 +81,12 @@ def store_tool_overlay_fallback(  # noqa: PLR0913, PLR0917 - the adapter keeps p
         row = ToolOverlay(kind=kind, tool_name=name, user_id=user.id, created_by_user_id=user.id)
         s.add(row)
     row.created_by_user_id = row.created_by_user_id or user.id
+    # The unique key also covers tombstones. A new fallback reuses the row,
+    # never the deleted contribution's moderation decision or field history.
+    if row.deleted_at is not None:
+        row.review_status = REVIEW_OPEN
+        row.base_revision = None
+        row.field_statuses = None
     row.patch = write_policy.data_patch(patch)
     row.modified_at = utcnow()
     _sync_metadata(row, sync_status=SYNC_LOCAL_FALLBACK, failure=failure, toolhub_body=None)
