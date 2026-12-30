@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord, parseJson } from "../core/json.js";
 import { $, dirAttrs, esc, safeUrl } from "../core/dom.js";
 import { backendErrorExplanation, backendGetJson } from "../core/api.js";
 import { t, timeTag } from "../core/i18n.js";
@@ -81,8 +82,11 @@ function sourceFilesJson(value) {
 	if (!text) {
 		return [];
 	}
-	const parsed = JSON.parse(text);
-	if (!Array.isArray(parsed)) {
+	const parsed = parseJson(text);
+	if (
+		!isJsonArray(parsed) ||
+		!parsed.every((file) => isJsonRecord(file) && typeof file.path === "string" && typeof file.content === "string")
+	) {
 		throw new Error(t("sourceAnalysis.invalidJsonShape", "JSON must be an array of files."));
 	}
 	return parsed;
@@ -94,8 +98,8 @@ function repositoryContextJson(value) {
 	if (!text) {
 		return {};
 	}
-	const parsed = JSON.parse(text);
-	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+	const parsed = parseJson(text);
+	if (!isJsonRecord(parsed)) {
 		throw new Error(t("sourceAnalysis.invalidContextShape", "Repository context JSON must be an object."));
 	}
 	return parsed;

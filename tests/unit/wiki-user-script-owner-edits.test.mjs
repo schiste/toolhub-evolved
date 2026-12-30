@@ -266,6 +266,11 @@ test("owner edit rejects malformed and non-array documentation JSON", async () =
 	submit(form);
 	assert.match(form.querySelector("[data-owner-editor-notice]").textContent, /must be a JSON array/);
 
+	for (const raw of ["[null]", '[{"url":42}]', '[{"url":"https://example.org","language":false}]']) {
+		links.value = raw;
+		submit(form);
+		assert.equal(h.serverWrite.mock.calls.length, 0);
+	}
 	links.value = "[";
 	submit(form);
 	assert.match(form.querySelector("[data-owner-editor-notice]").textContent, /must be valid JSON/);

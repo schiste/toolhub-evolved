@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isJsonArray, isJsonRecord, parseJson } from "../core/json.js";
 import { esc, safeHttpUrl } from "../core/dom.js";
 import { backendGetJson } from "../core/api.js";
 import { t } from "../core/i18n.js";
@@ -135,11 +136,20 @@ function parseEditorValue(name, text) {
 		if (!text.trim()) return [];
 		let value;
 		try {
-			value = JSON.parse(text);
+			value = parseJson(text);
 		} catch {
 			throw new Error(t("wikiUserScripts.invalidLinksJson", "Documentation links must be valid JSON."));
 		}
-		if (!Array.isArray(value)) {
+		if (
+			!isJsonArray(value) ||
+			!value.every(
+				(link) =>
+					isJsonRecord(link) &&
+					typeof link.url === "string" &&
+					(link.language === undefined || typeof link.language === "string") &&
+					Object.keys(link).every((key) => key === "url" || key === "language")
+			)
+		) {
 			throw new Error(t("wikiUserScripts.linksArrayRequired", "Documentation links must be a JSON array."));
 		}
 		return value;

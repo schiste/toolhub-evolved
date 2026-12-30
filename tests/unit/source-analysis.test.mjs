@@ -285,6 +285,11 @@ test("source analysis workspace reports bad JSON and backend failures", async ()
 	assert.equal(h.serverWrite.mock.calls.length, 0);
 	assert.match(document.querySelector("[data-source-analysis-status]").textContent, /JSON|Unexpected|property name/);
 
+	document.querySelector("#source-analysis-json").value = '[{"path":"file.js","content":42}]';
+	document.querySelector("[data-source-analysis-form]").dispatchEvent(new Event("submit", { bubbles: true }));
+	await tick();
+	assert.equal(h.serverWrite.mock.calls.length, 0);
+	assert.match(document.querySelector("[data-source-analysis-status]").textContent, /array of files/);
 	document.querySelector("#source-analysis-json").value = sourceAnalysisSampleJson();
 	document.querySelector("#source-analysis-context-json").value = "[]";
 	document.querySelector("[data-source-analysis-form]").dispatchEvent(new Event("submit", { bubbles: true }));
