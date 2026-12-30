@@ -146,6 +146,8 @@ jobs:
             - run: pip install -r tools/python-quality-requirements.txt
             - name: Check infrastructure error handling
               run: time python tools/check_failures.py
+            - name: Check resource lifetimes
+              run: time python tools/check_resources.py
             - name: Check shared policies
               run: |
                   time python tools/check_policies.py
