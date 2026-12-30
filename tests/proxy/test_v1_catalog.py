@@ -588,7 +588,9 @@ def approved_skill(name, *, tool_names=()):
 def public_skill_snapshots(monkeypatch):
     artifacts = [approved_skill("unlinked"), approved_skill("lookup", tool_names=["alpha", "elsewhere"])]
 
-    def public_artifacts(_session, *, tool_names=None):
+    def public_artifacts(_session, *, tool_names=None, artifact_id=None):
+        if artifact_id is not None:
+            return [a for a in artifacts if a["evolved"]["artifact_id"] == artifact_id]
         if tool_names is None:
             return artifacts[:]
         return [artifact for artifact in artifacts if set(tool_names).intersection(artifact["tool_names"])]

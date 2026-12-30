@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import urlencode
 
 from sqlalchemy import func, select
@@ -32,6 +32,7 @@ from backend.models import CanonicalToolCache, CatalogFacetValue, ToolCatalogSyn
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from datetime import datetime
 
     from sqlalchemy.orm import Session
     from sqlalchemy.sql import Select
@@ -61,10 +62,27 @@ def _values(params: Mapping[str, str | int], key: str) -> list[str]:
     return list(dict.fromkeys(str(value).strip().casefold() for value in values if str(value).strip()))
 
 
+class _ReplicaState(NamedTuple):
+    status: str
+    snapshot_generation: int
+    last_success_at: datetime | None
+    last_completed_at: datetime | None
+    has_error: bool
+
+
 def replica_status(*, record_count: int | None = None) -> dict[str, object]:
     """Return public freshness and atomic-generation metadata."""
     with db.session_scope() as session:
-        state = session.get(ToolCatalogSyncState, STATE_KEY)
+        row = session.execute(
+            select(
+                ToolCatalogSyncState.status,
+                ToolCatalogSyncState.snapshot_generation,
+                ToolCatalogSyncState.last_success_at,
+                ToolCatalogSyncState.last_completed_at,
+                func.coalesce(func.length(ToolCatalogSyncState.last_error), 0) > 0,
+            ).where(ToolCatalogSyncState.key == STATE_KEY)
+        ).one_or_none()
+        state = _ReplicaState(*row) if row is not None else None
         count = (
             int(record_count)
             if record_count is not None
@@ -73,7 +91,7 @@ def replica_status(*, record_count: int | None = None) -> dict[str, object]:
     return _replica_metadata(state, count)
 
 
-def _replica_metadata(state: ToolCatalogSyncState | None, count: int) -> dict[str, object]:
+def _replica_metadata(state: _ReplicaState | None, count: int) -> dict[str, object]:
     last_success = state.last_success_at if state is not None else None
     age = max(0, int((utcnow() - last_success).total_seconds())) if last_success else None
     return {
@@ -88,7 +106,7 @@ def _replica_metadata(state: ToolCatalogSyncState | None, count: int) -> dict[st
         else "",
         "ageSeconds": age,
         "stale": age is None or age > 60 * 60,
-        "lastError": ("Catalog synchronization failed." if state.last_error else "")
+        "lastError": ("Catalog synchronization failed." if state.has_error else "")
         if state is not None
         else "replica has not been synchronized",
     }
@@ -196,7 +214,7 @@ def _with_related_artifacts(
     return result
 
 
-def search_payload(params: Mapping[str, str | int]) -> dict[str, object]:
+def search_payload(params: Mapping[str, str | int], *, results_only: bool = False) -> dict[str, object]:
     """Return a Toolhub-compatible, filtered and paginated local search page."""
     # Bounded because this is a SQL OFFSET over the ordered canonical table, so
     # the cost tracks the page number rather than the page size.
@@ -217,8 +235,6 @@ def search_payload(params: Mapping[str, str | int]) -> dict[str, object]:
         ordered = filtered.order_by(*search_order(str(params.get("q", "") or "")))
     compact = str(params.get("view") or "").strip().casefold() == "card"
     with db.session_scope() as session:
-        total_statement = filtered.with_only_columns(func.count(CanonicalToolCache.tool_name)).order_by(None)
-        total = int(session.scalar(total_statement) or 0)
         result_column = CanonicalToolCache.card_record if compact else CanonicalToolCache.record
         rows: list[tuple[str, dict[str, object] | None]] = list(
             session.execute(
@@ -228,6 +244,14 @@ def search_payload(params: Mapping[str, str | int]) -> dict[str, object]:
             )
         )
         related = _related_artifacts(session, [name for name, _ in rows])
+        results = [
+            _with_related_artifacts(record, related[name]) if record is not None else None for name, record in rows
+        ]
+        if results_only:
+            # The homepage supplies its own whole-catalog count and replica metadata.
+            return {"results": results}
+        total_statement = filtered.with_only_columns(func.count(CanonicalToolCache.tool_name)).order_by(None)
+        total = int(session.scalar(total_statement) or 0)
         facets = _facets_for(session, filtered, params) if _include_facets(params) else {}
     query = {key: value for key, value in params.items() if key not in {"page", "include_facets", "view"}}
     next_url = None
@@ -240,9 +264,7 @@ def search_payload(params: Mapping[str, str | int]) -> dict[str, object]:
         "count": total,
         "next": next_url,
         "previous": previous_url,
-        "results": [
-            _with_related_artifacts(record, related[name]) if record is not None else None for name, record in rows
-        ],
+        "results": results,
         "facets": facets,
         "canonical": True,
         "replica": replica_status(record_count=total) if not _has_catalog_filters(params) else replica_status(),
@@ -259,7 +281,11 @@ def facet_search_payload(params: Mapping[str, str | int]) -> dict[str, object]:
 
 def tool_payload(name: str) -> dict[str, object] | None:
     with db.session_scope() as session:
-        row = session.get(CanonicalToolCache, str(name or "").strip())
+        row = session.execute(
+            select(CanonicalToolCache.tool_name, CanonicalToolCache.record).where(
+                CanonicalToolCache.tool_name == str(name or "").strip()
+            )
+        ).one_or_none()
         if row is None or not isinstance(row.record, dict):
             return None
         return _with_related_artifacts(row.record, _related_artifacts(session, [row.tool_name])[row.tool_name])
@@ -383,7 +409,7 @@ def artifact_payload(artifact_id: str) -> skill_snapshots.PublicArtifact | None:
         return next(
             (
                 artifact
-                for artifact in skill_snapshots.public_artifacts(session)
+                for artifact in skill_snapshots.public_artifacts(session, artifact_id=artifact_id)
                 if artifact["evolved"]["artifact_id"] == artifact_id
             ),
             None,

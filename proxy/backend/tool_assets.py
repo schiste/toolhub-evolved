@@ -395,7 +395,11 @@ def refresh_candidates(limit: int = MAX_CANDIDATES, *, budget: run_budget.Budget
 def cached_asset(tool_name: str) -> tuple[bytes, str, str] | None:
     name = _clean_name(tool_name)
     with db.session_scope() as s:
-        row = s.get(ToolAssetCache, name)
+        row = s.execute(
+            select(
+                ToolAssetCache.status, ToolAssetCache.cached_path, ToolAssetCache.content_type, ToolAssetCache.sha256
+            ).where(ToolAssetCache.tool_name == name)
+        ).one_or_none()
     if row is None or row.status != "ready" or not row.cached_path:
         return None
     root = cache_dir()

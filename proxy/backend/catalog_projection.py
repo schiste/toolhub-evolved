@@ -14,6 +14,7 @@ from urllib.parse import urlparse
 
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import load_only
 
 from backend import (
     catalog_facets,
@@ -1342,10 +1343,37 @@ def projection_payload(name: str) -> dict[str, object] | None:
     if not clean:
         return None
     with db.session_scope() as s:
-        row = s.get(CatalogToolProjection, clean)
-        asset = s.get(ToolAssetCache, clean)
-    if row is None or row.projection_version not in READABLE_PROJECTION_VERSIONS:
-        return None
+        row = s.get(
+            CatalogToolProjection,
+            clean,
+            options=[
+                load_only(
+                    CatalogToolProjection.tool_name,
+                    CatalogToolProjection.effective_record,
+                    CatalogToolProjection.shape,
+                    CatalogToolProjection.provenance,
+                    CatalogToolProjection.validation,
+                    CatalogToolProjection.source_timestamps,
+                    CatalogToolProjection.projection_version,
+                    CatalogToolProjection.status,
+                    CatalogToolProjection.refreshed_at,
+                    CatalogToolProjection.last_error,
+                    raiseload=True,
+                )
+            ],
+        )
+        if row is None or row.projection_version not in READABLE_PROJECTION_VERSIONS:
+            return None
+        asset = s.execute(
+            select(
+                ToolAssetCache.status,
+                ToolAssetCache.source_url,
+                ToolAssetCache.source_type,
+                ToolAssetCache.content_type,
+                ToolAssetCache.checked_at,
+                ToolAssetCache.last_error,
+            ).where(ToolAssetCache.tool_name == clean)
+        ).one_or_none()
     return {
         "toolName": row.tool_name,
         "record": row.effective_record,

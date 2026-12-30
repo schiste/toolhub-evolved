@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Never, TypedDict, TypeVarTuple
 from urllib.parse import quote
 
 from sqlalchemy import delete, select
+from sqlalchemy.orm import load_only
 
 from backend import people_index, skill_safety
 from backend.models import (
@@ -278,15 +279,33 @@ def _entry(snapshot: SkillSnapshot) -> dict:
     }
 
 
+_MANIFEST_FIELDS = load_only(
+    SkillSnapshot.uri,
+    SkillSnapshot.frontmatter,
+    SkillSnapshot.manifest,
+    SkillSnapshot.artifact_id,
+    SkillSnapshot.repository,
+    SkillSnapshot.root,
+    SkillSnapshot.revision,
+    SkillSnapshot.digest,
+    raiseload=True,
+)
+
+
 def list_skills(session: Session, offset: int, limit: int) -> list[dict]:
     """Page complete manifests without reading a single file body."""
-    query = _published(select(SkillSnapshot)).order_by(SkillSnapshot.id).offset(offset).limit(limit)
+    query = (
+        _published(select(SkillSnapshot).options(_MANIFEST_FIELDS))
+        .order_by(SkillSnapshot.id)
+        .offset(offset)
+        .limit(limit)
+    )
     return [_entry(row) for row in session.scalars(query)]
 
 
 def get_skill(session: Session, uri: str) -> dict | None:
     """Resolve an exact SKILL.md URI straight to its public manifest."""
-    row = session.scalar(_published(select(SkillSnapshot)).where(SkillSnapshot.uri == uri))
+    row = session.scalar(_published(select(SkillSnapshot).options(_MANIFEST_FIELDS)).where(SkillSnapshot.uri == uri))
     return _entry(row) if row is not None and row.uri == uri else None
 
 
@@ -376,9 +395,13 @@ class PublicArtifact(TypedDict):
     evolved: _PublicationMetadata
 
 
-def public_artifacts(session: Session, *, tool_names: Collection[str] | None = None) -> list[PublicArtifact]:
+def public_artifacts(
+    session: Session, *, tool_names: Collection[str] | None = None, artifact_id: str | None = None
+) -> list[PublicArtifact]:
     """Project published manifests and their canonical tool relationships."""
     query = _published(select(SkillSnapshot))
+    if artifact_id is not None:
+        query = query.where(SkillSnapshot.artifact_id == artifact_id)
     if tool_names is not None:
         related = select(SkillRelatedTool.artifact_id).where(SkillRelatedTool.tool_name.in_(tool_names))
         query = query.where(SkillSnapshot.artifact_id.in_(related))
