@@ -49,7 +49,6 @@ from backend.v1_policy import (
     TOOL_OVERLAY_KIND_BY_FALLBACK,
     TOOLINFO_CREATE_BOOL_FIELDS,
     TOOLINFO_CREATE_LIST_FIELDS,
-    TOOLINFO_CREATE_MAX_ITEMS,
     TOOLINFO_CREATE_OPT_FIELDS,
 )
 from backend.write_lifecycle import WriteData, WriteHandlers, WriteRequest
@@ -79,11 +78,7 @@ def _store_tool_overlay_fallback(  # noqa: PLR0913, PLR0917 - preserve write cal
     return common.with_common_meta(row.patch, row)
 
 
-def _string_list(value: object) -> list[str]:
-    """Normalize official/list-like array fields into bounded strings."""
-    if not isinstance(value, list):
-        return []
-    return [str(item)[: common.MAX_NAME] for item in value[:50] if isinstance(item, str | int | float)]
+_string_list = common.bounded_strings
 
 
 def _compact_tool_payload(payload: WriteData, route_name: str | None = None) -> tuple[str | None, WriteData | None]:
@@ -97,9 +92,9 @@ def _compact_tool_payload(payload: WriteData, route_name: str | None = None) -> 
         "repository": payload.get("repository"),
         "license": payload.get("license"),
         "toolType": common.payload_value(payload, "toolType", "tool_type"),
-        "keywords": _string_list(payload.get("keywords")),
-        "forWikis": _string_list(common.payload_value(payload, "forWikis", "for_wikis")),
-        "uiLanguages": _string_list(common.payload_value(payload, "uiLanguages", "available_ui_languages")),
+        "keywords": payload.get("keywords"),
+        "forWikis": common.payload_value(payload, "forWikis", "for_wikis"),
+        "uiLanguages": common.payload_value(payload, "uiLanguages", "available_ui_languages"),
         "deprecated": payload.get("deprecated"),
         "experimental": payload.get("experimental"),
     }
@@ -180,27 +175,14 @@ def _normalize_toolinfo_item(item: WriteData) -> WriteData | None:
 
 def _matching_toolinfo_item(data: object, name: str) -> WriteData | None:
     """Find the item for the tool being created in one toolinfo response."""
-    if isinstance(data, dict):
-        items = [data]
-    elif isinstance(data, list):
-        items = data[:TOOLINFO_CREATE_MAX_ITEMS]
-    else:
-        return None
-    for item in items:
-        if isinstance(item, dict) and common.clean_name(item.get("name")) == name:
-            return item
-    return None
+    return toolinfo_discovery.matching_toolinfo_item(data, name)
 
 
 def _merge_toolinfo_fields(fields: WriteData, record: WriteData) -> tuple[WriteData, list[str]]:
     """Fill missing create fields from toolinfo while preserving explicit user input."""
     merged = dict(fields)
     enriched: list[str] = []
-    for field in TOOLINFO_CREATE_OPT_FIELDS:
-        if not merged.get(field) and record.get(field):
-            merged[field] = record[field]
-            enriched.append(field)
-    for field in TOOLINFO_CREATE_LIST_FIELDS:
+    for field in (*TOOLINFO_CREATE_OPT_FIELDS, *TOOLINFO_CREATE_LIST_FIELDS):
         if not merged.get(field) and record.get(field):
             merged[field] = record[field]
             enriched.append(field)
@@ -344,7 +326,7 @@ def _clean_list_write_payload(uid: int, payload: WriteData, route_id: str | None
         "client_id": _list_client_id(uid, payload, route_id),
         "title": title.strip()[: common.MAX_NAME],
         "description": str(payload.get("description") or "")[: common.MAX_DESCRIPTION],
-        "tools": [str(tool)[: common.MAX_NAME] for tool in tools[:MAX_ITEMS] if isinstance(tool, str | int | float)],
+        "tools": common.bounded_strings(tools, limit=MAX_ITEMS),
     }
 
 
@@ -559,9 +541,13 @@ def _write_list_core(route_id: str | None = None) -> Response:
         return common.bad("list write needs title and tools")
     with db.session_scope() as session:
         write_persistence.check_list_owner(session, user.id, str(fields["client_id"]), creating=route_id is None)
-    method = "POST" if route_id is None else "PUT"
-    path = "/api/lists/" if route_id is None else common.upstream_path(f"lists/{official_route_id}/")
-    action = "list-created" if route_id is None else "list-edited"
+    return _publish_list(user, fields, official_route_id, retry=False)
+
+
+def _publish_list(user: User, fields: WriteData, official_id: int | None, *, retry: bool) -> Response:
+    method = "POST" if official_id is None else "PUT"
+    path = "/api/lists/" if official_id is None else common.upstream_path(f"lists/{official_id}/")
+    action = "list-created" if official_id is None else "list-edited"
 
     def on_success(s: Session, owner: User, attempt: WriteData) -> WriteData:
         row = _store_list_row(
@@ -569,14 +555,14 @@ def _write_list_core(route_id: str | None = None) -> Response:
             owner,
             fields,
             sync_status=SYNC_OFFICIAL,
-            official_id=_official_id(attempt["toolhub"], official_route_id),
+            official_id=_official_id(attempt["toolhub"], official_id),
             toolhub_body=attempt["toolhub"],
         )
         local = common.list_payload(row)
         common.emit_structured_activity(
             s,
             owner,
-            action=action,
+            action="list-retried" if retry else action,
             object_type="list",
             object_key=row.client_id,
             official_status=SYNC_OFFICIAL,
@@ -591,14 +577,14 @@ def _write_list_core(route_id: str | None = None) -> Response:
             owner,
             fields,
             sync_status=SYNC_LOCAL_FALLBACK,
-            official_id=official_route_id,
+            official_id=official_id,
             failure=attempt,
         )
         local = common.list_payload(row)
         common.emit_structured_activity(
             s,
             owner,
-            action=action,
+            action="list-retry-failed" if retry else action,
             object_type="list",
             object_key=row.client_id,
             official_status=SYNC_LOCAL_FALLBACK,
@@ -673,12 +659,16 @@ def write_favorite_add() -> Response:
         return common.bad("favorite needs a tool name")
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
 
+    return _publish_favorite(user, name, retry=False)
+
+
+def _publish_favorite(user: User, name: str, *, retry: bool) -> Response:
     def on_success(s: Session, owner: User, attempt: WriteData) -> WriteData:
         _upsert_favorite(s, owner, name, sync_status=SYNC_OFFICIAL)
         common.emit_structured_activity(
             s,
             owner,
-            action="favorited",
+            action="favorite-retried" if retry else "favorited",
             object_type="favorite",
             object_key=name,
             official_status=SYNC_OFFICIAL,
@@ -699,7 +689,7 @@ def write_favorite_add() -> Response:
         common.emit_structured_activity(
             s,
             owner,
-            action="favorited",
+            action="favorite-retry-failed" if retry else "favorited",
             object_type="favorite",
             object_key=name,
             official_status=SYNC_LOCAL_FALLBACK,
@@ -792,6 +782,10 @@ def write_crawler_url_add() -> Response:
     url = str(raw_url).strip()
     user = common.require_policy_or_abort(authz.ACTION_TOOLHUB_WRITE)
 
+    return _publish_crawler_url(user, url, retry=False)
+
+
+def _publish_crawler_url(user: User, url: str, *, retry: bool) -> Response:
     def persist(s: Session, owner: User, attempt: WriteData, *, status: str) -> WriteData:
         row = _store_crawler_url_row(
             s,
@@ -803,10 +797,11 @@ def write_crawler_url_add() -> Response:
             toolhub_body=attempt["toolhub"] if status == SYNC_OFFICIAL else None,
         )
         local = common.crawler_url_payload(row)
+        retry_action = "crawler-url-retried" if status == SYNC_OFFICIAL else "crawler-url-retry-failed"
         common.emit_structured_activity(
             s,
             owner,
-            action="crawler-url-added",
+            action=retry_action if retry else "crawler-url-added",
             object_type="crawler_url",
             object_key=url,
             official_status=status,
@@ -916,7 +911,7 @@ def write_tool_retry(name: str) -> Response:
         return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
     fields, method, path = saved
     if kind == "annotations":
-        official_payload = _official_annotation_payload(fields)
+        official_payload = _official_annotation_payload(_compact_annotation_payload(fields))
     else:
         validated = common.clean_tool_record(fields)
         if validated is None:
@@ -963,7 +958,7 @@ def write_tool_retry(name: str) -> Response:
 
     return _execute_official_first(
         WriteRequest(user, method, path, official_payload),
-        WriteHandlers(on_success, on_fallback, lambda _owner: True),
+        WriteHandlers(on_success, on_fallback, _local_write_allowed),
         database=db,
         attempt_writer=_attempt_official_write,
     )
@@ -1015,66 +1010,16 @@ def write_list_retry(client_id: str) -> Response:
             return common.deny(common.HTTP_NOT_FOUND, "fallback record not found")
         if not authz.can(user, authz.ACTION_PRIVATE_WRITE, row):
             return common.deny(common.HTTP_FORBIDDEN, "not allowed")
-        fields: WriteData = {
-            "client_id": row.client_id,
-            "title": row.title,
-            "description": row.description,
-            "tools": row.tools if isinstance(row.tools, list) else [],
-        }
+        fields = _clean_list_write_payload(
+            user.id,
+            {"clientId": row.client_id, "title": row.title, "description": row.description, "tools": row.tools},
+        )
+        if fields is None:
+            return common.bad("list write needs title and tools")
+        # A retry must update exactly the already-authorized row, including legacy IDs.
+        fields["client_id"] = row.client_id
         official_id = row.official_list_id
-    method = "PUT" if official_id is not None else "POST"
-    path = common.upstream_path(f"lists/{official_id}/") if official_id is not None else "/api/lists/"
-
-    def on_success(s: Session, owner: User, attempt: WriteData) -> WriteData:
-        row = _store_list_row(
-            s,
-            owner,
-            fields,
-            sync_status=SYNC_OFFICIAL,
-            official_id=_official_id(attempt["toolhub"], official_id),
-            toolhub_body=attempt["toolhub"],
-        )
-        local = common.list_payload(row)
-        common.emit_structured_activity(
-            s,
-            owner,
-            action="list-retried",
-            object_type="list",
-            object_key=row.client_id,
-            official_status=SYNC_OFFICIAL,
-            payload={"toolhub": attempt["toolhub"], "local": local, "syncStatus": SYNC_OFFICIAL},
-            title=row.title,
-        )
-        return local
-
-    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
-        row = _store_list_row(
-            s,
-            owner,
-            fields,
-            sync_status=SYNC_LOCAL_FALLBACK,
-            official_id=official_id,
-            failure=attempt,
-        )
-        local = common.list_payload(row)
-        common.emit_structured_activity(
-            s,
-            owner,
-            action="list-retry-failed",
-            object_type="list",
-            object_key=row.client_id,
-            official_status=SYNC_LOCAL_FALLBACK,
-            payload={"lastError": attempt["lastError"], "toolhubResponse": attempt["details"], "local": local},
-            title=row.title,
-        )
-        return local
-
-    return _execute_official_first(
-        WriteRequest(user, method, path, _official_list_payload(fields)),
-        WriteHandlers(on_success, on_fallback, lambda _owner: True),
-        database=db,
-        attempt_writer=_attempt_official_write,
-    )
+    return _publish_list(user, fields, official_id, retry=True)
 
 
 @v1_write_bp.route("/v1/write/lists/<client_id>/fallback/", methods=["DELETE"])
@@ -1115,42 +1060,10 @@ def write_crawler_url_retry(local_id: int) -> Response:
             return common.deny(common.HTTP_FORBIDDEN, "not allowed")
         url = row.url
 
-    def persist(s: Session, owner: User, attempt: WriteData, *, status: str) -> WriteData:
-        row = _store_crawler_url_row(
-            s,
-            owner,
-            url,
-            sync_status=status,
-            official_id=_official_id(attempt["toolhub"]) if status == SYNC_OFFICIAL else None,
-            failure=attempt if status == SYNC_LOCAL_FALLBACK else None,
-            toolhub_body=attempt["toolhub"] if status == SYNC_OFFICIAL else None,
-        )
-        local = common.crawler_url_payload(row)
-        common.emit_structured_activity(
-            s,
-            owner,
-            action="crawler-url-retried" if status == SYNC_OFFICIAL else "crawler-url-retry-failed",
-            object_type="crawler_url",
-            object_key=url,
-            official_status=status,
-            payload=(
-                {"toolhub": attempt["toolhub"], "local": local, "syncStatus": SYNC_OFFICIAL}
-                if status == SYNC_OFFICIAL
-                else {"lastError": attempt["lastError"], "toolhubResponse": attempt["details"], "local": local}
-            ),
-        )
-        return local
-
-    return _execute_official_first(
-        WriteRequest(user, "POST", "/api/crawler/urls/", {"url": url}),
-        WriteHandlers(
-            lambda s, owner, attempt: persist(s, owner, attempt, status=SYNC_OFFICIAL),
-            lambda s, owner, attempt: persist(s, owner, attempt, status=SYNC_LOCAL_FALLBACK),
-            lambda _owner: True,
-        ),
-        database=db,
-        attempt_writer=_attempt_official_write,
-    )
+    error = common.url_validation_message(url, label="crawler URL")
+    if error is not None:
+        return common.url_validation_bad("url", error)
+    return _publish_crawler_url(user, url, retry=True)
 
 
 @v1_write_bp.route("/v1/write/crawler/urls/<int:local_id>/fallback/", methods=["DELETE"])
@@ -1191,46 +1104,7 @@ def write_favorite_retry(tool_name: str) -> Response:
         if not authz.can(user, authz.ACTION_PRIVATE_WRITE, row):
             return common.deny(common.HTTP_FORBIDDEN, "not allowed")
 
-    def on_success(s: Session, owner: User, attempt: WriteData) -> WriteData:
-        _upsert_favorite(s, owner, name, sync_status=SYNC_OFFICIAL)
-        common.emit_structured_activity(
-            s,
-            owner,
-            action="favorite-retried",
-            object_type="favorite",
-            object_key=name,
-            official_status=SYNC_OFFICIAL,
-            payload={"toolhub": attempt["toolhub"], "syncStatus": SYNC_OFFICIAL},
-        )
-        return {"name": name, "syncStatus": SYNC_OFFICIAL}
-
-    def on_fallback(s: Session, owner: User, attempt: WriteData) -> WriteData:
-        _upsert_favorite(s, owner, name, sync_status=SYNC_LOCAL_FALLBACK, failure=attempt)
-        local = {
-            "name": name,
-            "source": SOURCE_LOCAL,
-            "syncStatus": SYNC_LOCAL_FALLBACK,
-            "lastError": attempt["lastError"],
-            "toolhubResponse": attempt["details"],
-            "validationErrors": attempt["validationErrors"],
-        }
-        common.emit_structured_activity(
-            s,
-            owner,
-            action="favorite-retry-failed",
-            object_type="favorite",
-            object_key=name,
-            official_status=SYNC_LOCAL_FALLBACK,
-            payload={"lastError": attempt["lastError"], "toolhubResponse": attempt["details"], "local": local},
-        )
-        return local
-
-    return _execute_official_first(
-        WriteRequest(user, "POST", "/api/user/favorites/", {"name": name}),
-        WriteHandlers(on_success, on_fallback, lambda _owner: True),
-        database=db,
-        attempt_writer=_attempt_official_write,
-    )
+    return _publish_favorite(user, name, retry=True)
 
 
 @v1_write_bp.route("/v1/write/user/favorites/<tool_name>/fallback/", methods=["DELETE"])

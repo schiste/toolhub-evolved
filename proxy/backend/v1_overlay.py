@@ -96,7 +96,7 @@ def _put_lists(uid: int, value: object) -> Response | None:
                     "client_id": str(item["id"])[:64],
                     "title": str(item["title"])[: common.MAX_NAME],
                     "description": str(item.get("description", "")),
-                    "tools": [str(t)[: common.MAX_NAME] for t in item["tools"][:MAX_ITEMS]],
+                    "tools": common.bounded_strings(item["tools"], limit=MAX_ITEMS),
                     "created_at": common.parse_iso(item.get("created")),
                     "modified_at": common.parse_iso(item.get("modified")),
                     "official_list_id": official_id,
@@ -117,12 +117,15 @@ def _put_lists(uid: int, value: object) -> Response | None:
 
 def _put_crawler_urls(uid: int, value: object) -> Response | None:
     if not isinstance(value, list) or not all(
-        isinstance(u, dict) and isinstance(u.get("url"), str) and u["url"].startswith("https://") for u in value
+        isinstance(u, dict) and common.url_validation_message(u.get("url"), label="crawler URL") is None for u in value
     ):
         return common.bad("crawlerUrls must be a list of {url (https), added}")
     with db.session_scope() as s:
         rows: list[dict[str, object]] = []
         for u in value[:MAX_ITEMS]:
+            enabled = common.tool_flag(u.get("enabled", True))
+            if enabled is None:
+                return common.bad("crawlerUrls enabled must be a boolean")
             official_id = clean_int(common.payload_value(u, "officialId") if "officialId" in u else u.get("id"))
             default_status = SYNC_OFFICIAL if official_id is not None else SYNC_LOCAL_DRAFT
             sync_status = clean_sync_status(common.payload_value(u, "syncStatus", "sync_status"), default_status)
@@ -133,13 +136,13 @@ def _put_crawler_urls(uid: int, value: object) -> Response | None:
             validation_errors = common.payload_value(u, "validationErrors", "validation_errors")
             rows.append(
                 {
-                    "url": str(u["url"])[:2000],
+                    "url": str(u["url"]).strip(),
                     "added_at": common.parse_iso(u.get("added")),
                     "official_crawler_url_id": official_id,
                     "source": clean_source(
                         common.payload_value(u, "source"), SOURCE_OFFICIAL if official_id else SOURCE_LOCAL
                     ),
-                    "enabled": bool(u.get("enabled", True)),
+                    "enabled": enabled,
                     "last_checked_at": common.parse_optional_iso(
                         common.payload_value(u, "lastCheckedAt", "last_checked_at")
                     ),
