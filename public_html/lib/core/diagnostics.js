@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure } from "./failures.js";
 import { translationMetrics } from "./i18n.js";
 
 const PREFIX = "toolhub-evolved";
@@ -42,13 +43,17 @@ function safeMark(markName, detail, startTime) {
 		// mark name without clearing the previous entry would therefore grow the
 		// browser's performance timeline forever during a long SPA session.
 		p.clearMarks?.(markName);
-	} catch {}
+	} catch {
+		reportFailure("clear-marks");
+	}
 	try {
 		p.mark(markName, startTime === undefined ? { detail } : { detail, startTime });
 	} catch {
 		try {
 			p.mark(markName);
-		} catch {}
+		} catch {
+			reportFailure("performance-mark");
+		}
 	}
 }
 
@@ -65,13 +70,17 @@ function safeMeasure(measureName, start, end, detail) {
 		// Keep one current measurement per diagnostic name; the exported timing
 		// buffer already retains the bounded recent history used by the report UI.
 		p.clearMeasures?.(measureName);
-	} catch {}
+	} catch {
+		reportFailure("clear-measures");
+	}
 	try {
 		p.measure(measureName, { start, end, detail });
 	} catch {
 		try {
 			p.measure(measureName, start, end);
-		} catch {}
+		} catch {
+			reportFailure("performance-measure");
+		}
 	}
 }
 
@@ -82,7 +91,9 @@ function exposeTimings() {
 			configurable: true,
 			get: () => FRONTEND_TIMINGS
 		});
-	} catch {}
+	} catch {
+		reportFailure("expose-timings");
+	}
 }
 
 /** @param {FrontendTiming} entry */
@@ -107,7 +118,9 @@ export function markFrontendTiming(name, detail = {}, startTime) {
 	safeMark(markName, detail, startTime);
 	try {
 		document.dispatchEvent(new CustomEvent("toolhub:frontend-timing", { detail: entry }));
-	} catch {}
+	} catch {
+		reportFailure("timing-event");
+	}
 	return entry;
 }
 
@@ -241,6 +254,13 @@ export function initPageDiagnostics() {
 		};
 	}
 	if (typeof window === "object") {
+		window.addEventListener("toolhub:operation-failed", (event) => {
+			if (!(event instanceof CustomEvent)) return;
+			const label = event.detail?.operation;
+			if (typeof label === "string" && /^[a-z][a-z0-9._-]{0,63}$/i.test(label)) {
+				rememberPageError({ kind: "operation", message: label, at: Date.now() });
+			}
+		});
 		window.addEventListener("error", (event) => {
 			rememberPageError({
 				kind: "error",

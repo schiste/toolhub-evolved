@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { reportFailure, runTask } from "./lib/core/failures.js";
 import { $, esc } from "./lib/core/dom.js";
 import { backendErrorExplanation, backendGetJson } from "./lib/core/api.js";
 import {
@@ -62,7 +63,10 @@ activateDeferredStyles();
 /** @type {Promise<typeof import("./lib/organisms/quickview.js")> | null} */
 let quickViewModule = null;
 function loadQuickView() {
-	quickViewModule ||= import("./lib/organisms/quickview.js");
+	quickViewModule ||= import("./lib/organisms/quickview.js").catch((error) => {
+		quickViewModule = null;
+		throw error;
+	});
 	return quickViewModule;
 }
 function closeQuickViewIfLoaded() {
@@ -70,18 +74,18 @@ function closeQuickViewIfLoaded() {
 	if (!qv || qv.classList.contains("hidden")) return;
 	loadQuickView()
 		.then((m) => m.closeQuickView())
-		.catch(() => undefined);
+		.catch(() => reportFailure("close-quickview", true));
 }
 /** @param {KeyboardEvent} e */
 function trapQuickViewIfLoaded(e) {
 	if (!quickViewModule) return;
-	quickViewModule.then((m) => m.qvTrap(e)).catch(() => undefined);
+	quickViewModule.then((m) => m.qvTrap(e)).catch(() => reportFailure("focus-quickview"));
 }
 /** @param {string} name */
 function openQuickViewFor(name) {
 	loadQuickView()
 		.then((m) => m.openQuickView(name))
-		.catch(() => undefined);
+		.catch(() => reportFailure("open-quickview", true));
 }
 /** @param {() => void} task */
 function afterFirstPaint(task) {
@@ -106,7 +110,7 @@ function loadCommandPalette() {
 }
 function syncCommandPaletteIfLoaded() {
 	if (!commandPaletteModule) return;
-	commandPaletteModule.then((m) => m.syncCommandPaletteChrome()).catch(() => undefined);
+	commandPaletteModule.then((m) => m.syncCommandPaletteChrome()).catch(() => reportFailure("sync-palette"));
 }
 
 /** @type {[string, string][]} */
@@ -177,16 +181,20 @@ setAuthRender(() => {
 	renderAccount();
 	syncIssueReportTrigger();
 	syncSubmitButton();
-	if (wasSignedIn !== isSignedInNow || routeNeedsAuthResolution()) runRender();
+	if (wasSignedIn !== isSignedInNow || routeNeedsAuthResolution()) runTask("auth-render", runRender());
 });
 applyLocaleAttrs();
 if (bootLocale === DEFAULT_LOCALE || isPseudoLocale(bootLocale)) {
-	markFrontendTimingOnce("labels-loaded", { locale: bootLocale, source: "fallback" });
+	markFrontendTimingOnce("labels-loaded", {
+		locale: bootLocale,
+		source: "fallback"
+	});
 }
 
 /** @param {string} name */
 function toggleFavorite(name) {
 	const on = toggleFav(name);
+	if (on === null) return;
 	syncFavButtons(name, on);
 	if (officialWriteAvailable()) {
 		const path = on ? "/v1/write/user/favorites/" : `/v1/write/user/favorites/${encodeURIComponent(name)}/`;
@@ -210,7 +218,9 @@ if (siteNoticeDismiss) {
 	siteNoticeDismiss.addEventListener("click", () => {
 		try {
 			dismissSiteNotice();
-		} catch {}
+		} catch {
+			reportFailure("dismiss-notice");
+		}
 		document.documentElement.classList.add("sitenotice-dismissed");
 		siteNotice?.setAttribute("hidden", "");
 	});
@@ -226,7 +236,7 @@ initIssueDrawer();
 // is on screen and the page is idle.
 initLazyHealthPopovers();
 afterFirstPaint(() => {
-	initWhatsNew().catch(() => undefined);
+	initWhatsNew().catch(() => reportFailure("release-notice"));
 });
 // "System" is a default picker, not a toggle option: it is the implicit default used
 // while nothing is stored in localStorage (theme.js then follows the OS preference).
@@ -300,6 +310,28 @@ function hideApiToastSoon(ms = 2400) {
 		if (region) region.innerHTML = "";
 	}, ms);
 }
+/** @param {unknown} operation */
+function actionFailureMessage(operation) {
+	switch (operation) {
+		case "overlay-read":
+			return t("api.overlayUnavailable", "Some saved changes could not be loaded. Syncing may be unavailable.");
+		case "overlay-write":
+			return t("api.overlayFailed", "Changes are saved in this browser, but syncing them failed.");
+		case "context-save":
+		case "local-storage-write":
+			return t("api.storageFailed", "Could not save your changes in this browser.");
+		case "recent-changes":
+			return t("api.recentFailed", "Recent changes could not be loaded. Try again.");
+		default:
+			return t("api.actionFailed", "The action could not be completed. Try again.");
+	}
+}
+window.addEventListener("toolhub:operation-failed", (event) => {
+	if (event instanceof CustomEvent && event.detail?.visible === true) {
+		showApiToast(actionFailureMessage(event.detail.operation), "warning");
+		hideApiToastSoon(6000);
+	}
+});
 document.addEventListener("toolhub:api-cache-refresh", (e) => {
 	const detail = /** @type {{ url?: string, state?: string }} */ (/** @type {CustomEvent} */ (e).detail || {});
 	const url = String(detail.url || "");
@@ -359,6 +391,7 @@ $("#view")?.addEventListener("click", (e) => {
 			/** @type {string} */ (add.getAttribute("data-listadd")),
 			/** @type {string} */ (add.getAttribute("data-tn"))
 		);
+		if (on === null) return;
 		add.classList.toggle("is-on", on);
 		add.setAttribute("aria-pressed", String(on));
 		const m = add.querySelector(".savemenu__mark");
@@ -449,7 +482,7 @@ afterFirstPaint(() => {
 			m.initCommandPalette({ beforeOpen: closeQuickViewIfLoaded });
 			m.syncCommandPaletteChrome();
 		})
-		.catch(() => undefined);
+		.catch(() => reportFailure("load-palette"));
 });
 
 /* Language picker: open/close the dropdown; picking an available language
@@ -501,17 +534,21 @@ document.addEventListener("click", (e) => {
 const renderForNavigation = () => {
 	document.dispatchEvent(new Event("toolhub:navigation-start"));
 	resetRefreshRenderBudget();
-	runRender();
+	runTask("navigation-render", runRender());
 };
 window.addEventListener("popstate", renderForNavigation);
 window.addEventListener("toolhub:navigate", renderForNavigation);
 normalizeLegacyHashRoute();
-runRender().finally(() => {
-	if (!observedFirstContentPaint) {
-		markFrontendTimingOnce("first-content-paint", { source: "route-render-fallback" });
-	}
-	measureFrontendTiming("app-boot", { path: location.pathname });
-});
+runRender()
+	.finally(() => {
+		if (!observedFirstContentPaint) {
+			markFrontendTimingOnce("first-content-paint", {
+				source: "route-render-fallback"
+			});
+		}
+		measureFrontendTiming("app-boot", { path: location.pathname });
+	})
+	.catch(() => reportFailure("boot-render", true));
 // Non-English locale: fetch its catalog, install it, repaint the chrome.
 // (English needs no fetch — the t() fallbacks ARE the English catalog.)
 if (bootLocale !== DEFAULT_LOCALE && !isPseudoLocale(bootLocale)) {
@@ -520,13 +557,16 @@ if (bootLocale !== DEFAULT_LOCALE && !isPseudoLocale(bootLocale)) {
 			.then((catalog) => {
 				if (catalog) {
 					setMessages(catalog);
-					markFrontendTimingOnce("labels-loaded", { locale: bootLocale, source: "catalog" });
+					markFrontendTimingOnce("labels-loaded", {
+						locale: bootLocale,
+						source: "catalog"
+					});
 					renderThemeToggle();
 					localizeShell();
 					renderWhatsNew();
 					renderAccount();
 					syncSubmitButton();
-					runRender();
+					runTask("locale-render", runRender());
 				} else {
 					markFrontendTimingOnce("labels-loaded", {
 						locale: DEFAULT_LOCALE,
@@ -549,5 +589,8 @@ if (bootLocale !== DEFAULT_LOCALE && !isPseudoLocale(bootLocale)) {
 // the browser-local one and mutations write through (lib/core/serversync.js).
 // Kicked off after first paint; a re-render follows via the auth-render hook.
 afterFirstPaint(() => {
-	initServerSync().catch(() => false);
+	initServerSync().catch(() => {
+		reportFailure("init-session", true);
+		return false;
+	});
 });
