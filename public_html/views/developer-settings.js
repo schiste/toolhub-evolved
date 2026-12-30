@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { authorKeys, registerAuthorKey, revokeAuthorKey, toolinfoSigningPayload } from "../lib/core/author-key-api.js";
 import { isJsonArray, isJsonRecord, parseJson } from "../lib/core/json.js";
 import { $, $input, esc } from "../lib/core/dom.js";
-import { backendErrorExplanation, backendGetJson } from "../lib/core/api.js";
+import { backendErrorExplanation } from "../lib/core/api.js";
 import { t, tWithElements } from "../lib/core/i18n.js";
-import { serverWrite } from "../lib/core/serversync.js";
 import {
 	TOOLINFO_DATA_MODEL_URL,
 	TOOLINFO_EXAMPLE_JSON,
@@ -194,7 +194,7 @@ export function viewDeveloperSettings() {
 	});
 	function mount() {
 		async function loadKeys() {
-			const data = await backendGetJson("/v1/author-keys/");
+			const data = await authorKeys();
 			if (!data) throw new Error(t("developerSettings.keysUnavailable", "Unable to load public keys."));
 			const keys = data.keys === undefined ? [] : data.keys;
 			if (!isJsonArray(keys) || !keys.every((key) => isAuthorKey(key))) {
@@ -210,10 +210,10 @@ export function viewDeveloperSettings() {
 			event.preventDefault();
 			setDeveloperResult(t("developerSettings.registeringKey", "Registering key..."));
 			try {
-				await serverWrite("POST", "/v1/author-keys/", {
-					keyId: $input("#author-key-id")?.value.trim() || "",
-					publicKey: textAreaValue("author-public-key")
-				});
+				await registerAuthorKey(
+					$input("#author-key-id")?.value.trim() || "",
+					textAreaValue("author-public-key")
+				);
 				/** @type {HTMLFormElement | null} */ ($("[data-author-key-form]"))?.reset();
 				await loadKeys();
 				setDeveloperResult(t("developerSettings.keyRegistered", "Public key registered."), "ok");
@@ -235,7 +235,7 @@ export function viewDeveloperSettings() {
 			if (!keyId) return;
 			setDeveloperResult(t("developerSettings.revokingKey", "Revoking key..."));
 			try {
-				await serverWrite("DELETE", `/v1/author-keys/${encodeURIComponent(keyId)}/`);
+				await revokeAuthorKey(keyId);
 				await loadKeys();
 				setDeveloperResult(t("developerSettings.keyRevokedOk", "Public key revoked."), "ok");
 			} catch (error) {
@@ -250,18 +250,19 @@ export function viewDeveloperSettings() {
 			const keyId = /** @type {HTMLSelectElement | null} */ ($("[data-sign-key]"))?.value || "";
 			let toolinfo;
 			try {
-				toolinfo = parseJson(textAreaValue("signature-toolinfo"));
-				const record = typeof toolinfo === "string" ? parseJson(toolinfo) : toolinfo;
+				const input = parseJson(textAreaValue("signature-toolinfo"));
+				const record = typeof input === "string" ? parseJson(input) : input;
 				if (!isJsonRecord(record) || typeof record.name !== "string" || !record.name.trim()) {
 					throw new TypeError("Expected a named toolinfo object");
 				}
+				toolinfo = typeof input === "string" ? input : record;
 			} catch {
 				setDeveloperResult(t("developerSettings.invalidToolinfoJson", "Toolinfo must be valid JSON."), "err");
 				return;
 			}
 			setDeveloperResult(t("developerSettings.buildingPayload", "Building canonical payload..."));
 			try {
-				const data = await serverWrite("POST", "/v1/toolinfo/signing-payload/", { keyId, toolinfo });
+				const data = await toolinfoSigningPayload(keyId, toolinfo);
 				setTextAreaValue("signature-canonical", data.canonicalPayload);
 				setTextAreaValue("signature-canonical-base64", data.canonicalPayloadBase64);
 				setTextAreaValue("signature-metadata", JSON.stringify(data.signatureMetadata, null, 2));

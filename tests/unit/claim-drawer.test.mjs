@@ -73,7 +73,12 @@ test("claim drawer can verify and revoke active proof rows", async () => {
 	);
 	h.serverWrite.mockResolvedValue({ ok: true });
 	await openClaimDrawer("ada-tool");
-	document.querySelector('[data-claim-verify="9"]').click();
+	const verify = document.querySelector('[data-claim-verify="9"]');
+	verify.setAttribute("data-claim-verify", "");
+	verify.click();
+	assert.equal(h.serverWrite.mock.calls.length, 0);
+	verify.setAttribute("data-claim-verify", "9");
+	verify.click();
 	await tick();
 	assert.deepEqual(h.serverWrite.mock.calls[0], ["POST", "/v1/claims/9/verify/"]);
 	document.querySelector('[data-claim-revoke="9"]').click();

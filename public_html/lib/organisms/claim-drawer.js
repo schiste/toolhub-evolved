@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { claimOptions, submitClaim, verifyClaim, revokeClaim } from "../core/claim-api.js";
 import { isJsonArray, isJsonRecord } from "../core/json.js";
 import { esc, safeUrl, wrapTabFocus } from "../core/dom.js";
-import { backendErrorExplanation, backendGetJson } from "../core/api.js";
+import { backendErrorExplanation } from "../core/api.js";
 import { claimStatusLabel, relationshipLabel } from "../core/claims.js";
 import { t } from "../core/i18n.js";
-import { serverWrite } from "../core/serversync.js";
 import { icon } from "../atoms/icon.js";
 
 const METHODS = {
@@ -205,7 +205,7 @@ function isCurrent(tool, generation) {
 
 /** @param {string} tool @param {number} generation @param {unknown} [challenge] */
 async function reload(tool, generation, challenge = null) {
-	const data = await backendGetJson(`/v1/tools/${encodeURIComponent(tool)}/claim-options/`);
+	const data = await claimOptions(tool);
 	if (!data) throw new Error(t("claim.loadFailed", "Could not load relationship options."));
 	if (!isCurrent(tool, generation)) return false;
 	render(data, challenge);
@@ -230,7 +230,7 @@ async function handleSubmit(event) {
 		if (value) payload[key] = value;
 	}
 	try {
-		const result = await serverWrite("POST", `/v1/tools/${encodeURIComponent(tool)}/claims/`, payload);
+		const result = await submitClaim(tool, payload);
 		await reload(tool, generation, result?.challenge || null);
 	} catch (error) {
 		if (isCurrent(tool, generation)) {
@@ -251,13 +251,14 @@ async function handleClick(event) {
 	const revoke = target?.closest("[data-claim-revoke]");
 	if (!verify && !revoke) return;
 	const id = verify?.getAttribute("data-claim-verify") || revoke?.getAttribute("data-claim-revoke");
+	if (!id) return;
 	const tool = currentTool;
 	const generation = drawerGeneration;
 	const action = /** @type {HTMLButtonElement | null} */ (verify || revoke);
 	if (action?.disabled) return;
 	if (action) action.disabled = true;
 	try {
-		await serverWrite(verify ? "POST" : "DELETE", verify ? `/v1/claims/${id}/verify/` : `/v1/claims/${id}/`);
+		await (verify ? verifyClaim(id) : revokeClaim(id));
 		await reload(tool, generation);
 	} catch (error) {
 		if (isCurrent(tool, generation)) {
