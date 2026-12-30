@@ -106,7 +106,8 @@ const sharedRules = {
 	"no-debugger": "error",
 	"no-duplicate-imports": "error",
 	"no-else-return": ["error", { allowElseIf: false }],
-	"no-empty": ["error", { allowEmptyCatch: true }],
+	"no-empty": "error",
+	"preserve-caught-error": "error",
 	"no-eval": "error",
 	"no-extend-native": "error",
 	"no-implicit-coercion": "error",
@@ -227,6 +228,8 @@ export default [
 			parserOptions: { project: "./jsconfig.json", tsconfigRootDir: import.meta.dirname }
 		},
 		rules: {
+			"@typescript-eslint/no-floating-promises": "error",
+			"@typescript-eslint/no-misused-promises": "error",
 			"@typescript-eslint/no-unnecessary-condition": "error",
 			"@typescript-eslint/switch-exhaustiveness-check": "error"
 		}

@@ -19,7 +19,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 ## Wave 3 — Domain correctness and concurrency
 
 - [x] #1 Implicit state machines and lifecycle flags (Red)
-- [ ] #7 Error swallowing and silent failures (Green)
+- [x] #7 Error swallowing and silent failures (Green)
 - [ ] #8 Races and concurrency hazards (Red)
 - [ ] #9 Duplicate business logic and semantic drift (Red)
 
@@ -1039,3 +1039,12 @@ Each row lists the baseline source lines for the callback, task and handler chec
 - Ruff, all five Python type checks, 216 tooling tests, 261 focused proxy tests and the prior architectural checks passed. Additional targeted worker, proof and feed regressions passed. The browser portion is still open. Full coverage and integration checks remain required before merge.
 
 - PR #787 follow-up — the full proxy run covered every configured statement and branch but exposed one stale assertion at `tests/proxy/test_small_coverage_gaps.py:39` that required the raw exception. Verify the safe response, no-store header and recovery on the next read. Check the same failure contract on the four sibling feeds in `test_v1_core.py`.
+
+### Audit #7 — browser failure handling
+
+- Additional discovery at the merged baseline found a floating scheduled repaint in `lib/core/refresh-scheduler.js:37`. `views/router.js:496` could leave partial controls after failed setup. The broader gate caught 13 additional promise handlers returning constants or empty structures, including `lib/core/history.js:6`, `list-catalog.js:7`, `home-data.js:80,89`, `tool-search.js:64`, `explorer.js:7`, `author-index.js:35`, `similarity.js:7`, `api.js:662`, `recent-data.js:21`, `main.js:552`, `views/search.js:165` and `views/tool.js:1313`.
+- The syntax gate first reported 69 sites and then 82 after expanding literal fallback coverage. Synthetic failures include empty comment blocks, discarded settled promises, ignored rejections and false empty collections. Enforce typed floating and misused promise rules, empty block checks and error cause preservation.
+- Observe rejected actions and surface localized warnings. Preserve drafts on rejected discard and check local removal before leaving the editor. Distinguish failed browser storage from an unavailable server overlay. Keep valid stale results on partial reads, inspect background refresh outcomes and complete navigation after failed route setup. Only operation labels reach the bounded diagnostics buffer.
+
+- Reviewed the diff for public contracts, failed saves, stale reads and detached callbacks. Backend PR #787 merged at `f64f660` with eight checks passing. Browser gates are clean, including the 1.26 second syntax scan. The source budget measured 1,273 KB across 135 modules against 1,750 KB. Lint, type checks, translation parity, duplication, spelling, dead code and 45 build tests passed.
+- Browser verification passed 1,596 unit tests in 98 files (94.69% lines and 84.25% branches), 42 source interaction tests and 16 production smoke tests. All 34 production modules linked. The first run exceeded the unchanged graph worker CPU budget by 105 ms. Its isolated tests and the complete rerun passed. This remains a timing sensitivity. Recovery diagnostics are local and bounded. They do not prove availability of any live third-party service.
