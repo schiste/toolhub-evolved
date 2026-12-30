@@ -1,21 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {
+	toolViewerContext,
+	toolPanels,
+	setToolThanks,
+	submitToolMedia,
+	recordToolView,
+	toolRevisions,
+	toolRevisionDiff
+} from "../lib/core/tool-detail.js";
+import { deleteOfficialTool } from "../lib/core/tool-publishing.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { readRelationships } from "../lib/core/tool-records.js";
 import { dirAttrs, esc, safeHttpUrl, safeUrl, textAttrs } from "../lib/core/dom.js";
 import { calendarDate, relativeTime, t, timeTag } from "../lib/core/i18n.js";
-import {
-	INDEX,
-	apiGet,
-	backendErrorExplanation,
-	backendGetJson,
-	clearApiCache,
-	getTool,
-	isNewTool
-} from "../lib/core/api.js";
+import { INDEX, backendErrorExplanation, getTool, isNewTool } from "../lib/core/api.js";
 import { renderMarkdown } from "../lib/core/markdown.js";
 import { peopleForTool } from "../lib/core/people.js";
 import { personForRelationshipLabel } from "../lib/core/relationship-people.js";
-import { officialWrite, officialWriteAvailable, serverWrite } from "../lib/core/serversync.js";
+import { officialWriteAvailable } from "../lib/core/serversync.js";
 import {
 	attachEvolvedSummaries,
 	completeness,
@@ -25,7 +27,7 @@ import {
 	SUMMARY_VIEW_FULL
 } from "../lib/core/signals.js";
 import { signedIn } from "../lib/core/session.js";
-import { SYNC_STATUS, clearLocalToolDraft, demoRevisionsFor } from "../lib/core/store.js";
+import { SYNC_STATUS, demoRevisionsFor } from "../lib/core/store.js";
 import { authorProfileUrl } from "../lib/core/author-index.js";
 import { navigateTo, personHref, skillsCatalogHref, toolHref } from "../lib/core/routing.js";
 import { avatar, toolIcon } from "../lib/atoms/avatar.js";
@@ -34,8 +36,7 @@ import { button } from "../lib/atoms/button.js";
 import { icon } from "../lib/atoms/icon.js";
 import { glanceChips, keywordTags, langLabel, linkOut, metaItem, wikiLabel } from "../lib/atoms/labels.js";
 import { sourceMark } from "../lib/atoms/source-mark.js";
-import { favBtn } from "../lib/molecules/favbtn.js";
-import { saveToListControl } from "../lib/molecules/savemenu.js";
+import { favBtn, saveToListControl } from "../lib/organisms/save-controls.js";
 import { fieldProvenance, syncStatusPanel } from "../lib/molecules/sync-status.js";
 import { healthScoreChip, maintainerDisclosure, readToolSummary } from "../lib/molecules/tool-health-summary.js";
 import { relationshipTrustMarkup } from "../lib/molecules/relationship-trust.js";
@@ -908,7 +909,7 @@ function bindOptionalToolPanelEvents(name) {
 		const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-signals-result]"));
 		const thanked = btn.getAttribute("data-thanked") === "1";
 		try {
-			await serverWrite(thanked ? "DELETE" : "POST", `/v1/tools/${encodeURIComponent(name)}/thanks/`);
+			await setToolThanks(name, !thanked);
 			btn.setAttribute("data-thanked", thanked ? "0" : "1");
 			btn.textContent = thanked ? t("tool.thankTool", "Thank this tool") : t("tool.thanked", "Thanks sent");
 			if (out) {
@@ -932,7 +933,7 @@ function bindOptionalToolPanelEvents(name) {
 			/** @type {HTMLInputElement | null} */ (form.querySelector(selector))?.value.trim() || "";
 		const out = /** @type {HTMLElement | null} */ (document.querySelector("[data-media-result]"));
 		try {
-			await serverWrite("POST", `/v1/tools/${encodeURIComponent(name)}/media/`, {
+			await submitToolMedia(name, {
 				url: value("[data-media-url]"),
 				license: value("[data-media-license]"),
 				source: value("[data-media-source]")
@@ -1145,9 +1146,7 @@ export async function viewTool(name) {
 		view: SUMMARY_VIEW_FULL
 	}).catch(() => null);
 	const peopleReady = peopleForTool(name).catch(() => null);
-	const viewerContextReady = signedIn()
-		? backendGetJson(`/v1/tools/${encodeURIComponent(name)}/viewer-context/`).catch(() => null)
-		: Promise.resolve(null);
+	const viewerContextReady = signedIn() ? toolViewerContext(name).catch(() => null) : Promise.resolve(null);
 	const tool = await getTool(name);
 	if (!tool) return viewToolNotFound(name);
 	const resolvedTool = tool;
@@ -1296,20 +1295,16 @@ export async function viewTool(name) {
 	function mount() {
 		const mountedPath = window.location.pathname;
 		const stillCurrentTool = () => window.location.pathname === mountedPath;
-		Promise.all([
-			backendGetJson(`/v1/tools/${encodeURIComponent(name)}/signals/`).catch(() => null),
-			backendGetJson(`/v1/tools/${encodeURIComponent(name)}/media/`).catch(() => null)
-		]).then(([signals, media]) => {
+		toolPanels(name).then(({ signals, mediaRows }) => {
 			if (!stillCurrentTool()) return;
 			const signalsSlot = document.querySelector("[data-evolved-signals-slot]");
 			if (signalsSlot) signalsSlot.outerHTML = evolvedSignalsPanel(signals);
 			const mediaSlot = document.querySelector("[data-media-slot]");
-			const mediaRows = isJsonArray(media?.results) ? media.results.filter(isJsonRecord) : [];
 			if (mediaSlot) mediaSlot.outerHTML = mediaPanel(mediaRows);
 			bindOptionalToolPanelEvents(name);
 		});
 		if (signedIn()) {
-			serverWrite("POST", `/v1/tools/${encodeURIComponent(name)}/events/`, { eventType: "view" }).catch(() => {});
+			recordToolView(name).catch(() => {});
 		}
 		document.querySelector("[data-tool-claim]")?.addEventListener("click", () => openClaimDrawer(name));
 		afterDetailPrimaryPaint(() => {
@@ -1352,9 +1347,7 @@ export async function viewTool(name) {
 				out.textContent = t("tool.publishingToToolhub", "Publishing to official Toolhub…");
 			}
 			try {
-				await officialWrite("DELETE", `/v1/write/tools/${encodeURIComponent(name)}/`);
-				clearLocalToolDraft(name);
-				clearApiCache();
+				await deleteOfficialTool(name);
 				navigateTo("/my-tools");
 			} catch (error) {
 				if (out) {
@@ -1380,10 +1373,10 @@ export async function viewToolHistory(name) {
 		// tool nobody has ever edited and a history the replica has never been
 		// asked to hold both used to render "No revisions recorded.", which
 		// states the first when only the second is true.
-		apiGet(`/tools/${encodeURIComponent(name)}/revisions/`, { page_size: "20" }).catch(() => null)
+		toolRevisions(name)
 	]);
 	// Local Evolved edits show as the most recent revisions.
-	const live = isJsonArray(data?.results) ? data.results.filter(isJsonRecord) : [];
+	const live = data ?? [];
 	const revs = [...demoRevisionsFor(name), ...live];
 	const tool = liveT;
 	if (!tool && revs.length === 0) return viewNotFound();
@@ -1492,10 +1485,8 @@ function diffRevisionLine(revision) {
 export async function viewToolDiff(name, fromId, toId) {
 	const tool = INDEX[name];
 	const title = tool ? tool.title : name;
-	const from = encodeURIComponent(String(fromId));
-	const to = encodeURIComponent(String(toId));
-	const data = await apiGet(`/tools/${encodeURIComponent(name)}/revisions/${from}/diff/${to}/`).catch(() => null);
-	const operations = isJsonArray(data?.operations) && data.operations.every(isJsonRecord) ? data.operations : null;
+	const data = await toolRevisionDiff(name, fromId, toId);
+	const operations = data?.operations;
 	const body = operations
 		? operations.length > 0
 			? `<div class="tool-diff__wrap"><table class="tool-diff">

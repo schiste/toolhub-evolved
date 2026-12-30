@@ -1,37 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {
+	registerCrawlerUrl,
+	retryCrawlerRegistration,
+	unregisterCrawlerUrl,
+	discardCrawlerFallback,
+	discoverToolinfo,
+	startOwnershipChallenge,
+	verifyOwnershipChallenge,
+	recentCrawlerRuns
+} from "../lib/core/crawler-registration.js";
+import {
+	clearLocalAnnotationDraft,
+	publishTool,
+	publishAnnotations,
+	retryToolPublication,
+	discardToolFallback,
+	deleteOfficialTool,
+	proposeToolCorrection
+} from "../lib/core/tool-publishing.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { $, $input, dirAttrs, esc, isHttpUrl, textAttrs } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
 import {
 	annotationChangeDescriptors,
 	localCurationPatch,
-	officialAnnotationPayload,
-	officialToolPayload,
 	toolCoreChangeDescriptors
 } from "../lib/core/toolform-contracts.js";
-import {
-	backendErrorExplanation,
-	backendErrorBody,
-	backendGetJson,
-	clearApiCache,
-	getTool,
-	isNewTool,
-	newToolBase
-} from "../lib/core/api.js";
+import { backendErrorExplanation, backendErrorBody, getTool, isNewTool, newToolBase } from "../lib/core/api.js";
 import { navigateTo, toolHref } from "../lib/core/routing.js";
-import {
-	lifecycleMeta as baseLifecycleMeta,
-	officialWrite,
-	officialWriteAvailable,
-	serverWrite
-} from "../lib/core/serversync.js";
+import { lifecycleMeta as baseLifecycleMeta, officialWriteAvailable } from "../lib/core/serversync.js";
 import { getSimilarityIndex, nearestNeighbors } from "../lib/core/similarity.js";
 import { fromCsv, normStr, toCsv } from "../lib/core/util.js";
 import {
 	DEMO_KEYS,
 	SOURCE,
 	SYNC_STATUS,
-	clearLocalToolDraft,
 	crawlerUrlAdd,
 	crawlerUrlDelete,
 	crawlerUrls,
@@ -433,13 +436,6 @@ function saveAnnotationFallbackResult(name, anno, res, out) {
 	);
 }
 
-/** @param {string} name */
-function clearLocalAnnotationDraft(name) {
-	const m = toolAnnosMap();
-	delete m[name];
-	demoStore.set(DEMO_KEYS.toolAnnos, m);
-}
-
 /** @param {string | null} name */
 function setupToolCoreRetry(name) {
 	const retry = $("[data-tf-retry]");
@@ -450,7 +446,7 @@ function setupToolCoreRetry(name) {
 		out.className = "at__result";
 		out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
 		try {
-			const res = await officialWrite("POST", `/v1/write/tools/${encodeURIComponent(name)}/retry/`, { kind });
+			const res = await retryToolPublication(name, kind);
 			if (res?.result === SYNC_STATUS.localFallback) {
 				saveLocalToolDraft(name, readToolFormFields(), kind === "edit", lifecycleMeta(res), { log: false });
 				out.className = "at__result at__result--err";
@@ -461,8 +457,6 @@ function setupToolCoreRetry(name) {
 				);
 				return;
 			}
-			clearLocalToolDraft(name);
-			clearApiCache();
 			navigateTo(toolHref(name));
 		} catch (error) {
 			out.className = "at__result at__result--err";
@@ -484,15 +478,11 @@ function setupAnnotationRetry(name) {
 		out.className = "at__result";
 		out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
 		try {
-			const res = await officialWrite("POST", `/v1/write/tools/${encodeURIComponent(name)}/retry/`, {
-				kind: "annotations"
-			});
+			const res = await retryToolPublication(name, "annotations");
 			if (res?.result === SYNC_STATUS.localFallback) {
 				saveAnnotationFallbackResult(name, readAnnotationFormFields(), res, out);
 				return;
 			}
-			clearLocalAnnotationDraft(name);
-			clearApiCache();
 			navigateTo(toolHref(name));
 		} catch (error) {
 			out.className = "at__result at__result--err";
@@ -686,11 +676,7 @@ function setupToolCoreSubmit(form, { editing, name, current, changeReview }) {
 			out.className = "at__result";
 			out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
 			try {
-				const res = await officialWrite(
-					editing ? "PUT" : "POST",
-					editing ? `/v1/write/tools/${encodeURIComponent(tname)}/` : "/v1/write/tools/",
-					officialToolPayload(tname, fields, { includeName: !editing })
-				);
+				const res = await publishTool(tname, editing, fields);
 				if (res?.result === SYNC_STATUS.localFallback) {
 					saveLocalToolDraft(tname, fields, editing, lifecycleMeta(res), { log: false });
 					out.className = "at__result at__result--err";
@@ -701,8 +687,6 @@ function setupToolCoreSubmit(form, { editing, name, current, changeReview }) {
 					);
 					return;
 				}
-				clearLocalToolDraft(tname);
-				clearApiCache();
 				navigateTo(toolHref(tname));
 				return;
 			} catch (error) {
@@ -758,14 +742,9 @@ export async function viewToolForm(name = null) {
 	const coreState = coreMeta ? syncState(coreMeta) : null;
 	const coreRetryAttrs =
 		editing && !crawlerOwned && coreState?.retryAvailable && officialWriteAvailable()
-			? `data-tf-retry="${isNewTool(/** @type {string} */ (name)) ? "new" : "edit"}"`
+			? `data-tf-retry="${isNewTool(name) ? "new" : "edit"}"`
 			: "";
-	const coreDiscardAttrs =
-		editing && isNewTool(/** @type {string} */ (name))
-			? "data-tf-delete"
-			: hasLocalToolEdit
-				? "data-tf-revert"
-				: "";
+	const coreDiscardAttrs = editing && isNewTool(name) ? "data-tf-delete" : hasLocalToolEdit ? "data-tf-revert" : "";
 	const coreStatusPanel = coreMeta
 		? syncStatusPanel(coreMeta, {
 				title: t("toolforms.coreWriteStatus", "Core field write status"),
@@ -829,7 +808,7 @@ export async function viewToolForm(name = null) {
 		setupToolCoreSubmit(form, { editing, name, current: cur, changeReview });
 		setupToolCoreRetry(name);
 		const curation = $("[data-tf-curation]");
-		if (curation) {
+		if (curation && name !== null) {
 			curation.addEventListener("click", async () => {
 				const out = /** @type {HTMLElement} */ ($("[data-curation-result]"));
 				const patch = localCurationPatch(cur, readToolFormFields());
@@ -850,11 +829,7 @@ export async function viewToolForm(name = null) {
 					return;
 				}
 				try {
-					await serverWrite(
-						"POST",
-						`/v1/catalog/tools/${encodeURIComponent(/** @type {string} */ (name))}/curations/`,
-						{ patch, rationale }
-					);
+					await proposeToolCorrection(name, patch, rationale);
 					out.className = "at__result at__result--ok";
 					out.textContent = t(
 						"toolforms.localCorrectionSubmitted",
@@ -867,54 +842,37 @@ export async function viewToolForm(name = null) {
 			});
 		}
 		const rev = $("[data-tf-revert]");
-		if (rev) {
+		if (rev && name !== null) {
 			rev.addEventListener("click", async () => {
 				if (officialWriteAvailable()) {
-					await officialWrite(
-						"DELETE",
-						`/v1/write/tools/${encodeURIComponent(/** @type {string} */ (name))}/fallback/`,
-						{
-							kind: "edit"
-						}
-					).catch(() => undefined);
+					await discardToolFallback(name, "edit").catch(() => undefined);
 				}
 				const m = toolEditsMap();
-				delete m[/** @type {string} */ (name)];
+				delete m[name];
 				demoStore.set(DEMO_KEYS.toolEdits, m);
-				navigateTo(toolHref(/** @type {string} */ (name)));
+				navigateTo(toolHref(name));
 			});
 		}
 		const del = $("[data-tf-delete]");
-		if (del) {
+		if (del && name !== null) {
 			del.addEventListener("click", async () => {
 				if (officialWriteAvailable()) {
-					await officialWrite(
-						"DELETE",
-						`/v1/write/tools/${encodeURIComponent(/** @type {string} */ (name))}/fallback/`,
-						{
-							kind: "new"
-						}
-					).catch(() => undefined);
+					await discardToolFallback(name, "new").catch(() => undefined);
 				}
 				const m = toolNewMap();
-				delete m[/** @type {string} */ (name)];
+				delete m[name];
 				demoStore.set(DEMO_KEYS.toolNew, m);
 				navigateTo("/my-tools");
 			});
 		}
 		const officialDel = $("[data-tf-official-delete]");
-		if (officialDel) {
+		if (officialDel && name !== null) {
 			officialDel.addEventListener("click", async () => {
 				const out = /** @type {HTMLElement} */ ($("[data-official-result]"));
 				out.className = "at__result";
 				out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
 				try {
-					await officialWrite(
-						"DELETE",
-						`/v1/write/tools/${encodeURIComponent(/** @type {string} */ (name))}/`
-					);
-					clearLocalToolDraft(/** @type {string} */ (name));
-					clearApiCache();
+					await deleteOfficialTool(name);
 					navigateTo("/my-tools");
 				} catch (error) {
 					out.className = "at__result at__result--err";
@@ -1019,7 +977,7 @@ async function addToolRegisterCrawlerUrl(url, out) {
 	out.className = "at__result";
 	out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
 	try {
-		const res = await officialWrite("POST", "/v1/write/crawler/urls/", { url });
+		const res = await registerCrawlerUrl(url);
 		const local = res?.local || {};
 		const officialId =
 			local.officialId ??
@@ -1056,7 +1014,7 @@ async function addToolDiscoverToolinfoUrl(url, out, discoveryMisses, renderUrlLi
 	out.className = "at__result";
 	out.textContent = t("toolforms.discoveringToolinfo", "Looking for toolinfo.json…");
 	try {
-		const res = await serverWrite("POST", "/v1/crawler/toolinfo-discovery/", { url });
+		const res = await discoverToolinfo(url);
 		if (res?.ok && res.toolinfoUrl) {
 			out.textContent =
 				res.method === "sitemap"
@@ -1115,10 +1073,7 @@ function toolinfoControlWorkspace() {
 			result.className = "at__result";
 			result.textContent = t("toolforms.issuingControlChallenge", "Checking the URL and issuing a challenge…");
 			try {
-				const response = await serverWrite("POST", "/v1/toolinfo/ownership-challenges/", {
-					toolName,
-					toolinfoUrl
-				});
+				const response = await startOwnershipChallenge(toolName, toolinfoUrl);
 				const challenge = response?.challenge;
 				if (!challenge?.id || !challenge.token) {
 					throw new Error(
@@ -1147,10 +1102,7 @@ function toolinfoControlWorkspace() {
 			result.className = "at__result";
 			result.textContent = t("toolforms.verifyingControl", "Refetching the metadata file…");
 			try {
-				await serverWrite(
-					"POST",
-					`/v1/toolinfo/ownership-challenges/${encodeURIComponent(verify.getAttribute("data-control-verify") || "")}/verify/`
-				);
+				await verifyOwnershipChallenge(verify.getAttribute("data-control-verify") || "");
 				result.className = "at__result at__result--ok";
 				result.textContent = t(
 					"toolforms.controlVerified",
@@ -1224,14 +1176,10 @@ export function toolRegistrationWorkspace() {
 		const renderUrlList = () => {
 			/** @type {HTMLElement} */ ($("[data-url-list]")).innerHTML = addToolUrlRows(discoveryMisses);
 		};
-		backendGetJson("/v1/crawler/runs/")
-			.then((data) => {
+		recentCrawlerRuns()
+			.then((rows) => {
 				const box = $("[data-crawler-runs]");
-				if (box) {
-					box.innerHTML = addToolCrawlerRunRows(
-						isJsonArray(data?.results) ? data.results.filter(isJsonRecord) : []
-					);
-				}
+				if (box) box.innerHTML = addToolCrawlerRunRows(rows);
 				return undefined;
 			})
 			.catch(() => undefined);
@@ -1272,10 +1220,7 @@ export function toolRegistrationWorkspace() {
 				out.className = "at__result";
 				out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
 				try {
-					const res = await officialWrite(
-						"POST",
-						`/v1/write/crawler/urls/${encodeURIComponent(localId)}/retry/`
-					);
+					const res = await retryCrawlerRegistration(localId);
 					const local = res?.local || {};
 					const officialId =
 						local.officialId ??
@@ -1317,7 +1262,7 @@ export function toolRegistrationWorkspace() {
 			const out = /** @type {HTMLElement} */ ($("[data-ingest-result]"));
 			if (officialWriteAvailable() && officialId) {
 				try {
-					await officialWrite("DELETE", `/v1/write/crawler/urls/${officialId}/`);
+					await unregisterCrawlerUrl(officialId);
 				} catch (error) {
 					out.className = "at__result at__result--err";
 					out.textContent = t(
@@ -1329,7 +1274,7 @@ export function toolRegistrationWorkspace() {
 				}
 			} else if (officialWriteAvailable() && localId) {
 				try {
-					await officialWrite("DELETE", `/v1/write/crawler/urls/${localId}/fallback/`);
+					await discardCrawlerFallback(localId);
 				} catch (error) {
 					out.className = "at__result at__result--err";
 					out.textContent = t(
@@ -1436,17 +1381,11 @@ ${iconDiagnostic ? `\t\t\t${iconDiagnostic}\n` : ""}\t\t\t<div class="le__action
 				out.className = "at__result";
 				out.textContent = t("toolforms.publishingToToolhub", "Publishing to official Toolhub…");
 				try {
-					const res = await officialWrite(
-						"PUT",
-						`/v1/write/tools/${encodeURIComponent(name)}/annotations/`,
-						officialAnnotationPayload(anno)
-					);
+					const res = await publishAnnotations(name, anno);
 					if (res?.result === SYNC_STATUS.localFallback) {
 						saveAnnotationFallbackResult(name, anno, res, out);
 						return;
 					}
-					clearLocalAnnotationDraft(name);
-					clearApiCache();
 					navigateTo(toolHref(name));
 					return;
 				} catch (error) {
@@ -1468,13 +1407,9 @@ ${iconDiagnostic ? `\t\t\t${iconDiagnostic}\n` : ""}\t\t\t<div class="le__action
 		if (rev) {
 			rev.addEventListener("click", async () => {
 				if (officialWriteAvailable()) {
-					await officialWrite("DELETE", `/v1/write/tools/${encodeURIComponent(name)}/fallback/`, {
-						kind: "annotations"
-					}).catch(() => undefined);
+					await discardToolFallback(name, "annotations").catch(() => undefined);
 				}
-				const m = toolAnnosMap();
-				delete m[name];
-				demoStore.set(DEMO_KEYS.toolAnnos, m);
+				clearLocalAnnotationDraft(name);
 				navigateTo(toolHref(name));
 			});
 		}
