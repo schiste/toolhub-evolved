@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
 from backend import json_boundary
@@ -34,16 +34,16 @@ PRIVATE_ACTION_KEYS = {
 _NON_WORD_CHARS = re.compile(r"[^a-z0-9]+")
 
 
-def _key(value: Any) -> str:  # noqa: ANN401 - activity JSON is untrusted
+def _key(value: object) -> str:
     return _NON_WORD_CHARS.sub("_", str(value or "").strip().lower()).strip("_")
 
 
-def _target_type(row: dict[str, Any]) -> Any:  # noqa: ANN401 - normalized by _key
+def _target_type(row: dict[str, object]) -> object:
     target = row.get("target")
     return target.get("type") if isinstance(target, dict) else None
 
 
-def _content_id(row: dict[str, Any]) -> str:
+def _content_id(row: dict[str, object]) -> str:
     target = row.get("target")
     identifier = target.get("id") if isinstance(target, dict) else None
     if identifier is None:
@@ -132,7 +132,7 @@ def is_private_activity(row: object, published: Container[str] | None = None) ->
     return is_private_preference_activity(row) or is_private_list_activity(row, published)
 
 
-def public_activity_rows(rows: object, published: Container[str] | None = None) -> list[dict[str, Any]]:
+def public_activity_rows(rows: object, published: Container[str] | None = None) -> list[dict[str, object]]:
     """Return dictionary rows that are safe for shared activity surfaces.
 
     Callers that already hold the published-list allowlist pass it in; the rest

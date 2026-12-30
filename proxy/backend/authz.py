@@ -7,7 +7,6 @@ drafts, overlays, moderation queues, and operator-only local controls.
 """
 
 from dataclasses import dataclass
-from typing import Any
 
 from backend import config
 
@@ -59,7 +58,7 @@ class Resource:
     owner_user_id: int | None = None
 
 
-def clean_role(value: Any) -> str:  # noqa: ANN401 - untrusted DB/config value
+def clean_role(value: object) -> str:
     """Return a known Evolved role."""
     return value if isinstance(value, str) and value in ROLE_VALUES else ROLE_USER
 

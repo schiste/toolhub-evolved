@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Shared owner-by-tool cache for the Recent changes page."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
-from typing import Any
+from typing import TypedDict
 
 from sqlalchemy import delete
 from sqlalchemy.exc import SQLAlchemyError
@@ -37,7 +38,7 @@ class OwnerResult:
     stale: bool = False
 
 
-def clean_tool_names(values: list[Any], *, limit: int = OWNER_MAX_NAMES) -> list[str]:
+def clean_tool_names(values: Sequence[object], *, limit: int = OWNER_MAX_NAMES) -> list[str]:
     """Return unique non-empty Toolhub tool names, preserving first-seen order."""
     out: list[str] = []
     seen: set[str] = set()
@@ -52,7 +53,7 @@ def clean_tool_names(values: list[Any], *, limit: int = OWNER_MAX_NAMES) -> list
     return out
 
 
-def owner_from_tool_record(raw: Any) -> str:  # noqa: ANN401 - untrusted Toolhub JSON
+def owner_from_tool_record(raw: object) -> str:
     """Extract the display owner label the Recent table should show."""
     if not isinstance(raw, dict):
         return ""
@@ -157,12 +158,25 @@ def purge_expired() -> int:
     now = utcnow()
     try:
         with db.session_scope() as s:
-            return int(s.execute(delete(ToolOwnerCache).where(ToolOwnerCache.stale_until <= now)).rowcount or 0)
+            result = s.connection().execute(delete(ToolOwnerCache).where(ToolOwnerCache.stale_until <= now))
+            return int(result.rowcount or 0)
     except SQLAlchemyError:
         return 0
 
 
-def resolve_owners(tool_names: list[Any], *, fetch_budget: int | None = None) -> dict:
+class _OwnerMetadata(TypedDict):
+    source: str
+    cached: bool
+    stale: bool
+
+
+class _OwnerResults(TypedDict):
+    count: int
+    owners: dict[str, str]
+    meta: dict[str, _OwnerMetadata]
+
+
+def resolve_owners(tool_names: Sequence[object], *, fetch_budget: int | None = None) -> _OwnerResults:
     """Resolve owner labels for a bounded set of recent-change tool names.
 
     `fetch_budget` caps how many names may be resolved by going upstream in one
@@ -173,7 +187,7 @@ def resolve_owners(tool_names: list[Any], *, fetch_budget: int | None = None) ->
     """
     names = clean_tool_names(tool_names)
     owners: dict[str, str] = {}
-    meta: dict[str, dict[str, Any]] = {}
+    meta: dict[str, _OwnerMetadata] = {}
     remaining = fetch_budget
     for name in names:
         cached = _cached_owner(name)

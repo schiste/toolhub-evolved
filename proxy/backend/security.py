@@ -7,12 +7,15 @@ from collections import deque
 from collections.abc import Callable
 from functools import wraps
 from threading import Lock
-from typing import Any
+from typing import ParamSpec, TypeVar
 
 from flask import Response, g, jsonify, request, session
 
 from backend import db
 from backend.models import User
+
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 WRITE_LIMIT = 60  # writes per user…
 WRITE_WINDOW_SECONDS = 60.0  # …per rolling minute
@@ -89,7 +92,7 @@ class RollingLimit:
         """Create an empty limiter."""
         self.limit = limit
         self.window = window
-        self.times: dict[Any, deque[float]] = {}
+        self.times: dict[str | int, deque[float]] = {}
         self.last_sweep = 0.0
         self._lock = Lock()
 
@@ -113,7 +116,7 @@ class RollingLimit:
         for key in [k for k, times in self.times.items() if not times or now - times[-1] > self.window]:
             del self.times[key]
 
-    def exceeded(self, key: Any) -> bool:  # noqa: ANN401 — int uid or str address
+    def exceeded(self, key: str | int) -> bool:
         """Record one hit for `key` and report whether it is over the limit."""
         now = time.monotonic()
         with self._lock:
@@ -185,11 +188,11 @@ def csrf_ok(token: str) -> bool:
 GUARD_ATTR = "__toolhub_guard__"
 
 
-def login_required(fn: Callable[..., Any]) -> Callable[..., Any]:
+def login_required(fn: Callable[_P, _R]) -> Callable[_P, _R | Response]:
     """Require a signed-in session (401 otherwise)."""
 
     @wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — Flask view passthrough
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R | Response:
         if current_user_id() is None:
             return _reject(HTTP_UNAUTHORIZED, "sign in required")
         return fn(*args, **kwargs)
@@ -200,11 +203,11 @@ def login_required(fn: Callable[..., Any]) -> Callable[..., Any]:
     return wrapper
 
 
-def write_guard(fn: Callable[..., Any]) -> Callable[..., Any]:
+def write_guard(fn: Callable[_P, _R]) -> Callable[_P, _R | Response]:
     """Require session + CSRF header + rate-limit headroom for a write view."""
 
     @wraps(fn)
-    def wrapper(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — Flask view passthrough
+    def wrapper(*args: _P.args, **kwargs: _P.kwargs) -> _R | Response:
         uid = current_user_id()
         if uid is None:
             return _reject(HTTP_UNAUTHORIZED, "sign in required")
