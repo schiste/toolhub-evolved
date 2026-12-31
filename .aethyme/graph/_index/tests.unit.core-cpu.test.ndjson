@@ -16,6 +16,7 @@
 {"module":"tests.unit.core-cpu.test","symbol":"draftAnnotationKey","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:jvsvue3rhnqdd5i7k6nxhqj6je","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"draftCounts","kind":"function","node_id":"function:schiste/toolhub-evolved:sm25lfqrkrowsunhcaibod6spu","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"draftEditKey","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:ouflyboxurhmk5sec53yfdrzkq","file":"tests/unit/core-cpu.test.mjs"}
+{"module":"tests.unit.core-cpu.test","symbol":"draftRecord","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:fpxhnehcckqn6ohxx2my7scmfa","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"home lists and recent tools share a snapshot, search and profile batches take fresh ones","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:t6h7pmvqco4dl73ysksde3uevy","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"homeSnapshot","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ka2c5anjgncz3bnalrx7prnvvu","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"installStorage","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:j7zfiokxv242rqouxiofatnyym","file":"tests/unit/core-cpu.test.mjs"}
@@ -33,6 +34,7 @@
 {"module":"tests.unit.core-cpu.test","symbol":"reordered endorsements with equivalent numeric IDs refresh the rows silently","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:u5qbmkuuhxlmrrrge7xpqggsyq","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"resolved memberships skip storage, fingerprints and redundant events","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:cacmvndhs33e33wdw44u2ykn2e","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"searchToolCards","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:75yxfmgadg3v27v64h3bgvum3q","file":"tests/unit/core-cpu.test.mjs"}
+{"module":"tests.unit.core-cpu.test","symbol":"setServerUser","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nqzygr7ewrtyurtcomtgucqw4y","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"setUserContext","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lheb2fv2bir74ujdpqpnxv4hdq","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"test","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:z2at3n6ah7tqkn5thdfasvvz5i","file":"tests/unit/core-cpu.test.mjs"}
 {"module":"tests.unit.core-cpu.test","symbol":"toolBatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:abuimgk2xlmxwsg5sxtjjx25aq","file":"tests/unit/core-cpu.test.mjs"}
