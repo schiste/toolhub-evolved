@@ -84,6 +84,10 @@ jobs:
               run: |
                   time node tools/check-graph-cpu.mjs
                   time node tools/check-view-cpu.mjs
+                  time node tools/check-core-cpu.mjs
+                  time node tools/check-control-cpu.mjs
+                  time node tools/check-grid-cpu.mjs
+                  time node tools/check-view-batches.mjs
             - name: Check browser lifecycle states
               run: time node tools/check-browser-lifecycles.mjs
             - name: Check browser architecture
