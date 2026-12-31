@@ -1,0 +1,4 @@
+{"module":"tests.unit.view-cpu.test","symbol":"auth behavior coverage","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:c6krnmcv5ds2dn4d4bmipsxqi4","file":"tests/unit/view-cpu.test.mjs"}
+{"module":"tests.unit.view-cpu.test","symbol":"expect","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:g4zpwzxsmjfkzozaotoqakrvzq","file":"tests/unit/view-cpu.test.mjs"}
+{"module":"tests.unit.view-cpu.test","symbol":"it","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:x6cpky7tufm4rg5zvj4x6pjr4e","file":"tests/unit/view-cpu.test.mjs"}
+{"module":"tests.unit.view-cpu.test","symbol":"viewCpuViolations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6uhgufg42r4us7f7twnm44ur7u","file":"tests/unit/view-cpu.test.mjs"}
