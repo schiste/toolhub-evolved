@@ -36,7 +36,6 @@
 {"module":"public_html.lib.core.similarity","symbol":"normStr","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7mdes4kcikva2fwlcqioxq6yi4","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"normStr","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bev5rsylzwmssbkzihz6xfomg4","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"normStr","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ovky3vakc3b6666ju5kgpdcgdu","file":"public_html/lib/core/similarity.js"}
-{"module":"public_html.lib.core.similarity","symbol":"normalizeTool","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:uow45fwtz6jrrdca4wreddusnm","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"normalizeVector","kind":"function","node_id":"function:schiste/toolhub-evolved:tigrrd3n6rjbinszgm4vw7k74i","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"normalizeVector","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:a5ggwiw7fdfgv3lgumhzpneypq","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"out.push","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bvzsogojswvz7iyitnecwsijf4","file":"public_html/lib/core/similarity.js"}
@@ -54,7 +53,6 @@
 {"module":"public_html.lib.core.similarity","symbol":"shared.slice","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rrnud5kuriespsnpwzjwlte3d4","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"shared.sort","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hf4uz6aybp55lzehkmo2ah72ua","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"sharedTermsForVector","kind":"function","node_id":"function:schiste/toolhub-evolved:iivfng6uxtfrlhxrowooqor7wa","file":"public_html/lib/core/similarity.js"}
-{"module":"public_html.lib.core.similarity","symbol":"sharedTermsForVector","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tykvm4k4r5ajekcj76cjlnfjy4","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"term.indexOf","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4a7rg7tzbtrldqpf6kaxhkkpuq","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"term.indexOf","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ffumwannqixdi7d272grmvhfmm","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"term.slice","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7qmcq46x2dvwbqcnq3bfbjtnhq","file":"public_html/lib/core/similarity.js"}
@@ -62,6 +60,7 @@
 {"module":"public_html.lib.core.similarity","symbol":"termsOf","kind":"function","node_id":"function:schiste/toolhub-evolved:a4k3ln3m3b6b46oenbsvl2zw2y","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"termsOf","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hfu2z4ng326araksvi5254acva","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"termsOf","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kz4e2ookfxx4a7zpigfxsqfpdq","file":"public_html/lib/core/similarity.js"}
+{"module":"public_html.lib.core.similarity","symbol":"toolBatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:dcsp47bmuc7nglosmayauid7hq","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"vector.set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2k44alp2j3yzwy44dt42vjrozi","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"vector.set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hlg2le6yncn5ttonnhkkx64v5q","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"vector.values","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ueemgrunterxmfagtgvubbit44","file":"public_html/lib/core/similarity.js"}
