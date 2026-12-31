@@ -4,14 +4,16 @@ import { localCandidates, readFacets, requestSearchFacets, searchToolCards } fro
 /** @import { LocalCandidate } from "../lib/core/tool-search.js" */
 import { $, $$, $input, dirAttrs, esc } from "../lib/core/dom.js";
 import { fmt, t } from "../lib/core/i18n.js";
-import { cachedCanonicalTools, localToolBase } from "../lib/core/api.js";
+import { cachedCanonicalTools } from "../lib/core/api.js";
+import { toolBatch } from "../lib/core/tool-normalizer.js";
 import { navigateTo, skillsCatalogHref } from "../lib/core/routing.js";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, resolvePageSize } from "../lib/core/paging.js";
 import { attachEndorsements, attachEvolvedSummaries, completeness, rankFitsFirst } from "../lib/core/signals.js";
 import { button } from "../lib/atoms/button.js";
 import { FACET_GROUPS, renderFacetGroup } from "../lib/molecules/facet-group.js";
 import { renderPager } from "../lib/molecules/pager.js";
-import { toolCard } from "../lib/organisms/tool-card.js";
+import { pagedGrid } from "../lib/organisms/grid.js";
+import { toolGrid } from "../lib/organisms/tool-card.js";
 import { searchPeoplePreview } from "./search-people.js";
 import { searchSkillsPreview, viewSkillsCatalog } from "./skills.js";
 
@@ -118,10 +120,11 @@ export function resetLocalFirstStateForTests() {
  */
 function localStrip(candidates, live) {
 	const seen = new Set(live.map((tool) => tool.name));
+	const batch = toolBatch();
 	return candidates
 		.filter((rec) => !seen.has(rec.name))
 		.slice(0, LOCAL_STRIP_CAP)
-		.map((rec) => localToolBase(rec.name, rec));
+		.map((rec) => batch.localToolBase(rec.name, rec));
 }
 
 /** @param {AbortSignal} [signal] */
@@ -230,9 +233,10 @@ export async function viewSearch(signal) {
 	// Stryker disable next-line ConditionalExpression,EqualityOperator: firstResult/lastResult are only read in the results.length>0 branch of countHTML, where this guard is already true, so the empty-case value is never observed — equivalent.
 	const firstResult = results.length > 0 ? (page - 1) * pageSize + 1 : 0;
 	const lastResult = firstResult + results.length - 1;
+	const cards = pagedGrid("results", results, toolGrid, { offset: firstResult - 1, total });
 	const countHTML = loaded.unavailable
 		? t("search.toolsUnavailable", "Tool results could not be loaded.")
-		: results.length > 0
+		: results.length > 0 && !cards.mount
 			? t(
 					"search.showingRange",
 					"Showing $1-$2 of $3",
@@ -258,11 +262,11 @@ export async function viewSearch(signal) {
 	const resultsHTML = loaded.unavailable
 		? ""
 		: results.length > 0
-			? `<ul class="card-grid grid-tools" role="list">${results.map((t) => `<li>${toolCard(t)}</li>`).join("")}</ul>`
+			? cards.html
 			: `<p class="empty">${t("search.noToolsMatch", "No tools match these filters.")}</p>`;
 	const localHTML =
 		local.length > 0
-			? `<div class="panel browse__local"><h3 class="panel__title">${t("search.registeredHere", "Registered on this site")}</h3><ul class="card-grid grid-tools" role="list">${local.map((tool) => `<li>${toolCard(tool)}</li>`).join("")}</ul></div>`
+			? `<div class="panel browse__local"><h3 class="panel__title">${t("search.registeredHere", "Registered on this site")}</h3>${toolGrid(local)}</div>`
 			: "";
 
 	// Stryker disable next-line StringLiteral: button() defaults variant to "outline", so mutating this explicit "outline" to "" yields identical markup — equivalent.
@@ -303,6 +307,7 @@ export async function viewSearch(signal) {
 	</div>`;
 
 	function mount() {
+		cards.mount?.();
 		if (!initialFacetData) {
 			const holder = /** @type {HTMLElement | null} */ ($("[data-facet-groups]"));
 			facetsPending
@@ -367,7 +372,7 @@ export async function viewSearch(signal) {
 			e.preventDefault();
 			navigate({});
 		});
-		/** @type {HTMLElement} */ ($(".pager")).addEventListener("click", (e) => {
+		/** @type {HTMLElement} */ ($("nav.pager")).addEventListener("click", (e) => {
 			const b = /** @type {EventTarget} */ (e.target).closest("[data-page]");
 			if (!b) return;
 			navigate({

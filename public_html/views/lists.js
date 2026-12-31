@@ -34,9 +34,9 @@ import { icon } from "../lib/atoms/icon.js";
 import { mountChangeReview, shouldProceedWithFieldChanges } from "../lib/molecules/change-review.js";
 import { fieldProvenance, syncBadge, syncState, syncStatusPanel } from "../lib/molecules/sync-status.js";
 import { accountEmptyState, accountWorkbenchPage } from "../lib/organisms/account-workbench.js";
-import { grid } from "../lib/organisms/grid.js";
+import { grid, pagedGrid } from "../lib/organisms/grid.js";
 import { listCard, listCardData } from "../lib/organisms/list-card.js";
-import { toolCard } from "../lib/organisms/tool-card.js";
+import { toolGrid } from "../lib/organisms/tool-card.js";
 import { viewNotFound } from "./static-routes.js";
 
 /**
@@ -190,18 +190,19 @@ export async function viewLists() {
 	// Signed-in local Evolved lists appear first, clearly tagged.
 	const mine = signedIn() ? demoLists().map((list) => listCardData(list)) : [];
 	const all = [...mine, ...live];
+	const cards = pagedGrid("lists", all, (rows) => grid("grid-lists", rows, listCard));
 	const html = `
 	<div class="container page">
 		<div class="section-head"><h1 class="page__title">${t("lists.curatedLists", "Curated lists")}</h1>
 			${signedIn() ? button(t("lists.createAList", "Create a list"), { variant: "primary", href: "/lists/create", icon: "add" }) : ""}</div>
 		<p class="page__intro">${t("lists.listsIntro", "Community-published collections of tools for specific tasks and communities.")}</p>
-		${all.length > 0 ? grid("grid-lists", all, listCard) : `<p class="empty">${t("lists.noListsFound", "No lists found.")}</p>`}
+		${all.length > 0 ? cards.html : `<p class="empty">${t("lists.noListsFound", "No lists found.")}</p>`}
 	</div>`;
-	return { title: t("lists.curatedListsDocTitle", "Curated lists — Toolhub"), html };
+	return { title: t("lists.curatedListsDocTitle", "Curated lists — Toolhub"), html, mount: cards.mount };
 }
 /**
  * @param {string} id
- * @returns {Promise<{ title: string, html: string }>}
+ * @returns {Promise<{ title: string, html: string, mount?:()=>void }>}
  */
 export async function viewList(id) {
 	const isDemo = isDemoListId(id);
@@ -244,18 +245,20 @@ export async function viewList(id) {
 		attachEvolvedSummaries(tools, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
 	]);
 	tools = rankFitsFirst(tools);
+	const cards = pagedGrid("list", tools, toolGrid);
 	const html = `
 	<div class="container page">
 		<a class="back" href="/lists">${t("lists.allLists", "← All lists")}</a>
 		<div class="section-head"><h1 class="page__title"${dirAttrs(l.title)}>${esc(l.title)}${demoTag} <span class="lcard__count">${esc(t("lists.toolCount", "$1 {{PLURAL:$2|tool|tools}}", fmt(l.toolCount), l.toolCount))}</span></h1>${editBtn}</div>
 		<div class="prose page__intro"${dirAttrs(l.description)}>${esc(l.description)}</div>
-		${tools.length > 0 ? grid("grid-tools", tools, (/** @type {Tool} */ t) => toolCard(t)) : `<p class="empty">${t("lists.noToolsInList", "This list has no tools yet.")}</p>`}
+		${tools.length > 0 ? cards.html : `<p class="empty">${t("lists.noToolsInList", "This list has no tools yet.")}</p>`}
 	</div>`;
-	return { title: t("lists.docTitle", "$1 — Toolhub", l.title), html };
+	return { title: t("lists.docTitle", "$1 — Toolhub", l.title), html, mount: cards.mount };
 }
 // Evolved-local list drafts/fallbacks for the signed-in user.
 export function viewMyLists() {
 	const cards = demoLists().map((list) => listCardData(list));
+	const lists = pagedGrid("mine", cards, (rows) => grid("grid-lists", rows, listCard));
 	const createButton = button(t("lists.createAList", "Create a list"), {
 		variant: "primary",
 		href: "/lists/create",
@@ -263,7 +266,7 @@ export function viewMyLists() {
 	});
 	const body =
 		cards.length > 0
-			? grid("grid-lists", cards, listCard)
+			? lists.html
 			: accountEmptyState({
 					iconName: "list",
 					title: t("lists.noListsYetTitle", "No lists yet"),
@@ -287,7 +290,7 @@ export function viewMyLists() {
 		actions: createButton,
 		body
 	});
-	return { title: t("lists.yourListsDocTitle", "Your lists — Toolhub"), html };
+	return { title: t("lists.yourListsDocTitle", "Your lists — Toolhub"), html, mount: lists.mount };
 }
 // EXPERIMENTAL — favorites view. Tools are read by name (local-first via getTool); the
 // overlay only stores which names are favorited. Needs: GET /api/user/favorites/ in production.
@@ -297,9 +300,10 @@ export async function viewFavorites() {
 		attachEndorsements(tools, { defer: true }),
 		attachEvolvedSummaries(tools, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
 	]);
+	const cards = pagedGrid("favorites", tools, toolGrid);
 	const body =
 		tools.length > 0
-			? grid("grid-tools", tools, (/** @type {Tool} */ t) => toolCard(t))
+			? cards.html
 			: accountEmptyState({
 					iconName: "starOutline",
 					title: t("lists.noFavoritesYetTitle", "No favorites yet"),
@@ -315,6 +319,7 @@ export async function viewFavorites() {
 				});
 	return {
 		title: t("lists.favoritesDocTitle", "Favorites — Toolhub"),
+		mount: cards.mount,
 		html: accountWorkbenchPage({
 			active: "favorites",
 			title: t("lists.favorites", "Favorites"),

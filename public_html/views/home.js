@@ -5,7 +5,8 @@ import { isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc, textAttrs } from "../lib/core/dom.js";
 import { ownToolsForHome, featuredLists, homeSnapshot, homeSections, homeReplica } from "../lib/core/home-data.js";
 import { t, tWithElements, updatedTimeTag } from "../lib/core/i18n.js";
-import { cachedCanonicalTools, getToolsByName, normalizeTool } from "../lib/core/api.js";
+import { cachedCanonicalTools, getToolsByName } from "../lib/core/api.js";
+import { toolBatch } from "../lib/core/tool-normalizer.js";
 import {
 	attachEndorsements,
 	attachEvolvedSummaries,
@@ -24,9 +25,9 @@ import { avatar } from "../lib/atoms/avatar.js";
 import { button } from "../lib/atoms/button.js";
 import { icon } from "../lib/atoms/icon.js";
 import { cardGridSkeleton } from "../lib/molecules/skeleton.js";
-import { grid } from "../lib/organisms/grid.js";
+import { grid, pagedGrid } from "../lib/organisms/grid.js";
 import { listCard } from "../lib/organisms/list-card.js";
-import { toolCard } from "../lib/organisms/tool-card.js";
+import { toolGrid } from "../lib/organisms/tool-card.js";
 
 // The intent menus close on an outside click / Escape via document-level
 // listeners. They are registered in mount(), so without cleanup each revisit to
@@ -118,7 +119,9 @@ const PERSONAL_TOOLS_CACHE_TTL_MS = 5 * 60 * 1000;
  */
 function readPersonalToolsCache(username) {
 	const cached = personalToolsCacheGet(username);
-	return cached ? { tools: cached.tools.map((tool) => normalizeTool(tool)), updatedAt: cached.updatedAt } : null;
+	if (!cached) return null;
+	const batch = toolBatch();
+	return { tools: cached.tools.map((tool) => batch.normalizeTool(tool)), updatedAt: cached.updatedAt };
 }
 
 /** @param {string} username @param {Tool[]} tools */
@@ -260,12 +263,10 @@ function recentToolsHTML(recentTools) {
 /**
  * @param {Tool[]} tools
  * @param {string} empty
- * @param {(t: Tool, i: number) => string} [render]
+ * @param {boolean} [ranked]
  */
-function toolsGridHTML(tools, empty, render) {
-	return tools.length > 0
-		? grid("grid-tools", tools, render || ((/** @type {Tool} */ t) => toolCard(t)))
-		: `<p class="empty">${esc(empty)}</p>`;
+function toolsGridHTML(tools, empty, ranked = false) {
+	return toolGrid(tools, ranked) || `<p class="empty">${esc(empty)}</p>`;
 }
 /**
  * @param {ToolList[]} lists
@@ -387,8 +388,9 @@ async function personalHomeModel() {
  * @param {PersonalSection} section
  * @param {string} empty
  * @param {string} error
+ * @param {Array<()=>void>} mounts
  */
-function personalToolsSectionHTML(title, href, section, empty, error) {
+function personalToolsSectionHTML(title, href, section, empty, error, mounts) {
 	let body;
 	switch (section.status) {
 		case "loading":
@@ -397,31 +399,37 @@ function personalToolsSectionHTML(title, href, section, empty, error) {
 		case "failed":
 			body = `<p class="empty">${esc(error)}</p>`;
 			break;
-		case "ready":
-			body = toolsGridHTML(section.tools, empty);
+		case "ready": {
+			const cards = pagedGrid(href, section.tools, (rows) => toolsGridHTML(rows, empty));
+			body = cards.html;
+			if (cards.mount) mounts.push(cards.mount);
 			break;
+		}
 	}
 	return `<div class="section-head"><h2>${esc(title)}</h2><a class="link" href="${href}">${t("home.viewAll", "View all")}</a></div>${body}`;
 }
 /**
  * @param {HomeModel} model
  * @param {IntentState} state
+ * @param {Array<()=>void>} [mounts]
  */
-function renderHomeMain(model, state) {
+function renderHomeMain(model, state, mounts = []) {
 	if (model.personal) {
 		return `${personalToolsSectionHTML(
 			t("home.yourFavorites", "Your favorite tools"),
 			"/favorites",
 			model.personal.favorites,
 			t("home.noFavorites", "You have not saved any favorite tools yet."),
-			t("home.favoritesError", "Your favorites could not be loaded right now.")
+			t("home.favoritesError", "Your favorites could not be loaded right now."),
+			mounts
 		)}
 		${personalToolsSectionHTML(
 			t("home.yourTools", "Your tools"),
 			"/my-tools",
 			model.personal.ownTools,
 			t("home.noOwnTools", "No Toolhub tools are currently associated with your account."),
-			t("home.ownToolsError", "Your tools could not be loaded right now.")
+			t("home.ownToolsError", "Your tools could not be loaded right now."),
+			mounts
 		)}`;
 	}
 	const filtered = hasHomeFilters(state);
@@ -434,7 +442,7 @@ function renderHomeMain(model, state) {
 		<div class="section-head"><h2>${t("home.featuredTools", "Featured tools")}</h2><a class="link" href="${featuredHref}">${t("home.viewAll", "View all")}</a></div>
 		${toolsGridHTML(model.featuredRanked, t("home.noToolsMatch", "No tools match this sentence."))}
 		<div class="section-head"><h2>${t("home.mostListed", "Most listed")}</h2><a class="link" href="${filtered ? searchHrefForState(state) : "/lists"}">${filtered ? t("home.viewAll", "View all") : t("home.viewLists", "View lists")}</a></div>
-		${toolsGridHTML(model.mostListedRanked, t("home.noListedToolsMatch", "No listed tools match this sentence."), (t, i) => toolCard(t, { rank: i + 1 }))}
+		${toolsGridHTML(model.mostListedRanked, t("home.noListedToolsMatch", "No listed tools match this sentence."), true)}
 		<div class="section-head"><h2>${t("home.curatedLists", "Curated lists")}</h2><a class="link" href="/lists">${t("home.viewAllLists", "View all lists")}</a></div>
 		${listsGridHTML(model.lists.slice(0, 6), t("home.noCuratedListsMatch", "No curated lists match this sentence."))}`;
 }
@@ -443,7 +451,7 @@ function renderHomeMain(model, state) {
  * Render every tool from every upstream administrator-featured list.
  * This is intentionally a complete aggregate view; ranking policy remains in
  * the shared context signal so the homepage and this page stay consistent.
- * @returns {Promise<{ title: string, html: string }>}
+ * @returns {Promise<{ title: string, html: string, mount?:()=>void }>}
  */
 export async function viewFeaturedTools() {
 	const lists = await featuredLists();
@@ -453,12 +461,16 @@ export async function viewFeaturedTools() {
 		attachEvolvedSummaries(tools, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
 	]);
 	const ranked = rankFitsFirst(tools);
+	const cards = pagedGrid("featured", ranked, (rows) =>
+		toolsGridHTML(rows, t("home.noFeaturedTools", "No featured tools found."))
+	);
 	return {
+		mount: cards.mount,
 		title: t("home.featuredToolsDocTitle", "Featured tools — Toolhub"),
 		html: `<div class="container page">
 		<div class="section-head"><h1 class="page__title">${t("home.featuredTools", "Featured tools")}</h1><a class="link" href="/lists">${t("home.viewFeaturedLists", "View featured lists")}</a></div>
 		<p class="page__intro">${t("home.featuredToolsIntro", "Tools included in public lists selected for the Toolhub landing page.")}</p>
-		${toolsGridHTML(ranked, t("home.noFeaturedTools", "No featured tools found."))}
+		${cards.html}
 	</div>`
 	};
 }
@@ -731,7 +743,10 @@ export async function viewHome() {
 			};
 			/** @param {HomeModel} model */
 			const renderHomeModel = (model) => {
-				homeMain.innerHTML = renderHomeMain(model, state);
+				/** @type {Array<()=>void>} */
+				const mounts = [];
+				homeMain.innerHTML = renderHomeMain(model, state, mounts);
+				for (const mount of mounts) mount();
 				homeRecent.innerHTML = recentToolsHTML(model.recentTools);
 			};
 			const renderHomeError = () => {
