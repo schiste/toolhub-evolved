@@ -20,23 +20,16 @@ from __future__ import annotations
 
 from datetime import timedelta
 from itertools import islice
-from threading import Lock
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING
 
-from backend import api_cache, cache_json, canonical_tools, catalog_read
+from backend import api_cache, cache_json, canonical_tools, catalog_read, home_memory
 from backend.failure_reporting import report_failure
 from backend.models import utcnow
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from datetime import datetime
 
     from backend.tool_summaries import SummaryRead
-
-
-class _MemoryCache(TypedDict, total=False):
-    expires_at: datetime
-    payload: cache_json.PreparedJSON
 
 
 # Bump when the payload shape changes, so old cached rows are ignored rather
@@ -56,13 +49,13 @@ RECENT_TOOL_COUNT = 5
 MEMBERSHIP_PAGE_SIZE = 50
 MEMBERSHIP_MAX_PAGES = 4
 
-_CACHE: _MemoryCache = {}
-_CACHE_LOCK = Lock()
+_CACHE = home_memory.entry
 
 
-def _cache_url() -> str:
+def _cache_url(revision: str = "") -> str:
     """Return the stable synthetic URL for the shared cache row."""
-    return f"https://toolhub-evolved.local/v1/home/?version={HOME_CACHE_VERSION}"
+    base = f"https://toolhub-evolved.local/v1/home/?version={HOME_CACHE_VERSION}"
+    return f"{base}&revision={revision}" if revision else base
 
 
 def _results(payload: object) -> list[dict[str, object]]:
@@ -155,30 +148,31 @@ def build(summaries_for: Callable[[list[str]], SummaryRead]) -> dict[str, object
     }
 
 
-def _remember(payload: cache_json.PreparedJSON) -> None:
+def _remember(payload: cache_json.PreparedJSON, revision: str = "") -> None:
     """Keep a short-lived per-worker copy in front of the shared cache."""
-    with _CACHE_LOCK:
+    with home_memory.lock:
+        _CACHE["revision"] = revision
         _CACHE["payload"] = payload
         _CACHE["expires_at"] = utcnow() + timedelta(seconds=HOME_MEMORY_FRESH_SECONDS)
 
 
-def _remembered() -> cache_json.PreparedJSON | None:
+def _remembered(revision: str = "") -> cache_json.PreparedJSON | None:
     """Return the per-worker copy while it is fresh."""
-    with _CACHE_LOCK:
+    with home_memory.lock:
         expires_at = _CACHE.get("expires_at")
-        if expires_at is None or expires_at <= utcnow():
+        if expires_at is None or expires_at <= utcnow() or _CACHE.get("revision") != revision:
             return None
         return _CACHE.get("payload")
 
 
-def _shared(*, allow_stale: bool = False) -> dict[str, object] | None:
+def _shared(revision: str = "", *, allow_stale: bool = False) -> dict[str, object] | None:
     """Read a composed payload from the shared cache.
 
     Stale is opt-in, and only used when a rebuild fails. Serving stale freely
     would mean that once this row was written the landing page never refreshed
     again until the row expired a day later.
     """
-    cached = api_cache.get(_cache_url(), allow_stale=allow_stale)
+    cached = api_cache.get(_cache_url(revision), allow_stale=allow_stale)
     if cached is None:
         return None
     return cache_json.object_payload(cached.body, lists=("lists",))
@@ -191,13 +185,21 @@ def payload(summaries_for: Callable[[list[str]], SummaryRead]) -> dict[str, obje
 
 def prepared(summaries_for: Callable[[list[str]], SummaryRead]) -> cache_json.PreparedJSON:
     """Return the landing-page payload, composing it only when nothing is cached."""
-    remembered = _remembered()
+    with home_memory.lock:
+        return _load(summaries_for)
+
+
+def _load(summaries_for: Callable[[list[str]], SummaryRead]) -> cache_json.PreparedJSON:
+    revision = api_cache.home_revision()
+    if revision is None:
+        return cache_json.prepare(build(summaries_for))
+    remembered = _remembered(revision)
     if remembered is not None:
         return remembered
-    shared = _shared()
+    shared = _shared(revision)
     if shared is not None:
         encoded = cache_json.prepare(shared)
-        _remember(encoded)
+        _remember(encoded, revision)
         return encoded
     try:
         composed = build(summaries_for)
@@ -205,26 +207,25 @@ def prepared(summaries_for: Callable[[list[str]], SummaryRead]) -> cache_json.Pr
         report_failure("home_payload.payload")
         # Upstream is unreachable or a read failed. A day-old landing page beats
         # an error page, and the shared row is kept for exactly this.
-        stale = _shared(allow_stale=True)
+        stale = _shared(revision, allow_stale=True)
         if stale is not None:
             encoded = cache_json.prepare(stale)
-            _remember(encoded)
+            _remember(encoded, revision)
             return encoded
         raise
     encoded = cache_json.prepare(composed)
     api_cache.put_success(
-        _cache_url(),
+        _cache_url(revision),
         api_cache.CacheableResponse(status=200, content_type="application/json", body=encoded.body),
         fresh_seconds=HOME_FRESH_SECONDS,
         stale_if_error_seconds=HOME_STALE_SECONDS,
     )
-    _remember(encoded)
+    _remember(encoded, revision)
     return encoded
 
 
 def invalidate() -> int:
     """Drop the composed payload after a change that affects the landing page."""
-    with _CACHE_LOCK:
-        _CACHE.pop("expires_at", None)
-        _CACHE.pop("payload", None)
-    return api_cache.invalidate_url(_cache_url())
+    with home_memory.lock:
+        home_memory.evict()
+        return api_cache.invalidate_url(_cache_url(api_cache.home_revision() or ""))

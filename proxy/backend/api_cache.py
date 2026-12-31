@@ -3,9 +3,11 @@
 
 import json
 from collections.abc import Callable, Iterable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from hashlib import sha256
+from secrets import token_hex
 from urllib.parse import unquote, urlparse
 
 from sqlalchemy import and_, delete, false, or_, select, update
@@ -14,7 +16,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, load_only
 from sqlalchemy.sql.elements import ColumnElement
 
-from backend import db, mutation_lease
+from backend import db, home_memory, mutation_lease
 from backend.cache_writes import store
 from backend.failure_reporting import report_failure
 from backend.models import ApiCache, ApiCacheMeta, MutationLease, utcnow
@@ -250,6 +252,27 @@ def responses_for_path(path: str, *, strict: bool = False) -> list[CachedRespons
         return []
 
 
+def home_revision() -> str | None:
+    """Fence late builds across replicas with one point read, without loading the body."""
+    try:
+        with db.session_scope() as s:
+            return _metadata_value(s, "home_revision") or ""
+    except SQLAlchemyError:
+        report_failure("api_cache.home_revision")
+        return None
+
+
+def _drop_home(session: Session) -> None:
+    """Retire the public composition inside the replica write transaction.
+
+    In particular a list may have become private. Do not retain the old
+    membership data as a stale fallback after a confirmed change.
+    """
+    home_memory.evict()
+    _set_metadata(session, "home_revision", token_hex(16), utcnow())
+    session.execute(delete(ApiCache).where(ApiCache.path == "/v1/home/"))
+
+
 def put_success(
     url: str,
     upstream: CacheableResponse,
@@ -280,8 +303,11 @@ def put_success(
         last_error=None,
     )
     try:
-        with db.session_scope() as s:
+        changes_lists = path == _LIST_COLLECTION_PATH
+        with home_memory.lock if changes_lists else nullcontext(), db.session_scope() as s:
             store(s, row)
+            if changes_lists:
+                _drop_home(s)
     except SQLAlchemyError:
         report_failure("api_cache.put_success")
         # Cache persistence must never break live reads.
@@ -451,7 +477,7 @@ def _list_clause(list_ids: set[str]) -> ColumnElement[bool] | None:
     )
 
 
-def _delete_where(clause: ColumnElement[bool] | None) -> int:
+def _delete_where(clause: ColumnElement[bool] | None, *, affects_home: bool = True) -> int:
     """Delete cached rows matching an indexed SQL predicate.
 
     Matching happens in the database. The previous Python-side scan had to load
@@ -461,8 +487,11 @@ def _delete_where(clause: ColumnElement[bool] | None) -> int:
     if clause is None:
         return 0
     try:
-        with db.session_scope() as s:
-            return _affected_rows(s.execute(delete(ApiCache).where(clause)))
+        with home_memory.lock, db.session_scope() as s:
+            removed = _affected_rows(s.execute(delete(ApiCache).where(clause)))
+            if affects_home:
+                _drop_home(s)
+            return removed
     except SQLAlchemyError:
         report_failure("api_cache.delete_where")
         return 0
@@ -529,7 +558,7 @@ def invalidate_graph() -> int:
 
 def invalidate_url(url: str) -> int:
     """Invalidate one exact cached entry, derived payloads included."""
-    return _delete_where(ApiCache.url_hash == _key(url))
+    return _delete_where(ApiCache.url_hash == _key(url), affects_home=_path(url) == "/v1/home/")
 
 
 def _recent_clause(rows: Iterable[dict[str, object]]) -> ColumnElement[bool] | None:
@@ -585,8 +614,11 @@ def _poll_recent(fetch_recent: Callable[[], list[dict[str, object]]]) -> int:
     new_rows = _new_recent_rows(rows, last_marker)
     clause = _recent_clause(new_rows)
     try:
-        with db.session_scope() as s:
-            removed = _affected_rows(s.execute(delete(ApiCache).where(clause))) if clause is not None else 0
+        with home_memory.lock, db.session_scope() as s:
+            removed = 0
+            if clause is not None:
+                removed = _affected_rows(s.execute(delete(ApiCache).where(clause)))
+                _drop_home(s)
             _set_metadata(s, _RECENT_LATEST_MARKER_KEY, latest_marker, utcnow())
     except SQLAlchemyError:
         report_failure("api_cache.maybe_poll_recent_changes")
@@ -623,6 +655,7 @@ def backfill_index_columns(*, batch_size: int = 500) -> int:
 
 def clear() -> None:
     """Clear the API cache, used by tests and operator cleanup scripts."""
-    with db.session_scope() as s:
+    with home_memory.lock, db.session_scope() as s:
+        home_memory.evict()
         s.execute(delete(ApiCache))
         s.execute(delete(ApiCacheMeta))

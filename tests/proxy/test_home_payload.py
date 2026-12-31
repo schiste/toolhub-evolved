@@ -332,3 +332,68 @@ def test_invalidate_clears_both_the_local_and_shared_caches():
     assert removed == 1
     assert home_payload._CACHE == {}
     assert home_payload._shared() is None
+
+
+def test_ten_concurrent_cold_reads_build_once_and_detach(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    start = Barrier(10)
+    calls = []
+
+    def build(_):
+        calls.append(1)
+        return {"lists": [1]}
+
+    def read(_):
+        start.wait(timeout=20)
+        return home_payload.payload(lambda _: None)
+
+    monkeypatch.setattr(home_payload, "build", build)
+    with ThreadPoolExecutor(max_workers=10) as pool:
+        copies = list(pool.map(read, range(10)))
+    assert calls == [1]
+    copies[0]["lists"].clear()
+    assert all(row == {"lists": [1]} for row in copies[1:])
+
+
+def test_other_worker_and_late_builder_cannot_revive_removed_list(monkeypatch):
+    old = {"lists": ["removed"]}
+    home_payload._remember(cache_json.prepare(old))
+    old_entry = dict(home_payload._CACHE)
+    _put_shared(old)
+    api_cache.invalidate_list(9)
+    assert not home_payload._CACHE
+    assert home_payload._shared(allow_stale=True) is None
+    home_payload._CACHE.update(old_entry)
+    _put_shared(old)
+    monkeypatch.setattr(home_payload, "build", lambda _: {"lists": []})
+    assert home_payload.payload(lambda _: None) == {"lists": []}
+    assert home_payload.invalidate() == 1
+    api_cache.invalidate_url("https://toolhub.wikimedia.org/api/tools/sample/")
+
+
+def test_list_replacement_and_change_feed_retire_composed_payload(monkeypatch):
+    monkeypatch.setattr(api_cache, "RECENT_POLL_SECONDS", 0)
+    api_cache.maybe_poll_recent_changes(lambda: [{"id": 2}])
+    _put_shared({"lists": [1]})
+    api_cache.put_success(
+        "https://toolhub.wikimedia.org/api/lists/?page=1",
+        api_cache.CacheableResponse(200, "application/json", b'{"results":[]}'),
+    )
+    revision = api_cache.home_revision()
+    assert revision and home_payload._shared(allow_stale=True) is None
+    api_cache.maybe_poll_recent_changes(lambda: [{"id": 3, "content_type": "tool", "content_id": "abc"}])
+    assert api_cache.home_revision() != revision
+
+
+def test_revision_failure_bypasses_cached_data(monkeypatch):
+    from sqlalchemy.exc import SQLAlchemyError
+
+    def unavailable():
+        raise SQLAlchemyError("offline")
+
+    monkeypatch.setattr(db, "session_scope", unavailable)
+    home_payload._remember(cache_json.prepare({"lists": ["old"]}))
+    monkeypatch.setattr(home_payload, "build", lambda _: {"lists": ["current"]})
+    assert home_payload.payload(lambda _: None) == {"lists": ["current"]}
