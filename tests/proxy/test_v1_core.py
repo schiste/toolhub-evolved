@@ -220,7 +220,9 @@ def test_feed_list_revisions_happy_path(client, monkeypatch):
 
 
 def test_v1_home_endpoint(client, monkeypatch):
-    monkeypatch.setattr(v1_api.home_payload, "payload", lambda summaries_for: {"ok": True})
+    from backend.cache_json import prepare
+
+    monkeypatch.setattr(v1_api.home_payload, "prepared", lambda summaries_for: prepare({"ok": True}))
     resp = client.get("/v1/home/")
     assert resp.status_code == 200
     assert resp.get_json() == {"ok": True}
