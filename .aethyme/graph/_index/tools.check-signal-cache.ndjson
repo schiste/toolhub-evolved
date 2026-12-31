@@ -1,0 +1,10 @@
+{"module":"tools.check-signal-cache","symbol":"Map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:476fykha6x7fqvzdldd7tckvim","file":"tools/check-signal-cache.mjs"}
+{"module":"tools.check-signal-cache","symbol":"VisitorKeys","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5lb3bj6yzaw6ur3scdgvgb375u","file":"tools/check-signal-cache.mjs"}
+{"module":"tools.check-signal-cache","symbol":"file","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:2s54vlfh7emrybbkgaj6mr7fm4","file":"tools/check-signal-cache.mjs"}
+{"module":"tools.check-signal-cache","symbol":"imports.set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:4d2ofshrit2ykhdfena67guyda","file":"tools/check-signal-cache.mjs"}
+{"module":"tools.check-signal-cache","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:d25tpi45tszp6y376d4ybmi3aa","file":"tools/check-signal-cache.mjs"}
+{"module":"tools.check-signal-cache","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xwdgtfx3qovd7xumlf2p556kqa","file":"tools/check-signal-cache.mjs"}
+{"module":"tools.check-signal-cache","symbol":"pathToFileURL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fabu465srd66gqxf6ufewr2qme","file":"tools/check-signal-cache.mjs"}
+{"module":"tools.check-signal-cache","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:54z5ymlo52zlxhnvk657qeydgu","file":"tools/check-signal-cache.mjs"}
+{"module":"tools.check-signal-cache","symbol":"signalCacheViolations","kind":"function","node_id":"function:schiste/toolhub-evolved:2ebk7umd4hbthjoo3gear24vjq","file":"tools/check-signal-cache.mjs"}
+{"module":"tools.check-signal-cache","symbol":"visit","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wpgrl6blvo4xc4q4i4w5ozmaay","file":"tools/check-signal-cache.mjs"}
