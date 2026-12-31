@@ -8,14 +8,22 @@ repository has been scanned, so an empty result must never read as "no tool
 does this."
 """
 
+from __future__ import annotations
+
 from datetime import timedelta
-from time import time
+from threading import Lock
+from time import monotonic
+from typing import TYPE_CHECKING, Generic, TypeVar
 
 from flask import Blueprint, Response, jsonify, request
-from sqlalchemy.orm import Session
 
 from backend import canonical_tools, db, discovery_repository, facet_names, security, tool_facets
 from backend.discovery_repository import dependency_values
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from sqlalchemy.orm import Session
 
 v1_facets_bp = Blueprint("v1_facets", __name__)
 
@@ -36,60 +44,61 @@ def coverage(s: Session) -> dict[str, int]:
     return {"scannedTools": tool_facets.scanned_tool_count(s), "totalTools": total}
 
 
-# In-memory per-worker cache for facet value counts: (field_name, limit) -> (timestamp, values, total)
-_value_cache: dict[tuple[str, int], tuple[float, list[dict[str, object]], int]] = {}
-# Same-shaped cache for the coverage counts every discovery response carries.
-_coverage_cache: dict[str, tuple[float, dict[str, int]]] = {}
 VALUES_MAX_AGE = timedelta(minutes=15)
+_T = TypeVar("_T")
+_ValueCounts = tuple[list[dict[str, object]], int]
+
+
+class _Snapshot(Generic[_T]):
+    """Serialize fills for one field, including the shared coverage counts."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._cached: tuple[float, _T] | None = None
+
+    def read(self, load: Callable[[Session], _T]) -> _T:
+        with self._lock:
+            if self._cached is None or monotonic() >= self._cached[0]:
+                with db.session_scope() as s:
+                    result = load(s)
+                self._cached = (monotonic() + VALUES_MAX_AGE.total_seconds(), result)
+            return self._cached[1]
+
+
+class _FacetCache:
+    def __init__(self) -> None:
+        self.values = {name: _Snapshot[_ValueCounts]() for name in facet_names.DISCOVERY_STORAGE_TO_PUBLIC}
+        self.coverage = _Snapshot[dict[str, int]]()
+
+
+_cache = _FacetCache()
 
 
 def clear_cache() -> None:
-    """Clear the value-count and coverage caches (tests)."""
-    _value_cache.clear()
-    _coverage_cache.clear()
+    """Detach in-flight fills so they cannot repopulate the new cache."""
+    global _cache  # noqa: PLW0603 - atomically replace both per-worker caches
+    _cache = _FacetCache()
 
 
 def cached_coverage() -> dict[str, int]:
-    """Coverage counts, cached per worker for 15 minutes.
-
-    Two COUNT(DISTINCT) aggregates that change on the same slow cadence as
-    the facet values; without this the value cache built to absorb MCP
-    fan-out saved one query per hit and immediately spent two here.
-    """
-    now = time()
-    cached = _coverage_cache.get("coverage")
-    if cached and now - cached[0] < VALUES_MAX_AGE.total_seconds():
-        return dict(cached[1])
-    with db.session_scope() as s:
-        disclosed = coverage(s)
-    _coverage_cache["coverage"] = (now, disclosed)
-    return dict(disclosed)
+    """Return a private copy of the worker's 15-minute coverage counts."""
+    return dict(_cache.coverage.read(coverage))
 
 
 def cached_facet_values(facet_type: str, *, limit: int) -> dict[str, object]:
-    """Value counts + truncation info, cached per worker for 15 minutes.
-
-    Clamps limit to [1, MAX_VALUE_RESULTS] BEFORE the cache lookup so
-    hostile ?limit= values cannot mint unbounded cache entries.
-    """
+    """Serve all limits from one bounded, ranked prefix per storage field."""
     clamped = max(1, min(tool_facets.MAX_VALUE_RESULTS, int(limit or tool_facets.DEFAULT_VALUE_RESULTS)))
-    key = (facet_type, clamped)
-    now = time()
+    field = str(facet_type or "").strip()
+    snapshot = _cache.values.get(field)
+    if snapshot is None:
+        return {"values": [], "totalValues": 0}
 
-    # Check cache
-    if key in _value_cache:
-        cached_time, cached_values, cached_total = _value_cache[key]
-        if now - cached_time < VALUES_MAX_AGE.total_seconds():
-            return {"values": cached_values, "totalValues": cached_total}
+    def load(s: Session) -> _ValueCounts:
+        values = tool_facets.facet_value_counts(s, field, limit=tool_facets.MAX_VALUE_RESULTS)
+        return values, tool_facets.count_facet_values(s, field)
 
-    # Cache miss or expired: query
-    with db.session_scope() as s:
-        values = tool_facets.facet_value_counts(s, facet_type, limit=clamped)
-        total = tool_facets.count_facet_values(s, facet_type)
-
-    # Store in cache
-    _value_cache[key] = (now, values, total)
-    return {"values": values, "totalValues": total}
+    values, total = snapshot.read(load)
+    return {"values": [dict(row) for row in values[:clamped]], "totalValues": total}
 
 
 def _public_matched(matched: list[dict[str, object]]) -> list[dict[str, object]]:

@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Facet discovery endpoints: tool lookup by signal, value listing, coverage."""
 
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import timedelta
+from threading import Event
+from unittest.mock import Mock
 
 import pytest
 from flask import Flask
 
 import backend
-from backend import db, security, tool_facets
+from backend import db, facet_names, security, tool_facets, v1_facets
 from backend.models import CanonicalToolCache, CatalogFacetValue, SourceAnalysisReport, User, utcnow
 from backend.sync import REVIEW_APPROVED
 
@@ -95,9 +99,6 @@ def _seed(s):
     _facet(s, "cite-checker", "detected_technology", "javascript", "JavaScript", 6400)
 
 
-from backend import v1_facets  # noqa: E402, F401
-
-
 def test_tool_summary_shape(app):
     with db.session_scope() as s:
         _seed(s)
@@ -166,8 +167,6 @@ def test_facets_tools_dependency_shorthand(client):
 
 def test_dependency_shorthand_is_literal_not_a_like_pattern(app):
     """LIKE wildcards in a query value must not act as wildcards."""
-    from backend import v1_facets
-
     with app.app_context(), db.session_scope() as s:
         _facet(s, "sfedits", "dependency", "pypi:my_lib", "my_lib (pypi)", 9000)
         _facet(s, "cite-checker", "dependency", "pypi:myxlib", "myxlib (pypi)", 9000)
@@ -356,8 +355,146 @@ def test_cached_facet_values_clamping_and_expiry(app, monkeypatch):
     assert call_count == 1  # One new query
 
     # A present-but-stale entry re-queries too (distinct from the cleared case).
-    real_time = v1_facets.time
-    monkeypatch.setattr(v1_facets, "time", lambda: real_time() + v1_facets.VALUES_MAX_AGE.total_seconds() + 1)
+    real_time = v1_facets.monotonic
+    monkeypatch.setattr(v1_facets, "monotonic", lambda: real_time() + v1_facets.VALUES_MAX_AGE.total_seconds() + 1)
     result4 = v1_facets.cached_facet_values("dependency", limit=100)
     assert call_count == 2  # Expired entry did not serve
     assert result4 == result3
+
+
+@pytest.fixture
+def isolated_cache(monkeypatch):
+    # Threaded cache tests exercise the fill protocol independently of SQLite.
+    v1_facets.clear_cache()
+    monkeypatch.setattr(db, "session_scope", nullcontext)
+    yield
+    v1_facets.clear_cache()
+
+
+def test_one_ranked_prefix_per_storage_field_for_every_limit(isolated_cache, monkeypatch):
+    cap = tool_facets.MAX_VALUE_RESULTS
+    fields = facet_names.DISCOVERY_STORAGE_TO_PUBLIC
+    loads = []
+
+    def ranked(s, field, *, limit):
+        loads.append((field, limit))
+        return [{"value": field, "toolCount": cap - i} for i in range(limit)]
+
+    count = Mock(return_value=cap + 1)
+    monkeypatch.setattr(tool_facets, "facet_value_counts", ranked)
+    monkeypatch.setattr(tool_facets, "count_facet_values", count)
+
+    for field in fields:
+        for size in range(1, cap + 1):
+            result = v1_facets.cached_facet_values(field, limit=size)
+            assert result["totalValues"] == cap + 1
+            assert len(result["values"]) == size
+            assert result["values"][-1] == {"value": field, "toolCount": cap - size + 1}
+            # Mutate both a row and the list on misses and hits.
+            assert result["values"][0]["toolCount"] == cap
+            result["values"][0]["toolCount"] = -1
+            result["values"].clear()
+
+    for size, expected in ((-1, 1), (0, tool_facets.DEFAULT_VALUE_RESULTS), (10**9, cap)):
+        assert len(v1_facets.cached_facet_values(" wiki ", limit=size)["values"]) == expected
+    assert v1_facets.cached_facet_values("unknown", limit=1) == {"values": [], "totalValues": 0}
+    assert loads == [(field, cap) for field in fields]
+    assert count.call_count == len(fields)
+    assert v1_facets._cache.values.keys() == fields.keys()
+
+
+def test_ten_concurrent_readers_share_values_and_coverage(isolated_cache, monkeypatch):
+    readers = 10
+    value_requests = [Event() for _ in range(readers)]
+    coverage_requests = [Event() for _ in range(readers)]
+
+    def delayed_until_all_readers_arrive(requests, result):
+        def load(*args, **kwargs):
+            # Keep the first fill open while all other callers enter the cache.
+            assert all(event.wait(5) for event in requests)
+            return result
+
+        return Mock(side_effect=load)
+
+    rows = [{"value": str(i), "toolCount": 1} for i in range(readers)]
+    ranked = delayed_until_all_readers_arrive(value_requests, rows)
+    count = Mock(return_value=readers)
+    coverage = delayed_until_all_readers_arrive(coverage_requests, {"scannedTools": 1, "totalTools": 2})
+    monkeypatch.setattr(tool_facets, "facet_value_counts", ranked)
+    monkeypatch.setattr(tool_facets, "count_facet_values", count)
+    monkeypatch.setattr(v1_facets, "coverage", coverage)
+
+    def read(size):
+        value_requests[size - 1].set()
+        result = v1_facets.cached_facet_values("wiki", limit=size)
+        coverage_requests[size - 1].set()
+        return result, v1_facets.cached_coverage()
+
+    with ThreadPoolExecutor(max_workers=readers) as pool:
+        results = list(pool.map(read, range(1, readers + 1)))
+    for size, (result, counts) in enumerate(results, 1):
+        assert result == {"values": rows[:size], "totalValues": readers}
+        assert counts == {"scannedTools": 1, "totalTools": 2}
+        counts.clear()
+    assert v1_facets.cached_coverage()["totalTools"] == 2
+    ranked.assert_called_once_with(None, "wiki", limit=tool_facets.MAX_VALUE_RESULTS)
+    count.assert_called_once_with(None, "wiki")
+    coverage.assert_called_once_with(None)
+
+
+def test_clear_detaches_an_inflight_fill_without_blocking_other_reads(isolated_cache, monkeypatch):
+    entered = Event()
+    release = Event()
+
+    def ranked(s, field, *, limit):
+        if field == "wiki" and not entered.is_set():
+            entered.set()
+            assert release.wait(5)
+            return [{"value": "old", "toolCount": 1}]
+        return [{"value": "new", "toolCount": 1}]
+
+    monkeypatch.setattr(tool_facets, "facet_value_counts", ranked)
+    monkeypatch.setattr(tool_facets, "count_facet_values", lambda *_: 1)
+    monkeypatch.setattr(v1_facets, "coverage", Mock(side_effect=[{"totalTools": 1}, {"totalTools": 2}]))
+    read = v1_facets.cached_facet_values
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        old = pool.submit(read, "wiki", limit=1)
+        try:
+            assert entered.wait(5)
+            assert read("dependency", limit=1)["totalValues"] == 1
+            assert v1_facets.cached_coverage()["totalTools"] == 1
+            v1_facets.clear_cache()
+            assert v1_facets.cached_coverage()["totalTools"] == 2
+            assert read("wiki", limit=1)["values"][0]["value"] == "new"
+        finally:
+            release.set()
+        assert old.result(timeout=5)["values"][0]["value"] == "old"
+    assert read("wiki", limit=1)["values"][0]["value"] == "new"
+
+
+def test_expired_values_and_coverage_retry_after_failed_fills(isolated_cache, monkeypatch):
+    now = 100.0
+    monkeypatch.setattr(v1_facets, "monotonic", lambda: now)
+    ranked = Mock(return_value=[])
+    count = Mock(side_effect=[0, RuntimeError("count failed"), 0])
+    coverage = Mock(side_effect=[{"totalTools": 1}, RuntimeError("coverage failed"), {"totalTools": 2}])
+    monkeypatch.setattr(tool_facets, "facet_value_counts", ranked)
+    monkeypatch.setattr(tool_facets, "count_facet_values", count)
+    monkeypatch.setattr(v1_facets, "coverage", coverage)
+
+    def read():
+        return v1_facets.cached_facet_values("wiki", limit=1)
+
+    assert read() == {"values": [], "totalValues": 0}
+    assert v1_facets.cached_coverage() == {"totalTools": 1}
+    now += v1_facets.VALUES_MAX_AGE.total_seconds() - 1
+    assert read()["values"] == []
+    assert v1_facets.cached_coverage() == {"totalTools": 1}
+    now += 1
+    with pytest.raises(RuntimeError, match="count failed"):
+        read()
+    with pytest.raises(RuntimeError, match="coverage failed"):
+        v1_facets.cached_coverage()
+    assert read() == {"values": [], "totalValues": 0}
+    assert v1_facets.cached_coverage() == {"totalTools": 2}
+    assert ranked.call_count == count.call_count == coverage.call_count == 3
