@@ -1,7 +1,5 @@
 {"module":"public_html.lib.core.markdown","symbol":"LINK_ATTRS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:asdee3lctrrjeoeymiezpu5p5q","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5spwm34suno64l7oooqjd7gqwa","file":"public_html/lib/core/markdown.js"}
-{"module":"public_html.lib.core.markdown","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mli5gsbq7evxs2y2c2czsxpzhi","file":"public_html/lib/core/markdown.js"}
-{"module":"public_html.lib.core.markdown","symbol":"String","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nvela6xdqhe5uodugvnrxc6zhu","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"blockquoteMatch","kind":"function","node_id":"function:schiste/toolhub-evolved:fbncmiyqkxv5gpl2vcf5ihgk2e","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"blockquoteMatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:cpizutaapbcparfafg22ea7nme","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"blockquoteMatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ybgqoyqfuhhdcqxwgz3cud6vbm","file":"public_html/lib/core/markdown.js"}
@@ -28,6 +26,7 @@
 {"module":"public_html.lib.core.markdown","symbol":"itemLines.push","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jkvn4awpa4dgsdmvsp3vjbcjvm","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"items.join","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:etu37ml676b6zpyxspta4g5k3q","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"items.push","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:5a4gc27wmuwfnkdnyrdp75dxby","file":"public_html/lib/core/markdown.js"}
+{"module":"public_html.lib.core.markdown","symbol":"line.slice","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:lumosgziognaxnqorotxfurz2m","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"line.trim","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fr7vxf7kcrnpsl7mcugx6trce4","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"linkHtml","kind":"function","node_id":"function:schiste/toolhub-evolved:klgchuzylflpgdaxcer4tzbyc4","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"matcher","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wrqrz3arujmiwh2jwjkmo4lu64","file":"public_html/lib/core/markdown.js"}
@@ -57,6 +56,8 @@
 {"module":"public_html.lib.core.markdown","symbol":"safeUrl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:riiufeo4atxkh3ikrp33fearfe","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"store:function restoreTokens(value, tokens) {","kind":"credential_operation","node_id":"credential_operation:schiste/toolhub-evolved:wrltcss7gpsigiugx2by4hnqae","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"store:return restoreTokens(out, tokens);","kind":"credential_operation","node_id":"credential_operation:schiste/toolhub-evolved:le4rl74iwvh4uwjzh337vdnttu","file":"public_html/lib/core/markdown.js"}
+{"module":"public_html.lib.core.markdown","symbol":"tail.endsWith","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mncm4d3go4etoe7jswzsp4rlbi","file":"public_html/lib/core/markdown.js"}
+{"module":"public_html.lib.core.markdown","symbol":"tail.slice","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:joxa2xvkctc7v7z2iu3jgtef6e","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"tokenFor","kind":"function","node_id":"function:schiste/toolhub-evolved:sc44ue77w6yhdgpxhjwnmpomk4","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"tokens.push","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xkm4kxifasem3bra3wtz7bt6um","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"trimLinkedPunctuation","kind":"function","node_id":"function:schiste/toolhub-evolved:nsw3yivd5bojcnd6sai2i5a4vu","file":"public_html/lib/core/markdown.js"}
@@ -64,4 +65,6 @@
 {"module":"public_html.lib.core.markdown","symbol":"unorderedMatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fb3m3vbxtofndjvywwz7pumryq","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"unorderedMatch","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mdgak4to4ik5gphu6l7ftra5um","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"url.slice","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tdwbr2ovixqwxolexq5xkpefvm","file":"public_html/lib/core/markdown.js"}
+{"module":"public_html.lib.core.markdown","symbol":"value.replaceAll","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ciw6pxa4rzpjadcs3nmsigug6a","file":"public_html/lib/core/markdown.js"}
+{"module":"public_html.lib.core.markdown","symbol":"value.replaceAll","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:pjvx5sdd3ytqaw3o2oi5g3wjqu","file":"public_html/lib/core/markdown.js"}
 {"module":"public_html.lib.core.markdown","symbol":"value.replaceAll","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qvcu2jg6fgd2zr2ty4r7f2ntce","file":"public_html/lib/core/markdown.js"}

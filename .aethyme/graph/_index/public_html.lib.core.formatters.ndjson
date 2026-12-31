@@ -3,3 +3,4 @@
 {"module":"public_html.lib.core.formatters","symbol":"Intl.NumberFormat","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:n4ymj6jfsipxtpu2fks3rceqw4","file":"public_html/lib/core/formatters.js"}
 {"module":"public_html.lib.core.formatters","symbol":"Intl.RelativeTimeFormat","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3xpr7ezjaxambxapxl7cwilvf4","file":"public_html/lib/core/formatters.js"}
 {"module":"public_html.lib.core.formatters","symbol":"createFormatters","kind":"function","node_id":"function:schiste/toolhub-evolved:nci6flpaxsgohk6iuuu3eqlswq","file":"public_html/lib/core/formatters.js"}
+{"module":"public_html.lib.core.formatters","symbol":"facetLabels","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:nia453tgrnoejvjrfrdyweorvm","file":"public_html/lib/core/formatters.js"}
