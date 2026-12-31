@@ -413,52 +413,69 @@ function renderListEdit(src, { editing, officialEditing }) {
 		const toolsEl = /** @type {HTMLElement} */ ($("[data-le-tools]")),
 			countEl = /** @type {HTMLElement} */ ($("[data-le-count]")),
 			resultsEl = /** @type {HTMLElement} */ ($("[data-le-results]"));
-		function renderTools() {
+		/** @param {string} n @param {number} i */
+		function toolRow(n, i) {
+			return `
+				<li data-tn="${esc(n)}"><span class="le__tn"${dirAttrs(n)}>${esc(n)}</span>
+					<span class="le__rowact">
+						${iconButton("chevronUp", t("lists.moveUp", "Move up"), { size: "sm", attrs: 'data-move="up"', disabled: i === 0 })}
+						${iconButton("chevronDown", t("lists.moveDown", "Move down"), { size: "sm", attrs: 'data-move="down"', disabled: i === work.tools.length - 1 })}
+						${iconButton("close", t("lists.removeFromList", "Remove from list"), { size: "sm", variant: "danger", attrs: "data-rm" })}
+					</span></li>`;
+		}
+		function updateCount() {
 			countEl.textContent = t(
 				"lists.toolCount",
 				"$1 {{PLURAL:$2|tool|tools}}",
 				fmt(work.tools.length),
 				work.tools.length
 			);
-			toolsEl.innerHTML =
-				work.tools.length > 0
-					? work.tools
-							.map(
-								(n, i) => `
-				<li data-tn="${esc(n)}"><span class="le__tn"${dirAttrs(n)}>${esc(n)}</span>
-					<span class="le__rowact">
-						${iconButton("chevronUp", t("lists.moveUp", "Move up"), { size: "sm", attrs: 'data-move="up"', disabled: i === 0 })}
-						${iconButton("chevronDown", t("lists.moveDown", "Move down"), { size: "sm", attrs: 'data-move="down"', disabled: i === work.tools.length - 1 })}
-						${iconButton("close", t("lists.removeFromList", "Remove from list"), { size: "sm", variant: "danger", attrs: "data-rm" })}
-					</span></li>`
-							)
-							.join("")
-					: `<li class="le__empty">${t("lists.noToolsYet", "No tools yet — search below to add some.")}</li>`;
+			if (work.tools.length === 0) {
+				toolsEl.innerHTML = `<li class="le__empty">${t("lists.noToolsYet", "No tools yet — search below to add some.")}</li>`;
+			}
 		}
-		renderTools();
+		/** @param {Element} row */
+		function updateMoves(row) {
+			row.querySelector('[data-move="up"]')?.toggleAttribute("disabled", !row.previousElementSibling);
+			row.querySelector('[data-move="down"]')?.toggleAttribute("disabled", !row.nextElementSibling);
+		}
+		toolsEl.innerHTML = work.tools.map((name, i) => toolRow(name, i)).join("");
+		updateCount();
 		toolsEl.addEventListener("click", (e) => {
 			const target = /** @type {EventTarget} */ (e.target);
 			const li = target.closest("[data-tn]");
-			// Stryker disable next-line ConditionalExpression: clicks always originate inside a rendered row, so `li` is never null here — defensive guard, unreachable false case.
 			if (!li) return;
-			const n = li.getAttribute("data-tn");
-			if (n === null) return;
-			const i = work.tools.indexOf(n);
-			// Stryker disable next-line ConditionalExpression: rows are rendered from work.tools, so the clicked name is always present (i !== -1) — defensive guard.
-			if (i === -1) return;
-			const up = target.closest('[data-move="up"]');
-			const down = target.closest('[data-move="down"]');
+			// Use row position so duplicate tool names still address the clicked row.
+			const i = Array.prototype.indexOf.call(toolsEl.children, li);
+			const name = work.tools[i];
+			if (name === undefined || name !== li.getAttribute("data-tn")) return;
+			const move = target.closest("[data-move]");
 			if (target.closest("[data-rm]")) {
+				const next = li.nextElementSibling || li.previousElementSibling;
+				const focused = li.contains(document.activeElement);
 				work.tools.splice(i, 1);
-				// up/down boundary rows render their move button `disabled`, so a clickable
-				// up implies i>0 and a clickable down implies i<len-1; `up || down` is enough.
-			} else if (up || down) {
-				work.tools.splice(i, 1);
-				work.tools.splice(i + (up ? -1 : 1), 0, n);
+				li.remove();
+				if (next) updateMoves(next);
+				updateCount();
+				if (focused) (next ? $("[data-rm]", next) : $input("#le-q"))?.focus();
+			} else if (move) {
+				const up = move.getAttribute("data-move") === "up";
+				const neighbor = up ? li.previousElementSibling : li.nextElementSibling;
+				const j = i + (up ? -1 : 1);
+				const neighborName = work.tools[j];
+				if (!neighbor || neighborName === undefined) return;
+				// Move the other row so the active button stays connected.
+				const focused = move === document.activeElement;
+				work.tools[i] = neighborName;
+				work.tools[j] = name;
+				if (up) li.after(neighbor);
+				else li.before(neighbor);
+				updateMoves(li);
+				updateMoves(neighbor);
+				if (focused && move.hasAttribute("disabled")) $("[data-move]:not([disabled])", li)?.focus();
 			} else {
 				return;
 			}
-			renderTools();
 			resetChangeReview();
 		});
 		bindListCandidateSearch(work, resultsEl);
@@ -471,8 +488,13 @@ function renderListEdit(src, { editing, officialEditing }) {
 			const n = /** @type {string} */ (b.getAttribute("data-add"));
 			// Stryker disable next-line ConditionalExpression: results for already-listed tools render `disabled`, so an enabled click never targets a tool already in work.tools — guard's false branch is unreachable.
 			if (!work.tools.includes(n)) {
+				if (work.tools.length === 0) toolsEl.firstElementChild?.remove();
+				const previous = toolsEl.lastElementChild;
 				work.tools.push(n);
-				renderTools();
+				toolsEl.insertAdjacentHTML("beforeend", toolRow(n, work.tools.length - 1).trimStart());
+				if (previous) updateMoves(previous);
+				updateCount();
+				if (document.activeElement === b) $input("#le-q")?.focus();
 				resetChangeReview();
 				b.disabled = true;
 				b.classList.add("is-in");
@@ -559,11 +581,12 @@ function bindListCandidateSearch(work, resultsEl) {
 		try {
 			const rows = await searchListCandidates(q);
 			if (!current()) return;
+			const selected = new Set(work.tools);
 			resultsEl.innerHTML =
 				rows.length > 0
 					? rows
 							.map((t) => {
-								const inList = work.tools.includes(t.name);
+								const inList = selected.has(t.name);
 								return `<button class="le__result${inList ? " is-in" : ""}" type="button" data-add="${esc(t.name)}" ${inList ? "disabled" : ""}>
 						${inList ? icon("check") : icon("add")} <span${textAttrs(t.title, t.titleLanguage)}>${esc(t.title)}</span></button>`;
 							})

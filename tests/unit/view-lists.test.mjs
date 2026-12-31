@@ -1535,3 +1535,56 @@ test("list overview and localized picker rows leave the detail index alone", asy
 	assert.deepEqual(await searchListCandidates("map"), [{ name: "picker", title: "Local edit", titleLanguage: "de" }]);
 	assert.equal(Object.hasOwn(INDEX, "picker"), false);
 });
+
+test("list edits keep existing rows, boundary controls and keyboard focus in a long list", async () => {
+	const names = Array.from({ length: 101 }, (_, i) => `tool-${i}`);
+	mountEdit("demo-1", { id: "demo-1", title: "Tools", tools: names });
+	const list = document.querySelector("[data-le-tools]");
+	const [first, second, third] = list.children;
+	const last = list.lastElementChild;
+	const count = document.querySelector("[data-le-count]");
+	const up = third.querySelector('[data-move="up"]');
+	up.focus();
+	up.click();
+	assert.equal(list.children[1], third);
+	assert.equal(document.activeElement, up);
+	up.click();
+	assert.equal(list.firstElementChild, third);
+	assert.equal(up.disabled, true);
+	assert.equal(document.activeElement, third.querySelector('[data-move="down"]'));
+	assert.equal(first.querySelector('[data-move="up"]').disabled, false);
+	const remove = third.querySelector("[data-rm]");
+	remove.focus();
+	remove.click();
+	assert.equal(first.querySelector('[data-move="up"]').disabled, true);
+	assert.equal(document.activeElement, first.querySelector("[data-rm]"));
+	assert.equal(count.textContent, "100 tools");
+
+	h.apiGet.mockResolvedValue({ results: [rawTool(names[0]), rawTool(names[2])] });
+	const input = document.querySelector("#le-q");
+	input.value = "tool";
+	document.querySelector("[data-le-search]").click();
+	await tick();
+	assert.equal(document.querySelector('[data-add="tool-0"]').disabled, true);
+	const add = document.querySelector('[data-add="tool-2"]');
+	add.focus();
+	add.click();
+	assert.equal(document.activeElement, input);
+	assert.equal(count.textContent, "101 tools");
+	assert.equal(list.children.length, 101);
+	assert.equal(list.firstElementChild, first);
+	assert.equal(list.children[1], second);
+	assert.equal(list.children[99], last);
+	assert.equal(last.querySelector('[data-move="down"]').disabled, false);
+	assert.equal(list.lastElementChild.querySelector('[data-move="down"]').disabled, true);
+});
+
+test("removing the only tool restores the empty message and returns focus to search", () => {
+	mountEdit("demo-1", { id: "demo-1", title: "Tools", tools: ["only"] });
+	const remove = document.querySelector("[data-rm]");
+	remove.focus();
+	remove.click();
+	assert.equal(document.querySelector("[data-le-count]").textContent, "0 tools");
+	assert.ok(document.querySelector("[data-le-tools] .le__empty"));
+	assert.equal(document.activeElement, document.querySelector("#le-q"));
+});

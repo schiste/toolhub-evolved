@@ -247,6 +247,7 @@ beforeEach(() => {
 afterEach(() => {
 	globalThis.getComputedStyle = realGetComputedStyle;
 	if (styleSheetsDescriptor) Object.defineProperty(document, "styleSheets", styleSheetsDescriptor);
+	else delete document.styleSheets;
 });
 
 test("viewStyleguide renders the full page", () => {
@@ -356,7 +357,7 @@ test("mount discovers custom properties from stylesheets (visitRules)", () => {
 	// --color-surface is in both the sheet and the fallback list → must appear once
 	assert.equal(colorHTML.split("--color-surface<").length - 1, 1, "deduplicated across sheet + fallback");
 	// every OTHER gallery uses a different prefix, so the --color-* sheet props must
-	// NOT leak into them (this pins each collectCustomPropertyNames(prefix) argument)
+	// NOT leak into them (this pins each token family's prefix)
 	for (const id of [
 		"#sg-wmf-tokens",
 		"#sg-type-tokens",
@@ -475,4 +476,27 @@ test("stale styleguide frames cannot hydrate the replacement page", () => {
 		vi.unstubAllGlobals();
 		style.remove();
 	}
+});
+
+test("gallery hydration reads each sheet and the live declaration once before rendering", () => {
+	const view = sg.viewStyleguide();
+	document.body.innerHTML = view.html;
+	const color = document.querySelector("#sg-color-tokens");
+	const readSheet = vi.fn(() => [{ style: ["--color-first", "--space-1", "--color-second", "--color-first"] }]);
+	const sheet = Object.defineProperty({}, "cssRules", { get: readSheet });
+	Object.defineProperty(document, "styleSheets", { configurable: true, value: [sheet] });
+	const readValue = vi.fn((name) => {
+		assert.equal(color.childElementCount, 0, "gallery writes must follow the final value read");
+		return name === "--space-1" ? " 12px " : "";
+	});
+	globalThis.getComputedStyle = vi.fn(() => ({ getPropertyValue: readValue }));
+	view.mount();
+	assert.equal(readSheet.mock.calls.length, 1);
+	assert.equal(globalThis.getComputedStyle.mock.calls.length, 1);
+	assert.equal(readValue.mock.calls.filter(([name]) => name === "--space-1").length, 1);
+	assert.deepEqual(
+		[...color.querySelectorAll("code")].slice(0, 3).map((el) => el.textContent),
+		["--color-first", "--color-second", "--color-surface"]
+	);
+	assert.match(document.querySelector("#sg-space-tokens").textContent, /12px/);
 });

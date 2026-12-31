@@ -989,16 +989,8 @@ function activityParitySection() {
 	);
 }
 
-/**
- * @param {string} prefix
- * @param {string[]} [fallback]
- * @returns {string[]}
- */
-function collectCustomPropertyNames(prefix, fallback) {
-	/** @type {string[]} */
-	const names = [];
-	/** @type {Set<string>} */
-	const seen = new Set();
+/** @param {Array<{prefix: string, names: Set<string>}>} families */
+function collectCustomPropertyNames(families) {
 	/** @param {unknown} value @returns {value is Iterable<unknown>} */
 	function isRuleList(value) {
 		return (
@@ -1010,101 +1002,48 @@ function collectCustomPropertyNames(prefix, fallback) {
 	}
 	/** @param {Iterable<unknown>} rules */
 	const visitRules = (rules) => {
-		[...rules].forEach((rule) => {
-			if (!rule || typeof rule !== "object") return;
+		for (const rule of rules) {
+			if (!rule || typeof rule !== "object") continue;
 			try {
-				if ("cssRules" in rule && isRuleList(rule.cssRules)) visitRules(rule.cssRules);
+				const nested = "cssRules" in rule ? rule.cssRules : null;
+				if (isRuleList(nested)) visitRules(nested);
 			} catch {
 				reportFailure("style-rule");
 			}
-			if (!("style" in rule) || !isRuleList(rule.style)) return;
-			[...rule.style].forEach((prop) => {
-				if (typeof prop !== "string" || !prop.startsWith(prefix) || seen.has(prop)) return;
-				seen.add(prop);
-				names.push(prop);
-			});
-		});
+			const style = "style" in rule ? rule.style : null;
+			if (!isRuleList(style)) continue;
+			for (const prop of style) {
+				if (typeof prop !== "string" || !prop.startsWith("--")) continue;
+				families.find(({ prefix }) => prop.startsWith(prefix))?.names.add(prop);
+			}
+		}
 	};
-	[...document.styleSheets].forEach((sheet) => {
+	for (const sheet of document.styleSheets) {
 		try {
 			visitRules(sheet.cssRules);
 		} catch {
 			reportFailure("stylesheet");
 		}
-	});
-	// Stryker disable next-line ArrayDeclaration: callers always pass a fallback array (FALLBACK_TOKENS.*), so the `|| []` fallback is never taken — equivalent.
-	(fallback || []).forEach((name) => {
-		if (seen.has(name)) return;
-		seen.add(name);
-		names.push(name);
-	});
-	return names;
-}
-
-/**
- * @param {string[]} names
- * @param {keyof CSSStyleDeclaration} cssProp
- * @returns {Map<string, string>}
- */
-function resolveTokenValues(names, cssProp) {
-	const rootStyles = getComputedStyle(document.documentElement);
-	const fallback = String(rootStyles[cssProp] || "");
-	const values = new Map();
-	for (const name of names) {
-		values.set(name, rootStyles.getPropertyValue(name).trim() || fallback);
 	}
-	return values;
 }
 
-// Shared token-gallery renderer: resolve each token's live value and lay out the
-// rows. Per-family markup differs only in classes/units, so it is parameterised
-// rather than duplicated across one function per token type.
 /**
- * @param {string} targetId
- * @param {string[]} names
- * @param {keyof CSSStyleDeclaration} prop
+ * @param {string} id
+ * @param {string} prefix
+ * @param {string[]} fallback
+ * @param {"backgroundColor" | "fontSize" | "borderRadius" | "boxShadow" | "width" | "maxWidth"} prop
  * @param {(name: string, value: string) => string} rowHtml
  */
-function renderTokenTarget(targetId, names, prop, rowHtml) {
-	const target = document.querySelector(`#${targetId}`);
-	if (!target) return;
-	const values = resolveTokenValues(names, prop);
-	target.innerHTML = names.map((name) => rowHtml(name, values.get(name) || "")).join("");
+function tokenFamily(id, prefix, fallback, prop, rowHtml) {
+	/** @type {Set<string>} */
+	const names = new Set();
+	return { id, prefix, names, fallback, prop, rowHtml };
 }
 
-// Swatch family: a styled preview box + meta (colours, radii, shadows).
-/**
- * @param {string} targetId
- * @param {string[]} names
- * @param {keyof CSSStyleDeclaration} prop
- * @param {string} wrapperClass
- * @param {string} boxClass
- * @param {string} cssDecl
- */
-function renderSwatchTokens(targetId, names, prop, wrapperClass, boxClass, cssDecl) {
-	renderTokenTarget(targetId, names, prop, (name, value) =>
-		swatchTokenHtml(name, value, wrapperClass, boxClass, cssDecl)
-	);
-}
-
-/** @param {string[]} names */
-function renderTypeTokens(names) {
-	renderTokenTarget("sg-type-tokens", names, "fontSize", (name, value) => typeTokenHtml(name, value));
-}
-
-// Bar family: a proportional bar + meta (spacing, layout widths).
-/**
- * @param {string} targetId
- * @param {string[]} names
- * @param {keyof CSSStyleDeclaration} prop
- * @param {string} rowClass
- * @param {string} barClass
- * @param {boolean} clampLayout
- */
-function renderBarTokens(targetId, names, prop, rowClass, barClass, clampLayout) {
-	renderTokenTarget(targetId, names, prop, (name, value) =>
-		barTokenHtml(name, value, rowClass, barClass, clampLayout)
-	);
+/** @param {{id: string, html: string}} gallery */
+function renderTokenTarget({ id, html }) {
+	const target = document.querySelector(`#${id}`);
+	if (target) target.innerHTML = html;
 }
 
 function ensureStyleguideStyles() {
@@ -1118,44 +1057,38 @@ function ensureStyleguideStyles() {
 }
 
 function renderStyleguideTokens() {
-	const colorTokens = collectCustomPropertyNames("--color-", FALLBACK_TOKENS.colors);
-	const wmfTokens = collectCustomPropertyNames("--wmf-", FALLBACK_TOKENS.wmf);
-	const swatch = "sg-token sg-token--color";
-	renderSwatchTokens("sg-color-tokens", colorTokens, "backgroundColor", swatch, "sg-token__swatch", "background");
-	renderSwatchTokens("sg-wmf-tokens", wmfTokens, "backgroundColor", swatch, "sg-token__swatch", "background");
-	renderTypeTokens(collectCustomPropertyNames("--fs-", FALLBACK_TOKENS.fs));
-	renderSwatchTokens(
-		"sg-radius-tokens",
-		collectCustomPropertyNames("--radius-", FALLBACK_TOKENS.radius),
-		"borderRadius",
-		"sg-token",
-		"sg-radius-box",
-		"border-radius"
-	);
-	renderSwatchTokens(
-		"sg-shadow-tokens",
-		collectCustomPropertyNames("--shadow", FALLBACK_TOKENS.shadow),
-		"boxShadow",
-		"sg-token",
-		"sg-shadow-box",
-		"box-shadow"
-	);
-	renderBarTokens(
-		"sg-space-tokens",
-		collectCustomPropertyNames("--space-", FALLBACK_TOKENS.space),
-		"width",
-		"sg-space-row",
-		"sg-space-row__bar",
-		false
-	);
-	renderBarTokens(
-		"sg-layout-tokens",
-		collectCustomPropertyNames("--container-", FALLBACK_TOKENS.layout),
-		"maxWidth",
-		"sg-space-row sg-layout-row",
-		"sg-space-row__bar sg-space-row__bar--layout",
-		true
-	);
+	/** @param {string} name @param {string} value */
+	const color = (name, value) =>
+		swatchTokenHtml(name, value, "sg-token sg-token--color", "sg-token__swatch", "background");
+	const families = [
+		tokenFamily("sg-color-tokens", "--color-", FALLBACK_TOKENS.colors, "backgroundColor", color),
+		tokenFamily("sg-wmf-tokens", "--wmf-", FALLBACK_TOKENS.wmf, "backgroundColor", color),
+		tokenFamily("sg-type-tokens", "--fs-", FALLBACK_TOKENS.fs, "fontSize", typeTokenHtml),
+		tokenFamily("sg-radius-tokens", "--radius-", FALLBACK_TOKENS.radius, "borderRadius", (name, value) =>
+			swatchTokenHtml(name, value, "sg-token", "sg-radius-box", "border-radius")
+		),
+		tokenFamily("sg-shadow-tokens", "--shadow", FALLBACK_TOKENS.shadow, "boxShadow", (name, value) =>
+			swatchTokenHtml(name, value, "sg-token", "sg-shadow-box", "box-shadow")
+		),
+		tokenFamily("sg-space-tokens", "--space-", FALLBACK_TOKENS.space, "width", (name, value) =>
+			barTokenHtml(name, value, "sg-space-row", "sg-space-row__bar", false)
+		),
+		tokenFamily("sg-layout-tokens", "--container-", FALLBACK_TOKENS.layout, "maxWidth", (name, value) =>
+			barTokenHtml(name, value, "sg-space-row sg-layout-row", "sg-space-row__bar sg-space-row__bar--layout", true)
+		)
+	];
+	collectCustomPropertyNames(families);
+	// The computed declaration is live. Finish all reads before touching any gallery.
+	const styles = getComputedStyle(document.documentElement);
+	const galleries = families.map(({ id, names, fallback, prop, rowHtml }) => {
+		for (const name of fallback) names.add(name);
+		const defaultValue = styles[prop];
+		const html = [...names]
+			.map((name) => rowHtml(name, styles.getPropertyValue(name).trim() || defaultValue))
+			.join("");
+		return { id, html };
+	});
+	for (const gallery of galleries) renderTokenTarget(gallery);
 }
 
 /** @param {Element} page */
