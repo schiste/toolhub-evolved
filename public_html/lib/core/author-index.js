@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { cardSearchParams } from "./card-search.js";
 import { reportFailure } from "./failures.js";
 import { normalizeTool, paginate } from "./api.js";
 import { normStr } from "./util.js";
@@ -35,7 +36,7 @@ function entryFromTools(requestedName, tools) {
 export async function toolsByAuthor(name) {
 	const tools = await paginate(
 		"/search/tools/",
-		{ author__term: name, ordering: "-score" },
+		Object.fromEntries(cardSearchParams({ author__term: name, ordering: "-score" })),
 		{ pageSize: 100, maxPages: 50, map: normalizeTool }
 	).catch(() => {
 		reportFailure("author-index");

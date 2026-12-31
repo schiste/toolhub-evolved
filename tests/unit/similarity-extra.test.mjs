@@ -20,14 +20,18 @@ const TOOLS = {
 	]
 };
 
+const seenUrls = [];
 let originalFetch;
 beforeEach(() => {
 	installStorage();
 	originalFetch = globalThis.fetch;
-	globalThis.fetch = async (url) => ({
-		ok: true,
-		json: async () => (String(url).includes("/search/tools/") ? TOOLS : { results: [], next: null })
-	});
+	globalThis.fetch = async (url) => {
+		seenUrls.push(new URL(url, location.origin));
+		return {
+			ok: true,
+			json: async () => (String(url).includes("/search/tools/") ? TOOLS : { results: [], next: null })
+		};
+	};
 });
 afterEach(() => {
 	globalThis.fetch = originalFetch;
@@ -40,6 +44,10 @@ test("FACET_WEIGHTS holds the exact tuning weights", () => {
 test("loadAllTools normalizes every page item once", async () => {
 	const tools = await similarity.loadAllTools();
 	assert.equal(tools.length, 3);
+	const params = seenUrls.find((url) => url.pathname.endsWith("/search/tools/")).searchParams;
+	assert.equal(params.get("view"), "card");
+	assert.equal(params.get("include_facets"), "false");
+	assert.equal(params.has("include_archived"), false);
 	// normalizeTool attaches status/weeklyViews; raw items would not have them.
 	assert.equal(tools[0].name, "t1");
 	assert.equal(tools[0].status.level, "green");

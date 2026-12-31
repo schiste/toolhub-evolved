@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { cardSearchParams } from "./card-search.js";
 import { normalizeTool, paginate } from "./api.js";
 import { memoizeAsync, normStr } from "./util.js";
 
 export const loadAllTools = memoizeAsync(() =>
-	paginate("/search/tools/", {}, { pageSize: 100, maxPages: 10, map: normalizeTool })
+	paginate("/search/tools/", Object.fromEntries(cardSearchParams()), {
+		pageSize: 100,
+		maxPages: 10,
+		map: normalizeTool
+	})
 );
 
 /* How much each facet contributes to "closeness". tasks/keywords describe what a

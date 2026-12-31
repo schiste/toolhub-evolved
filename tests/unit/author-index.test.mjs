@@ -66,6 +66,10 @@ test("toolsByAuthor folds matching author records into one profile (first url/wi
 	assert.ok(seenUrls[0].includes("/search/tools/"), seenUrls[0]);
 	assert.ok(seenUrls[0].includes("ordering=-score"), seenUrls[0]);
 	assert.ok(seenUrls[0].includes("author__term=Ada"), seenUrls[0]);
+	const params = new URL(seenUrls[0], location.origin).searchParams;
+	assert.equal(params.get("view"), "card");
+	assert.equal(params.get("include_facets"), "false");
+	assert.equal(params.has("include_archived"), false);
 });
 
 test("toolsByAuthor keeps the requested name and empty profile when nothing matches", async () => {
