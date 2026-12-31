@@ -172,6 +172,11 @@ jobs:
               run: time python tools/check_resources.py
             - name: Check database reads in jobs
               run: time python -S tools/check_job_queries.py
+            - name: Check public cache freshness and bounds
+              run: |
+                  time python -S tools/check_public_cache.py
+                  time python -S tools/check_graph_cache.py
+                  time python -S tools/check_facet_cache.py
             - name: Check CPU costs in ranking and batch lookups
               run: |
                   time python -S tools/check_worker_cpu.py
