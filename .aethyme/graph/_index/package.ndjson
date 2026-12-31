@@ -11,6 +11,8 @@
 {"module":"package","symbol":"devDependencies.eslint","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:lm5qcel6t2tgovycxzturyufxy","file":"package.json"}
 {"module":"package","symbol":"devDependencies.eslint-plugin-headers","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:qfcamcoixvlasffqqsasfuot4e","file":"package.json"}
 {"module":"package","symbol":"devDependencies.eslint-plugin-import-x","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:kp3m7hnhjsw2ws66lf6egkt5vy","file":"package.json"}
+{"module":"package","symbol":"devDependencies.eslint-plugin-n","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:6ds7katse22ylbnqwjcvstonye","file":"package.json"}
+{"module":"package","symbol":"devDependencies.eslint-plugin-regexp","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:ghgrhho2cb4gzw2idytp4oaone","file":"package.json"}
 {"module":"package","symbol":"devDependencies.eslint-plugin-sonarjs","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:7u65scpl7dzhtzzmu5zeblb4z4","file":"package.json"}
 {"module":"package","symbol":"devDependencies.eslint-plugin-unicorn","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:er4opb3z6c4gumov4dby4kebau","file":"package.json"}
 {"module":"package","symbol":"devDependencies.espree","kind":"config_value","node_id":"config_value:schiste/toolhub-evolved:es7ap6umq6ewe7t63v2hjj7h7i","file":"package.json"}
