@@ -1,4 +1,6 @@
+{"module":"tests.tools.test_check_lookup_cpu","symbol":"Path","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:z4kfonk7kk5lh4p4cm4rmudp3i","file":"tests/tools/test_check_lookup_cpu.py"}
 {"module":"tests.tools.test_check_lookup_cpu","symbol":"list","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wlcmjddfuz27fiaykudg2a656a","file":"tests/tools/test_check_lookup_cpu.py"}
+{"module":"tests.tools.test_check_lookup_cpu","symbol":"sys","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yralqwnvm5zjbp5ijhtdef3qkq","file":"tests/tools/test_check_lookup_cpu.py"}
 {"module":"tests.tools.test_check_lookup_cpu","symbol":"test_repeated_reads_and_controls","kind":"function","node_id":"function:schiste/toolhub-evolved:2lepxcwut7vxbaefiarsj2zuw4","file":"tests/tools/test_check_lookup_cpu.py"}
 {"module":"tests.tools.test_check_lookup_cpu","symbol":"violations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:j2ppx6hchp5554zoeiknl7txwq","file":"tests/tools/test_check_lookup_cpu.py"}
 {"module":"tests.tools.test_check_lookup_cpu","symbol":"violations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ogmb7izpliw243nos6qdgwbupa","file":"tests/tools/test_check_lookup_cpu.py"}
