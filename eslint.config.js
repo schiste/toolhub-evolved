@@ -61,6 +61,7 @@ const DOM_INJECTION_SYNTAX = [
 ];
 // Modules that may legitimately use persistent storage.
 const STORAGE_CORE = [
+	"public_html/lib/core/device-storage.js",
 	"public_html/lib/core/store.js",
 	"public_html/lib/core/session.js",
 	"public_html/lib/core/theme.js",
