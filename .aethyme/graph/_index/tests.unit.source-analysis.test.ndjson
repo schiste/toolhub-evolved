@@ -18,6 +18,7 @@
 {"module":"tests.unit.source-analysis.test","symbol":"sourceReport","kind":"function","node_id":"function:schiste/toolhub-evolved:ym2oaeer347wde2mr7guevugxm","file":"tests/unit/source-analysis.test.mjs"}
 {"module":"tests.unit.source-analysis.test","symbol":"sourceReport","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:a7kteq4voje2wlth5ziqczocnq","file":"tests/unit/source-analysis.test.mjs"}
 {"module":"tests.unit.source-analysis.test","symbol":"test","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:srtflknciwtnmq5edsfweslouy","file":"tests/unit/source-analysis.test.mjs"}
+{"module":"tests.unit.source-analysis.test","symbol":"the current report remains copyable after a refresh omits it","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:xoumh36gqdupj6idmj2ib4tbja","file":"tests/unit/source-analysis.test.mjs"}
 {"module":"tests.unit.source-analysis.test","symbol":"tick","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:j5gswqf7rlsvobxxmdtwhj75xe","file":"tests/unit/source-analysis.test.mjs"}
 {"module":"tests.unit.source-analysis.test","symbol":"tick","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ud4idf5acmiak6x4zxr4zvr3c4","file":"tests/unit/source-analysis.test.mjs"}
 {"module":"tests.unit.source-analysis.test","symbol":"vi","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qhdsim54wywidpvtlbkbteu6lu","file":"tests/unit/source-analysis.test.mjs"}

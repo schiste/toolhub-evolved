@@ -1,0 +1,12 @@
+{"module":"tools.check-cache-lifetime","symbol":"cacheLifetimeViolations","kind":"function","node_id":"function:schiste/toolhub-evolved:xobcqccak6stxxdt73kdmq2otq","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"checkBrowserFiles","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:f2qoaxhm5l6gae573d4cniqbyq","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"errors.push","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kk2q3hzjkscidau4rnrfozaqw4","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"flag","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:o65gl3uvdsi4fgwhfvff6fqymi","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"owners","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:3fubw2uyy2asfcklusur5gfqwe","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"owners.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:g4r5kcfq4ye45pmdwmt2g7gr5m","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:g5hh4piansqve3wy2wk6t533wa","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ppmfb7fuq2kdzeuszit4jjlf2a","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"pathToFileURL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:64s5j7hmnj6sylibkn6hd2u2by","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"source.includes","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:huvw3zfbhxmw7jbv2dmt4scegi","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"storage","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:6mlwjscifjus33orzlgmsg27yi","file":"tools/check-cache-lifetime.mjs"}
+{"module":"tools.check-cache-lifetime","symbol":"visit","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rz45e5wacyunxew24l2k6xnphq","file":"tools/check-cache-lifetime.mjs"}
