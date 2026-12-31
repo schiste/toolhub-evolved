@@ -1,23 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { onCacheReset, resetCaches } from "./cache-lifetime.js";
+import { API_STORAGE_TOTAL_MAX_CHARS } from "./api-cache-policy.js";
 import { reportFailure } from "./failures.js";
 import { SYNC_STATUS, syncStatusLabel } from "./sync-labels.js";
 export { SYNC_STATUS } from "./sync-labels.js";
 import { isJsonArray, isJsonRecord, parseJson } from "./json.js";
-import { signedIn, USER } from "./session.js";
+import { serverSession, serverUserName, sessionOwnsOverlay, signedIn, USER } from "./session.js";
+import { changedOverlay, DEMO_KEYS, mergeOverlay, overlayPrefix, readOverlayRecord } from "./overlay-changes.js";
 import { readRelationships } from "./tool-records.js";
 
-export const DEMO_KEYS = {
-	favorites: "favorites",
-	lists: "lists",
-	toolEdits: "toolEdits",
-	toolAnnos: "toolAnnos",
-	toolNew: "toolNew",
-	revisions: "revisions",
-	auditlogs: "auditlogs",
-	crawlerUrls: "crawlerUrls"
-};
+export { DEMO_KEYS } from "./overlay-changes.js";
 export const FEED_LOG_CAP = 100;
 const PUBLIC_API_CACHE_KEY = "toolhub-api-cache:v1";
+const PUBLIC_REVISION = "toolhub-api-revision:v1";
+export function publicCacheRevision() {
+	try {
+		return localStorage.getItem(PUBLIC_REVISION) || "";
+	} catch {
+		return "";
+	}
+}
+export function advancePublicRevision() {
+	try {
+		const revision = crypto.randomUUID();
+		localStorage.setItem(PUBLIC_REVISION, revision);
+		return revision;
+	} catch {
+		reportFailure("cache-revision");
+		publicApiCacheClear();
+		return "";
+	}
+}
+onCacheReset((kind) => {
+	if (kind === "all" || kind === "session") {
+		advancePublicRevision();
+		publicApiCacheClear();
+	}
+});
 export const SOURCE = {
 	official: "official",
 	local: "local"
@@ -26,7 +45,7 @@ export const SOURCE = {
    user-created delta (favorites, lists, drafts, annotations) layered onto live
    data. With a real session these keys sync to Evolved's backend; supported
    flows publish through the backend's /v1/write/* official-first lifecycle. */
-export const DEMO_NS = "thdemo:";
+
 /**
  * @param {number} maxAgeMs
  * @returns {[string, { data: unknown, ts: number }][]}
@@ -34,8 +53,15 @@ export const DEMO_NS = "thdemo:";
 export function publicApiCacheLoad(maxAgeMs) {
 	try {
 		const raw = localStorage.getItem(PUBLIC_API_CACHE_KEY);
-		const parsed = raw ? parseJson(raw) : null;
-		if (!isJsonRecord(parsed) || !isJsonArray(parsed.entries)) return [];
+		const parsed = raw && raw.length <= API_STORAGE_TOTAL_MAX_CHARS ? parseJson(raw) : null;
+		if (
+			!isJsonRecord(parsed) ||
+			!isJsonArray(parsed.entries) ||
+			(parsed.schemaVersion !== undefined && parsed.schemaVersion !== 1) ||
+			(parsed.revision !== undefined && parsed.revision !== publicCacheRevision())
+		) {
+			return [];
+		}
 		const now = Date.now();
 		/** @type {[string, { data: unknown, ts: number }][]} */
 		const out = [];
@@ -79,11 +105,11 @@ export function publicApiCacheClear() {
 /* Health summaries survive the page so a card can show its score in the very
    first paint. Without this the in-memory map starts empty on every load, every
    name reads as stale, and the score can only arrive in a later repaint. */
-const TOOL_SUMMARY_CACHE_KEY = "toolhub-tool-summaries:v1";
+export const TOOL_SUMMARY_CACHE_KEY = "toolhub-tool-summaries:v1";
 /* How long a stored summary is worth showing at all. Longer than the
    revalidation TTL in signals.js on purpose: that one decides when to refresh
    in the background, this one decides when a score is too old to display. */
-const TOOL_SUMMARY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+export const TOOL_SUMMARY_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 /* A summary runs about 8KB (the maintainer block and health.sourceHealth are
    most of it), so the character budget binds long before this count does. It is
    only a ceiling against pathologically small summaries. */
@@ -101,7 +127,9 @@ function validTimestamp(ts, now, lifetime) {
 export function toolSummaryCacheRead() {
 	try {
 		const now = Date.now();
-		const raw = parseJson(localStorage.getItem(TOOL_SUMMARY_CACHE_KEY) || "{}");
+		const text = localStorage.getItem(TOOL_SUMMARY_CACHE_KEY) || "{}";
+		if (text.length > TOOL_SUMMARY_CACHE_MAX_CHARS) return {};
+		const raw = parseJson(text);
 		if (!isJsonRecord(raw)) return {};
 		const valid = Object.entries(raw)
 			.filter(
@@ -149,15 +177,17 @@ export function toolSummaryCacheWrite(cache) {
 const RECENT_OWNER_CACHE_KEY = "toolhub-recent-owner-by-tool:v1";
 const RECENT_OWNER_CACHE_TTL_MS = 15 * 60 * 1000;
 const RECENT_OWNER_CACHE_MAX = 120;
-// Bump this when the resolver identity contract changes so polluted account
-// associations cannot survive in an existing browser profile.
-const PERSONAL_TOOLS_CACHE_KEY = "toolhub-personal-tools:v2";
-const PERSONAL_TOOLS_CACHE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const OWNER_CHAR_LIMIT = 96000;
+onCacheReset((kind) => {
+	if (kind === "session" || kind === "all") localStorage.removeItem(RECENT_OWNER_CACHE_KEY);
+});
 /** @returns {Record<string, { owner: string, ts: number }>} */
 function recentOwnerCacheRead() {
 	try {
 		const now = Date.now();
-		const raw = parseJson(localStorage.getItem(RECENT_OWNER_CACHE_KEY) || "{}");
+		const text = localStorage.getItem(RECENT_OWNER_CACHE_KEY) || "{}";
+		if (text.length > OWNER_CHAR_LIMIT) return {};
+		const raw = parseJson(text);
 		if (!isJsonRecord(raw)) return {};
 		const valid = Object.entries(raw)
 			.filter(
@@ -185,7 +215,9 @@ function recentOwnerCacheWrite(cache) {
 				.sort((a, b) => b[1].ts - a[1].ts)
 				.slice(0, RECENT_OWNER_CACHE_MAX)
 		);
-		localStorage.setItem(RECENT_OWNER_CACHE_KEY, JSON.stringify(bounded));
+		const serialized = JSON.stringify(bounded);
+		if (serialized.length <= OWNER_CHAR_LIMIT) localStorage.setItem(RECENT_OWNER_CACHE_KEY, serialized);
+		else localStorage.removeItem(RECENT_OWNER_CACHE_KEY);
 	} catch {
 		reportFailure("owner-cache-write");
 	}
@@ -209,35 +241,41 @@ export function recentOwnerCacheDelete(name) {
 	recentOwnerCacheWrite(cache);
 }
 
+// /v1/me/tools/ is private. Keep only the active view's compact base
+// cards in memory for repaints. v2 also included discarded local edits.
+const PERSONAL_TOOLS_MAX_AGE_MS = 5 * 60 * 1000;
+const PERSONAL_TOOLS_MAX_CHARS = 300000;
+const PERSONAL_TOOLS_LIMIT = 200;
 /** @typedef {{tools: Record<string, unknown>[], updatedAt: number}} PersonalToolsEntry */
-/** @returns {Record<string,PersonalToolsEntry>} */
-function readPersonalTools() {
+/** @type {{session: ReturnType<typeof serverSession>, entry: PersonalToolsEntry} | undefined} */
+let personalCardEntry;
+function clearPersonalCards() {
+	personalCardEntry = undefined;
 	try {
-		const raw = parseJson(localStorage.getItem(PERSONAL_TOOLS_CACHE_KEY) || "{}");
-		if (!isJsonRecord(raw)) return {};
-		const now = Date.now();
-		return Object.fromEntries(
-			Object.entries(raw).filter(
-				/** @returns {pair is [string,PersonalToolsEntry]} */ (pair) => {
-					const entry = pair[1];
-					return (
-						isJsonRecord(entry) &&
-						validTimestamp(entry.updatedAt, now, PERSONAL_TOOLS_CACHE_MAX_AGE_MS) &&
-						isJsonArray(entry.tools) &&
-						entry.tools.every(isJsonRecord)
-					);
-				}
-			)
-		);
+		localStorage.removeItem("toolhub-personal-tools:v2");
 	} catch {
-		return {};
+		reportFailure("cache-clear");
 	}
 }
+clearPersonalCards();
+onCacheReset(clearPersonalCards);
 
-/** Read one account's resolved tools. @param {string} username */
+/** @param {string} username */
 export function personalToolsCacheGet(username) {
-	const all = readPersonalTools();
-	return Object.hasOwn(all, username) ? (all[username] ?? null) : null;
+	const session = serverSession();
+	if (
+		!personalCardEntry ||
+		personalCardEntry.session !== session ||
+		session.phase !== "signed-in" ||
+		session.identity.username !== username
+	) {
+		return null;
+	}
+	if (!validTimestamp(personalCardEntry.entry.updatedAt, Date.now(), PERSONAL_TOOLS_MAX_AGE_MS)) {
+		personalCardEntry = undefined;
+		return null;
+	}
+	return structuredClone(personalCardEntry.entry);
 }
 
 /** @param {unknown} rows */
@@ -263,7 +301,7 @@ function personalCardIdentity({ id, slug, displayName }) {
 }
 
 /**
- * The home cache is read through normalizeTool, so keep its input spelling.
+ * Home cards are read through batch.readTool, so keep its input spelling.
  * Cards and quick views need labels, matching fields and completeness signals.
  * Leave diagnostics, full catalog copies and evidence in their own stores.
  * @param {Pick<Tool, "name"> & Partial<Tool>} tool
@@ -310,27 +348,66 @@ function personalToolCard(tool) {
 
 /** @param {string} username @param {Tool[]} tools */
 export function personalToolsCacheSet(username, tools) {
-	try {
-		const all = {
-			...readPersonalTools(),
-			[username]: { tools: tools.slice(0, 200).map((tool) => personalToolCard(tool)), updatedAt: Date.now() }
-		};
-		const bounded = Object.fromEntries(
-			Object.entries(all)
-				.sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
-				.slice(0, 3)
-		);
-		localStorage.setItem(PERSONAL_TOOLS_CACHE_KEY, JSON.stringify(bounded));
-	} catch {
-		reportFailure("personal-cache-write");
+	const session = serverSession();
+	if (session.phase !== "signed-in" || !username || session.identity.username !== username) return;
+	personalCardEntry = undefined;
+	if (tools.some((tool) => tool.edited || tool.annotated)) return;
+	const entry = {
+		tools: tools.slice(0, PERSONAL_TOOLS_LIMIT).map((tool) => personalToolCard(tool)),
+		updatedAt: Date.now()
+	};
+	if (JSON.stringify(entry).length <= PERSONAL_TOOLS_MAX_CHARS) {
+		personalCardEntry = { session, entry: structuredClone(entry) };
 	}
 }
-/* ---- Server write-through hook (production sync) ------------------------
-   When a real session exists, serversync.js registers a handler here and every
-   overlay mutation is pushed to the backend as well — localStorage becomes a
-   synchronous cache of the server copy. With no handler (logged out / local
-   dev), write routes stay gated by Toolhub sign-in. */
-/** @typedef {(key:string,value:unknown)=>void} StoreSync */
+/** @param {string} storageKey */
+function readOverlay(storageKey) {
+	return readOverlayRecord(localStorage.getItem(storageKey));
+}
+
+/**
+ * Called only by the still-current hydration request, before publication.
+ * @param {import("./session.js").ServerIdentity} identity
+ * @param {string} key @param {unknown} remote
+ */
+export function hydrateOverlay(identity, key, remote) {
+	const state = serverSession();
+	if (state.phase !== "hydrating" || state.identity !== identity || !sessionOwnsOverlay()) return false;
+	try {
+		const storageKey = overlayPrefix(identity.username) + key;
+		const merged = mergeOverlay(key, readOverlay(storageKey), remote);
+		localStorage.setItem(storageKey, JSON.stringify(merged));
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+/** @param {import("./session.js").ServerIdentity} identity @param {string} key */
+function currentOverlay(identity, key) {
+	const state = serverSession();
+	if (state.phase !== "signed-in" || state.identity !== identity || !sessionOwnsOverlay()) return null;
+	return readOverlay(overlayPrefix(identity.username) + key);
+}
+
+/** @param {import("./session.js").ServerIdentity} identity
+ * @param {string} key @param {string} batch
+ */
+export function overlayBatchActive(identity, key, batch) {
+	return currentOverlay(identity, key)?.pending?.batch === batch;
+}
+
+/** @param {import("./session.js").ServerIdentity} identity
+ * @param {string} key @param {string} version
+ */
+export function acknowledgeOverlay(identity, key, version) {
+	const saved = currentOverlay(identity, key);
+	if (saved?.pending?.version === version) {
+		localStorage.setItem(overlayPrefix(identity.username) + key, JSON.stringify({ value: saved.value }));
+	}
+}
+
+/** @typedef {(key:string,value:unknown,submission:import("./overlay-changes.js").Submission)=>void} StoreSync */
 /** @type {StoreSync | null} */
 let storeSync = null;
 let syncMuted = false;
@@ -339,20 +416,21 @@ export function setStoreSync(fn) {
 	storeSync = typeof fn === "function" ? fn : null;
 }
 /**
- * Run `run` without pushing mutations to the server (fixture previews, and the
- * initial pull that writes the server copy into the cache).
  * @template T
  * @param {() => T} run
  * @returns {T}
  */
 export function withSyncMuted(run) {
+	const prior = syncMuted;
 	syncMuted = true;
 	try {
 		return run();
 	} finally {
-		syncMuted = false;
+		syncMuted = prior;
 	}
 }
+/** @type {Map<string, unknown> | null} */
+let preview = null;
 /**
  * @typedef {{ source?: string, syncStatus?: string, syncLabel?: string, lastSyncedAt?: string, lastError?: string, createdByUserId?: number, viewerOwned?: boolean, deletedAt?: string, officialId?: number, officialName?: string, visibility?: string, toolhubResponse?: Record<string, unknown> | null, toolhubStatus?: number, toolhubCode?: number | string, validationErrors?: unknown[], baseRevision?: string, fieldStatuses?: Record<string, string>, reviewStatus?: string }} SyncMeta
  * @typedef {{ id: string, title: string, description: string, tools: string[], modified?: string, created?: string } & SyncMeta} DemoList
@@ -365,9 +443,12 @@ export const demoStore = {
 	 */
 	get(k, def) {
 		try {
-			const v = localStorage.getItem(DEMO_NS + k);
-			if (v === null) return def;
-			const value = parseJson(v);
+			if (preview?.has(k)) return structuredClone(preview.get(k));
+			const username = serverUserName();
+			if (!username || !sessionOwnsOverlay()) return def;
+			const record = readOverlay(overlayPrefix(username) + k);
+			if (!record) return def;
+			const { value } = record;
 			switch (k) {
 				case DEMO_KEYS.toolNew:
 				case DEMO_KEYS.toolAnnos:
@@ -391,56 +472,66 @@ export const demoStore = {
 	 * @param {unknown} v
 	 */
 	set(k, v) {
+		if (preview) {
+			preview.set(k, v);
+			return true;
+		}
+		const username = serverUserName();
+		if (!username || !sessionOwnsOverlay()) return false;
+		let submission;
 		try {
-			localStorage.setItem(DEMO_NS + k, JSON.stringify(v));
+			const storageKey = overlayPrefix(username) + k;
+			const record = changedOverlay(k, readOverlay(storageKey), v);
+			localStorage.setItem(storageKey, JSON.stringify(record));
+			submission = record.pending;
 		} catch {
 			reportFailure("local-storage-write", !syncMuted && k !== DEMO_KEYS.auditlogs && k !== DEMO_KEYS.revisions);
 			return false;
 		}
-		if (storeSync && !syncMuted) storeSync(k, v); // write-through to the server copy
+		if (storeSync && !syncMuted) storeSync(k, v, submission);
 		return true;
 	},
 	/** @param {string} k */
 	remove(k) {
+		const username = serverUserName();
+		if (!username || !sessionOwnsOverlay()) return false;
+		// Collection deletions must retain the IDs removed until confirmed.
+		if (Object.values(DEMO_KEYS).includes(k)) {
+			const map = k === DEMO_KEYS.toolNew || k === DEMO_KEYS.toolAnnos || k === DEMO_KEYS.toolEdits;
+			return demoStore.set(k, map ? {} : []);
+		}
 		try {
-			localStorage.removeItem(DEMO_NS + k);
+			localStorage.removeItem(overlayPrefix(username) + k);
 			return true;
 		} catch {
 			return false;
 		}
 	},
 	clearAll() {
+		const username = serverUserName();
+		if (!username || !sessionOwnsOverlay()) return;
+		const prefix = overlayPrefix(username);
 		Object.keys(localStorage)
-			.filter((k) => k.startsWith(DEMO_NS))
+			.filter((k) => k.startsWith(prefix))
 			.forEach((k) => localStorage.removeItem(k));
+		resetCaches("session");
 	}
 };
-const ABSENT = Symbol("absent");
-// Run render() with the demo store temporarily overlaid with `fixture` (a map of
-// DEMO_KEYS → value), restoring each key's prior value afterward. Lets previews
-// (e.g. the styleguide) show stateful components without touching localStorage
-// directly — keeping persistent storage confined to this core module.
-/**
+
+/** Styleguide previews are scoped to one synchronous render, including when
+ * signed out. Never persist fixtures or rewrite dirty versions on restore.
  * @template T
  * @param {Record<string, unknown>} fixture
  * @param {() => T} render
  * @returns {T}
  */
 export function withDemoFixture(fixture, render) {
-	const entries = Object.entries(fixture);
-	const prior = entries.map(([k]) => ({ k, v: demoStore.get(k, ABSENT) }));
+	const prior = preview;
+	preview = new Map([...(prior || []), ...Object.entries(fixture)]);
 	try {
-		withSyncMuted(() => {
-			for (const [k, v] of entries) demoStore.set(k, v);
-		});
-		return render();
+		return withSyncMuted(render);
 	} finally {
-		withSyncMuted(() => {
-			for (const { k, v } of prior) {
-				if (v === ABSENT) demoStore.remove(k);
-				else demoStore.set(k, v);
-			}
-		});
+		preview = prior;
 	}
 }
 /**

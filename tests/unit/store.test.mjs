@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { DEMO_NS } from "../../public_html/lib/core/overlay-changes.js";
 import * as util from "../../public_html/lib/core/util.js";
 import assert from "node:assert/strict";
 import { test, beforeEach, afterAll, vi } from "vitest";
@@ -56,7 +57,7 @@ beforeEach(() => {
 		writable: true
 	});
 	session.applyExp(false);
-	session.setServerUser(null);
+	session.setServerUser("Grace Hopper");
 	session.setAuthRender(() => {});
 });
 
@@ -68,7 +69,7 @@ afterAll(() => {
 });
 
 test("exported constants have their exact shape", () => {
-	assert.equal(store.DEMO_NS, "thdemo:");
+	assert.equal(DEMO_NS, "thdemo:");
 	assert.equal(store.FEED_LOG_CAP, 100);
 	assert.deepEqual(store.DEMO_KEYS, {
 		favorites: "favorites",
@@ -88,10 +89,10 @@ test("demoStore.get returns parsed value, default for missing, default for bad J
 	store.demoStore.set("present", { a: 1 });
 	assert.deepEqual(store.demoStore.get("present", "DEF"), { a: 1 });
 	// stored under the namespaced key, not the bare key
-	assert.equal(localStorage.getItem("thdemo:present"), JSON.stringify({ a: 1 }));
+	assert.deepEqual(JSON.parse(localStorage.getItem("thdemo:v2:Grace%20Hopper:present")).value, { a: 1 });
 	assert.equal(localStorage.getItem("present"), null);
 	// invalid JSON falls back to the default (the catch path)
-	localStorage.setItem("thdemo:broken", "{not json");
+	localStorage.setItem("thdemo:v2:Grace%20Hopper:broken", "{not json");
 	assert.equal(store.demoStore.get("broken", "DEF"), "DEF");
 });
 
@@ -100,7 +101,7 @@ test("demoStore.set/remove round-trip through the namespaced key, reporting succ
 	assert.deepEqual(store.demoStore.get("k"), [1, 2]);
 	assert.equal(store.demoStore.remove("k"), true);
 	assert.equal(store.demoStore.get("k", "GONE"), "GONE");
-	assert.equal(localStorage.getItem("thdemo:k"), null);
+	assert.equal(localStorage.getItem("thdemo:v2:Grace%20Hopper:k"), null);
 });
 
 test("recent owner cache stores and deletes owner-by-tool entries", () => {
@@ -138,53 +139,39 @@ test("recent owner cache keeps valid owners through the fifteen-minute boundary"
 	}
 });
 
-test("personal tools cache preserves only the latest three accounts and their first 200 tools", () => {
-	const clock = vi.spyOn(Date, "now").mockReturnValue(10_000);
-	const key = "toolhub-personal-tools:v2";
+test("personal view state retains 200 base cards for one signed-in snapshot without persisting them", () => {
 	const tools = Array.from({ length: 201 }, (_, index) => ({ name: `tool-${index}` }));
-	try {
-		store.personalToolsCacheSet("Ada", tools);
-		assert.deepEqual(store.personalToolsCacheGet("Ada"), { tools: tools.slice(0, 200), updatedAt: 10_000 });
-		for (const [name, time] of [
-			["Grace", 20_000],
-			["Jane", 30_000],
-			["Susan", 40_000]
-		]) {
-			clock.mockReturnValue(time);
-			store.personalToolsCacheSet(name, [{ name }]);
-		}
-		assert.deepEqual(Object.keys(JSON.parse(localStorage.getItem(key))), ["Susan", "Jane", "Grace"]);
-		assert.equal(store.personalToolsCacheGet("Ada"), null);
-		assert.deepEqual(store.personalToolsCacheGet("Jane"), { tools: [{ name: "Jane" }], updatedAt: 30_000 });
-	} finally {
-		clock.mockRestore();
-	}
+	store.personalToolsCacheSet("Ada", tools);
+	assert.equal(store.personalToolsCacheGet("Ada"), null);
+	session.setServerUser("Ada");
+	store.personalToolsCacheSet("Ada", tools);
+	const first = store.personalToolsCacheGet("Ada");
+	assert.deepEqual(
+		first.tools.map((t) => t.name),
+		tools.slice(0, 200).map((t) => t.name)
+	);
+	first.tools[0].name = "changed";
+	assert.equal(store.personalToolsCacheGet("Ada").tools[0].name, "tool-0");
+	assert.equal(store.personalToolsCacheGet("Grace"), null);
+	assert.ok(!Object.keys(localStorage).some((key) => key.startsWith("toolhub-personal-tools")));
+	session.setServerUser(null);
+	session.setServerUser("Ada");
+	assert.equal(store.personalToolsCacheGet("Ada"), null);
 });
 
-test("personal tools cache reads a valid account for one day and ignores malformed browser data", () => {
-	const now = 100_000_000;
-	const clock = vi.spyOn(Date, "now").mockReturnValue(now);
-	const key = "toolhub-personal-tools:v2";
-	const day = 24 * 60 * 60 * 1000;
+test("personal cards reject overlays and oversized records and expire after five minutes", () => {
+	const clock = vi.spyOn(Date, "now").mockReturnValue(1000000);
 	try {
-		localStorage.setItem(key, "not json");
-		assert.equal(store.personalToolsCacheGet("Ada"), null);
-		localStorage.setItem(
-			key,
-			JSON.stringify({
-				Ada: { tools: [], updatedAt: now - day },
-				Expired: { tools: [], updatedAt: now - day - 1 },
-				WrongTools: { tools: {}, updatedAt: now },
-				WrongTimestamp: { tools: [], updatedAt: String(now) }
-			})
-		);
-		assert.deepEqual(store.personalToolsCacheGet("Ada"), { tools: [], updatedAt: now - day });
-		for (const user of ["Expired", "WrongTools", "WrongTimestamp", "Missing"]) {
-			assert.equal(store.personalToolsCacheGet(user), null, user);
+		session.setServerUser("Ada");
+		for (const fields of [{ edited: true }, { annotated: true }, { title: "x".repeat(300001) }]) {
+			store.personalToolsCacheSet("Ada", [{ name: "test", ...fields }]);
+			assert.equal(store.personalToolsCacheGet("Ada"), null);
 		}
-		localStorage.setItem(key, "null");
 		store.personalToolsCacheSet("Ada", []);
-		assert.deepEqual(store.personalToolsCacheGet("Ada"), { tools: [], updatedAt: now });
+		clock.mockReturnValue(1300000);
+		assert.deepEqual(store.personalToolsCacheGet("Ada"), { tools: [], updatedAt: 1000000 });
+		clock.mockReturnValue(1300001);
+		assert.equal(store.personalToolsCacheGet("Ada"), null);
 	} finally {
 		clock.mockRestore();
 	}
@@ -226,7 +213,7 @@ test("withDemoFixture overlays values, returns render result, and restores prior
 	assert.deepEqual(during.favorites, ["x"]);
 	// present key restored to its prior value; absent key removed entirely
 	assert.deepEqual(store.demoStore.get("lists"), [{ id: 1 }]);
-	assert.equal(localStorage.getItem("thdemo:favorites"), null);
+	assert.equal(localStorage.getItem("thdemo:v2:Grace%20Hopper:favorites"), null);
 });
 
 test("favNames / isFav reflect stored favorites", () => {
@@ -241,7 +228,7 @@ test("favNames / isFav reflect stored favorites", () => {
 test("toggleFav adds then removes, returning the new state and preserving order", () => {
 	assert.equal(store.toggleFav("a"), true);
 	assert.deepEqual(store.favNames(), ["a"]);
-	assert.equal(localStorage.getItem("thdemo:favorites"), JSON.stringify(["a"]));
+	assert.deepEqual(JSON.parse(localStorage.getItem("thdemo:v2:Grace%20Hopper:favorites")).value, ["a"]);
 	assert.equal(store.toggleFav("b"), true);
 	assert.deepEqual(store.favNames(), ["a", "b"]);
 	// removing "a" splices exactly one element, leaving "b"
@@ -370,6 +357,7 @@ test("storeMap and the typed map helpers default to {} and read stored objects",
 
 test("demoFeed prepends stored items only when signed in, then appends live", () => {
 	store.demoStore.set("revisions", [{ d: 1 }]);
+	session.setServerUser(null);
 	// signed out (exp off) => only live, and missing live arg => []
 	assert.deepEqual(store.demoFeed("revisions", [{ l: 1 }]), [{ l: 1 }]);
 	assert.deepEqual(store.demoFeed("revisions"), []);
@@ -396,7 +384,7 @@ test("logActivity writes capped revision and audit-log rows", () => {
 		assert.deepEqual(rev[0], {
 			id: expectedId,
 			timestamp: "2026-05-05T00:00:00.000Z",
-			user: { username: "" },
+			user: { username: "Grace Hopper" },
 			comment: "Evolved: edited",
 			content_type: "tool",
 			content_id: "tool-x",
@@ -406,7 +394,7 @@ test("logActivity writes capped revision and audit-log rows", () => {
 		assert.deepEqual(aud[0], {
 			id: expectedId,
 			timestamp: "2026-05-05T00:00:00.000Z",
-			user: { username: "" },
+			user: { username: "Grace Hopper" },
 			action: "edited",
 			target: { type: "tool", id: "tool-x", label: "Tool X" },
 			_evolved: true
@@ -465,7 +453,7 @@ test("crawlerUrls add/dedupe/delete", () => {
 		["u1"]
 	);
 	assert.equal(typeof store.crawlerUrls()[0].added, "string");
-	assert.equal(localStorage.getItem("thdemo:crawlerUrls") !== null, true);
+	assert.equal(localStorage.getItem("thdemo:v2:Grace%20Hopper:crawlerUrls") !== null, true);
 	// duplicate keeps one row and refreshes metadata
 	store.crawlerUrlAdd("u1");
 	assert.equal(store.crawlerUrls().length, 1);
@@ -558,7 +546,7 @@ test("ingestToolinfo accepts a single object and maps defaults", () => {
 		syncStatus: "evolved_real",
 		syncLabel: "Evolved data"
 	});
-	assert.equal(localStorage.getItem("thdemo:toolNew") !== null, true);
+	assert.equal(localStorage.getItem("thdemo:v2:Grace%20Hopper:toolNew") !== null, true);
 });
 
 test("ingestToolinfo maps every provided field for a full record", () => {
@@ -664,13 +652,6 @@ test("cache readers discard wrong-shaped entries and preserve valid neighbors", 
 		JSON.stringify({ bad: { summary: "bad", ts }, good: { summary: {}, ts } })
 	);
 	assert.deepEqual(store.toolSummaryCacheRead(), { good: { summary: {}, ts } });
-	localStorage.setItem(
-		"toolhub-personal-tools:v2",
-		JSON.stringify({ broken: null, invalid: { tools: [null], updatedAt: ts } })
-	);
-	assert.equal(store.personalToolsCacheGet("invalid"), null);
-	store.personalToolsCacheSet("Ada", [{ name: "alpha" }]);
-	assert.deepEqual(store.personalToolsCacheGet("Ada").tools, [{ name: "alpha" }]);
 });
 test("known overlay keys reject incorrect containers while custom keys retain JSON values", () => {
 	store.demoStore.set("favorites", { name: "oops" });
@@ -752,6 +733,7 @@ test("failed local saves do not claim a list change or log an uncommitted import
 });
 
 test("the personal tools cache fits a card budget and restores the same card and quick view", async () => {
+	session.setServerUser("Ada");
 	const { readTool } = await import("../../public_html/lib/core/tool-normalizer.js");
 	const { toolCard } = await import("../../public_html/lib/organisms/tool-card.js");
 	const { quickViewBody } = await import("../../public_html/lib/organisms/quickview.js");
@@ -792,7 +774,7 @@ test("the personal tools cache fits a card budget and restores the same card and
 	const original = structuredClone(tool);
 	store.personalToolsCacheSet("Ada", [tool]);
 	assert.deepEqual(tool, original);
-	const serialized = localStorage.getItem("toolhub-personal-tools:v2");
+	const serialized = JSON.stringify(store.personalToolsCacheGet("Ada"));
 	assert.ok(!serialized.includes("unused evidence"));
 	const bytes = new TextEncoder().encode(serialized).length;
 	assert.ok(bytes < 1600, `expected a compact card, got ${bytes} bytes`);
