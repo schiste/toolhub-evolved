@@ -357,7 +357,8 @@ def plan(src: Path, core_entries: tuple[str, ...]) -> Plan:
     # and nobody else does. Grouping every shared module this way would leave a
     # long tail of one-module bundles, so a group under `_SHARED_BUNDLE_FLOOR`
     # falls back into `common` and is over-shipped on purpose: at that size the
-    # request costs more than the bytes.
+    # request costs more than the bytes. Keep explicit lazy entries separate
+    # even when small, or their own dependencies travel with unrelated routes.
     by_signature: dict[frozenset[Path], set[Path]] = {}
     for module, wanted_by in users.items():
         if len(wanted_by) > 1:
@@ -366,7 +367,7 @@ def plan(src: Path, core_entries: tuple[str, ...]) -> Plan:
     shared_groups: list[set[Path]] = []
     common_modules: set[Path] = set()
     for _, group in sorted(by_signature.items(), key=lambda kv: sorted(str(p) for p in kv[0])):
-        if sum(module.stat().st_size for module in group) >= _SHARED_BUNDLE_FLOOR:
+        if group & lazy_entries or sum(module.stat().st_size for module in group) >= _SHARED_BUNDLE_FLOOR:
             shared_groups.append(group)
         else:
             common_modules |= group

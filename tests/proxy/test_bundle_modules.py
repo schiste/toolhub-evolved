@@ -216,3 +216,21 @@ def test_jsdoc_import_is_type_only(tmp_path):
     _write(tmp_path, "main.js", source)
     assert bundle_modules.static_deps(tmp_path / "main.js") == []
     assert "@import { Fields }" in _render_all(tmp_path)["app"]
+
+
+def test_small_lazy_entry_keeps_its_dependencies_off_unrelated_routes(tmp_path):
+    src = tmp_path / "public_html"
+    _write(src, "main.js", 'export const boot = () => [import("./a.js"), import("./b.js"), import("./panel.js")];\n')
+    _write(src, "a.js", 'import { panel } from "./panel.js";\nimport { shared } from "./shared.js";\nexport const a = () => [panel, shared];\n')
+    _write(src, "b.js", 'import { shared } from "./shared.js";\nexport const b = () => shared;\n')
+    _write(src, "shared.js", "export const shared = 1;\n")
+    _write(src, "panel.js", 'import { heavy } from "./heavy.js";\nexport const panel = () => heavy;\n')
+    _write(src, "heavy.js", _big("heavy"))
+
+    plan = bundle_modules.plan(src, ("main.js",))
+    panel = plan.owner[(src / "panel.js").resolve()]
+    rendered = _render_all(src)
+    assert panel.name != "common"
+    assert panel.url in rendered["route-a"]
+    assert panel.url not in rendered["route-b"]
+    assert panel.url not in rendered["common"]

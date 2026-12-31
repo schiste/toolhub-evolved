@@ -93,7 +93,7 @@ function validateHttpField(id, msg, opts = {}) {
 /** @param {string} value */
 function looksLikeToolinfoUrl(value) {
 	try {
-		return new URL(value).pathname.replace(/\/+$/, "").endsWith("/toolinfo.json");
+		return /\/toolinfo\.json\/*$/.test(new URL(value).pathname);
 	} catch {
 		return false;
 	}
