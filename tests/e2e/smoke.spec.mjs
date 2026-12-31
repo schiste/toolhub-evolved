@@ -155,3 +155,55 @@ async function smokeRoute(page, route, smokeUrl) {
 	expect(violations, JSON.stringify(violations, null, 2)).toEqual([]);
 	expect(browserErrors).toEqual([]);
 }
+
+test.describe("account cache isolation", () => {
+	const smoke = useSmokeServer();
+	test("native logout clears personal caches in both tabs before another sign-in", async ({ page, context }) => {
+		async function signInAs(username) {
+			await context.route("**/v1/user/", (route) =>
+				route.fulfill({ json: { authenticated: true, username, csrf: "test-form" } })
+			);
+			await context.route("**/v1/overlay/", (route) =>
+				route.fulfill({
+					json:
+						username === "First"
+							? { favorites: ["one"], toolEdits: { one: { title: "Local edit" } } }
+							: { lists: [] }
+				})
+			);
+		}
+		await signInAs("First");
+		await context.route("**/oauth/logout", (route) =>
+			route.fulfill({ contentType: "text/html", body: "<p>Signed out</p>" })
+		);
+		const other = await context.newPage();
+		const url = new URL("/api-docs", smoke.url).href;
+		for (const tab of [page, other]) {
+			await tab.goto(url);
+			await expect(tab.locator("#acct-btn")).toContainText("First");
+		}
+		expect(await page.evaluate(() => localStorage.getItem("thdemo:v2:First:toolEdits"))).toContain("Local edit");
+		await page.locator("#acct-btn").click();
+		const sent = page.waitForRequest((request) => request.url().endsWith("/oauth/logout"));
+		await page.locator("#acct-menu .acct__logout").click();
+		const submission = await sent;
+		expect(submission.postData()).toBe("csrf=test-form");
+		await expect(page.getByText("Signed out")).toBeVisible();
+		await expect(other.locator("#acct-btn")).toHaveCount(0);
+		expect(
+			await page.evaluate(() =>
+				Object.keys(localStorage).filter(
+					(key) =>
+						key.startsWith("thdemo:") ||
+						key.startsWith("toolhub-personal-tools:") ||
+						key.startsWith("toolhub-overlay-owner:")
+				)
+			)
+		).toEqual([]);
+		await signInAs("Second");
+		await page.goto(url);
+		await expect(page.locator("#acct-btn")).toContainText("Second");
+		await expect(other.locator("#acct-btn")).toContainText("Second");
+		expect(await other.evaluate(() => localStorage.getItem("thdemo:v2:Second:favorites"))).toBeNull();
+	});
+});

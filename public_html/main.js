@@ -22,7 +22,14 @@ import {
 	tData,
 	tWithElements
 } from "./lib/core/i18n.js";
-import { dismissSiteNotice, serverSession, setAuthRender, signedIn } from "./lib/core/session.js";
+import {
+	dismissSiteNotice,
+	onSessionStorage,
+	retireServerSession,
+	serverSession,
+	setAuthRender,
+	signedIn
+} from "./lib/core/session.js";
 import { initServerSync, officialWrite, officialWriteAvailable } from "./lib/core/serversync.js";
 import { initTheme, setThemeChoice } from "./lib/core/theme.js";
 import { listToolToggle, toggleFav } from "./lib/core/store.js";
@@ -586,6 +593,20 @@ if (bootLocale !== DEFAULT_LOCALE && !isPseudoLocale(bootLocale)) {
 			});
 	});
 }
+// Retire private state after the browser has constructed the logout fields.
+document.addEventListener("formdata", (event) => {
+	const form = event.target;
+	if (form instanceof HTMLFormElement && form.method === "post" && form.getAttribute("action") === "/oauth/logout") {
+		retireServerSession();
+	}
+});
+window.addEventListener("storage", (event) => {
+	if (onSessionStorage(event)) runTask("session-change", initServerSync());
+});
+window.addEventListener("pageshow", (event) => {
+	if (event.persisted) runTask("session-restore", initServerSync());
+});
+
 // Production sync: with a real Toolhub session the server overlay replaces
 // the browser-local one and mutations write through (lib/core/serversync.js).
 // Kicked off after first paint; a re-render follows via the auth-render hook.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "vitest";
+import { setServerUser } from "../../public_html/lib/core/session.js";
 import {
 	DEMO_KEYS,
 	demoStore,
@@ -12,9 +13,11 @@ import {
 
 beforeEach(() => {
 	localStorage.clear();
+	setServerUser("Tester");
 });
 afterEach(() => {
 	setStoreSync(null);
+	setServerUser(null);
 });
 
 test("a registered sync hook sees every successful set with key and value", () => {

@@ -22,7 +22,7 @@ function mockFetch(routes) {
 		const route = routes[url];
 		if (!route) throw new TypeError(`network down: ${url}`);
 		if (route.reject) throw new TypeError("network down");
-		return { ok: route.ok !== false, json: async () => route.json };
+		return { ok: route.ok !== false, status: route.status, json: async () => route.json };
 	});
 	return calls;
 }
@@ -167,8 +167,8 @@ test("officialWrite rejects before a Toolhub session is established", async () =
 test("a failed overlay push does not strand later pushes", async () => {
 	const { serversync, store, session } = await load();
 	const calls = mockFetch({
-		"/v1/user/": { json: { authenticated: true } }, // no username / csrf → empty fallbacks
-		"/v1/overlay/": { json: {} } // nothing stored server-side yet
+		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token" } },
+		"/v1/overlay/": { json: { favorites: [] } }
 	});
 	assert.equal(await serversync.initServerSync(), true);
 	store.toggleFav("one"); // PUT /v1/overlay/favorites is unrouted → rejects
@@ -177,7 +177,7 @@ test("a failed overlay push does not strand later pushes", async () => {
 	await vi.waitFor(() => assert.equal(calls.filter((c) => c.opts.method === "PUT").length, 2));
 	const puts = calls.filter((c) => c.opts.method === "PUT");
 	assert.equal(puts.length, 2); // the chain survived the first failure
-	assert.equal(puts[0].opts.headers["X-CSRF-Token"], "");
+	assert.equal(puts[0].opts.headers["X-CSRF-Token"], "token");
 	session.setServerUser(null);
 	session.USER.name = "Ada Lovelace";
 	session.applyExp(false);
@@ -420,7 +420,7 @@ test("sign-out revokes grants and stops queued and subsequent overlay writes", a
 	const { serversync, session, store } = await load();
 	const calls = mockFetch({
 		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "a" } },
-		"/v1/overlay/": { json: {} }
+		"/v1/overlay/": { json: { favorites: [] } }
 	});
 	await serversync.initServerSync();
 	store.toggleFav("queued");
@@ -456,7 +456,7 @@ test("rapid favorites serialize with overlay writes and snapshot the submitted f
 	const { serversync, store } = await load();
 	mockFetch({
 		"/v1/user/": { json: { authenticated: true, username: "Ada", csrf: "token" } },
-		"/v1/overlay/": { json: {} }
+		"/v1/overlay/": { json: { favorites: [] } }
 	});
 	await serversync.initServerSync();
 	const gate = Promise.withResolvers();
@@ -565,3 +565,364 @@ for (const signOut of [false, true]) {
 		}
 	});
 }
+
+function accountRoutes(username, overlay, csrf = "secret") {
+	return {
+		"/v1/user/": { json: { authenticated: true, username, csrf } },
+		"/v1/overlay/": { json: overlay }
+	};
+}
+
+function storedOverlay(key) {
+	return JSON.parse(localStorage.getItem(`thdemo:v2:Ada:${key}`));
+}
+
+test("unattested legacy drafts stay inactive and account data disappears before rendering any transition", async () => {
+	const { serversync, session, store, api } = await load();
+	const { normalizeTool } = await import("../../public_html/lib/core/tool-normalizer.js");
+	const legacy = '{"tool":{"title":"Unverified"}}';
+	localStorage.setItem("thdemo:toolEdits", legacy);
+	localStorage.setItem("toolhub-context", '{"role":"editor"}');
+	const title = () => normalizeTool({ name: "tool", title: "Public" }).title;
+	assert.equal(title(), "Public");
+	mockFetch(accountRoutes("Ada", { favorites: ["private"], toolEdits: { tool: { title: "Private" } } }));
+	await serversync.initServerSync();
+	assert.equal(title(), "Private");
+	assert.ok(localStorage.getItem("thdemo:v2:Ada:toolEdits"));
+	session.setAuthRender(() => {
+		if (!session.signedIn()) {
+			assert.deepEqual(store.favNames(), []);
+			assert.equal(title(), "Public");
+		}
+	});
+	const gate = Promise.withResolvers();
+	const calls = mockFetch(accountRoutes("Ada:2", gate.promise));
+	const pending = serversync.initServerSync();
+	assert.equal(session.serverSession().phase, "pending");
+	assert.equal(title(), "Public");
+	await vi.waitFor(() => assert.equal(session.serverSession().phase, "hydrating"));
+	assert.equal(title(), "Public");
+	assert.equal(store.toggleFav("blocked"), null);
+	gate.resolve({ toolEdits: { broken: null } });
+	assert.equal(await pending, true);
+	assert.equal(title(), "Public");
+	assert.deepEqual(store.favNames(), []);
+	store.toggleFav("mine");
+	assert.deepEqual(store.favNames(), ["mine"]);
+	await flush();
+	assert.equal(
+		calls.some(({ opts }) => opts.method === "PUT"),
+		false
+	);
+	const next = mockFetch({
+		...accountRoutes("Ada:2", { favorites: ["new"] }, "second"),
+		"/v1/overlay/favorites": { json: { ok: true } }
+	});
+	await serversync.initServerSync();
+	store.toggleFav("other");
+	await flush();
+	const request = next.find(({ opts }) => opts.method === "PUT");
+	assert.equal(request.opts.headers["X-CSRF-Token"], "second");
+	assert.deepEqual(JSON.parse(request.opts.body), ["mine", "new", "other"]);
+	store.demoStore.clearAll();
+	assert.deepEqual(store.favNames(), []);
+	session.setServerUser(null);
+	assert.equal(store.demoStore.set("favorites", ["blocked"]), false);
+	assert.equal(store.demoStore.remove("toolEdits"), false);
+	store.demoStore.clearAll();
+	api.clearApiCache();
+	assert.equal(localStorage.getItem("thdemo:v2:Ada:toolEdits"), null);
+	assert.equal(localStorage.getItem("thdemo:toolEdits"), legacy);
+	assert.equal(localStorage.getItem("toolhub-context"), '{"role":"editor"}');
+});
+
+test("blank usernames cannot claim an overlay and a missing token cannot send it", async () => {
+	const { serversync, store, session } = await load();
+	for (const name of ["", "  ", undefined]) {
+		const calls = mockFetch(accountRoutes(name, { favorites: ["unknown"] }));
+		assert.equal(await serversync.initServerSync(), false);
+		assert.equal(session.signedIn(), false);
+		assert.equal(
+			calls.some(({ url }) => url === "/v1/overlay/"),
+			false
+		);
+	}
+	const calls = mockFetch(accountRoutes("Ada", { favorites: [] }, ""));
+	await serversync.initServerSync();
+	store.toggleFav("local");
+	await flush();
+	assert.equal(
+		calls.some(({ opts }) => opts.method === "PUT"),
+		false
+	);
+});
+
+test("failed collection writes survive reload and merge touched rows and deletions into the new baseline", async () => {
+	const { serversync, store, session, api } = await load();
+	const original = {
+		favorites: ["remove", "old"],
+		lists: [{ id: 1, title: "remove" }],
+		crawlerUrls: [{ url: "https://remove" }],
+		toolNew: { draft: { title: "old" } },
+		toolEdits: { discarded: {}, kept: { title: "old" } },
+		toolAnnos: {},
+		revisions: [],
+		auditlogs: []
+	};
+	const changed = {
+		favorites: ["old", "mine"],
+		lists: [{ id: "local", title: "mine" }],
+		crawlerUrls: [{ url: "https://mine" }],
+		toolNew: { draft: { title: "mine" } },
+		toolEdits: { kept: { title: "old" } },
+		toolAnnos: { ["__proto__"]: { license: "mine" } },
+		revisions: [{ id: "local" }],
+		auditlogs: [{ id: "local" }]
+	};
+	const routes = accountRoutes("Ada", original);
+	for (const key of Object.keys(original)) {
+		routes[`/v1/overlay/${key}`] = { ok: false, status: key === "toolEdits" ? 409 : 503, json: {} };
+	}
+	const calls = mockFetch(routes);
+	await serversync.initServerSync();
+	for (const [key, value] of Object.entries(changed)) {
+		assert.equal(store.demoStore.set(key, value), true);
+		assert.ok(storedOverlay(key).pending.version);
+	}
+	const before = Object.keys(localStorage)
+		.filter((key) => key.startsWith("thdemo:"))
+		.map((key) => [key, localStorage.getItem(key)]);
+	api.clearApiCache();
+	await vi.waitFor(() => assert.equal(calls.filter(({ opts }) => opts.method === "PUT").length, 8));
+	for (const [key, value] of before) assert.equal(localStorage.getItem(key), value);
+	for (const { url, opts } of calls.filter(({ opts }) => opts.method === "PUT")) {
+		assert.deepEqual(JSON.parse(opts.body), changed[url.split("/").at(-1)]);
+	}
+	session.setServerUser(null);
+	const fresh = await load();
+	const remote = {
+		...original,
+		favorites: ["remove", "server"],
+		lists: [...original.lists, { id: "server" }],
+		crawlerUrls: [...original.crawlerUrls, { url: "https://server" }],
+		toolNew: {},
+		toolEdits: { discarded: {}, kept: { title: "server" } },
+		revisions: [{ id: "server" }]
+	};
+	const pulls = mockFetch(accountRoutes("Ada", remote));
+	await fresh.serversync.initServerSync();
+	assert.deepEqual(fresh.store.favNames(), ["mine", "server"]);
+	assert.deepEqual(fresh.store.demoLists(), [...changed.lists, { id: "server" }]);
+	assert.deepEqual(fresh.store.crawlerUrls(), [...changed.crawlerUrls, { url: "https://server" }]);
+	assert.deepEqual(fresh.store.toolNewMap(), changed.toolNew);
+	assert.deepEqual(fresh.store.toolEditsMap(), { kept: { title: "server" } });
+	assert.deepEqual(fresh.store.toolAnnosMap(), changed.toolAnnos);
+	assert.deepEqual(fresh.store.demoFeed("revisions"), [{ id: "local" }, { id: "server" }]);
+	assert.deepEqual(fresh.store.demoFeed("auditlogs"), changed.auditlogs);
+	assert.equal(
+		pulls.some(({ opts }) => opts.method === "PUT"),
+		false
+	);
+});
+
+test("an earlier success cannot acknowledge a later edit or a renewed session", async () => {
+	const { serversync, store } = await load();
+	const gates = [Promise.withResolvers(), Promise.withResolvers()];
+	mockFetch(accountRoutes("Ada", { favorites: [] }));
+	await serversync.initServerSync();
+	let writes = 0;
+	globalThis.fetch = vi.fn(async () => gates[writes++].promise);
+	store.toggleFav("first");
+	const first = storedOverlay("favorites").pending.version;
+	store.toggleFav("second");
+	const second = storedOverlay("favorites").pending.version;
+	assert.notEqual(second, first);
+	gates[0].resolve({ ok: true, status: 204 });
+	await vi.waitFor(() => assert.equal(writes, 2));
+	assert.equal(storedOverlay("favorites").pending.version, second);
+	const calls = mockFetch({
+		...accountRoutes("Ada", { favorites: ["remote"] }, "renewed"),
+		"/v1/overlay/favorites": { json: { ok: true } }
+	});
+	await serversync.initServerSync();
+	const renewed = storedOverlay("favorites").pending.version;
+	assert.notEqual(renewed, second);
+	gates[1].resolve({ ok: true, status: 204 });
+	await new Promise((resolve) => setTimeout(resolve, 0));
+	assert.equal(storedOverlay("favorites").pending.version, renewed);
+	assert.deepEqual(store.favNames(), ["first", "second", "remote"]);
+	store.toggleFav("third");
+	await vi.waitFor(() => assert.equal(storedOverlay("favorites").pending, undefined));
+	assert.equal(calls.filter(({ opts }) => opts.method === "PUT").length, 1);
+	mockFetch(accountRoutes("Ada", { favorites: [] }));
+	await serversync.initServerSync();
+	assert.deepEqual(store.favNames(), []);
+});
+
+test("quota failure and unreadable local versions disable replacement without damaging pending data", async () => {
+	const { serversync, store } = await load();
+	const key = "thdemo:v2:Ada:toolNew";
+	const damaged = JSON.stringify({ value: { draft: {} }, pending: { ids: false } });
+	localStorage.setItem(key, damaged);
+	const calls = mockFetch(accountRoutes("Ada", { favorites: ["server"], toolNew: {}, lists: [] }));
+	const original = localStorage.setItem.bind(localStorage);
+	const save = vi.spyOn(localStorage, "setItem").mockImplementation((name, value) => {
+		if (name.endsWith(":favorites")) throw new Error("quota");
+		original(name, value);
+	});
+	try {
+		await serversync.initServerSync();
+	} finally {
+		save.mockRestore();
+	}
+	store.toggleFav("local");
+	assert.equal(store.demoStore.set("toolNew", {}), false);
+	assert.equal(localStorage.getItem(key), damaged);
+	store.demoListSave({ id: "mine", title: "List", tools: [] });
+	await flush();
+	assert.deepEqual(
+		calls.filter(({ opts }) => opts.method === "PUT").map(({ url }) => url),
+		["/v1/overlay/lists"]
+	);
+	mockFetch(accountRoutes("Ada", null));
+	await serversync.initServerSync();
+	assert.deepEqual(store.favNames(), ["local"]);
+	store.toggleFav("again");
+	await flush();
+	assert.deepEqual(store.favNames(), ["local", "again"]);
+});
+
+test("a synchronous failure listener retiring the session prevents a late authenticated render", async () => {
+	const { serversync, session } = await load();
+	mockFetch(accountRoutes("Ada", null));
+	window.addEventListener("toolhub:operation-failed", () => session.setServerUser(null), { once: true });
+	assert.equal(await serversync.initServerSync(), false);
+	assert.equal(session.signedIn(), false);
+});
+
+test("account deletion retires queued overlay writes even if the same collection is recreated", async () => {
+	const { serversync, store } = await load();
+	const calls = mockFetch(accountRoutes("Ada", { favorites: ["private"] }));
+	await serversync.initServerSync();
+	store.toggleFav("blocked");
+	store.demoStore.clearAll();
+	store.toggleFav("fresh");
+	await vi.waitFor(() => assert.equal(calls.filter(({ opts }) => opts.method === "PUT").length, 1));
+	assert.equal(calls.find(({ opts }) => opts.method === "PUT").opts.body, '["fresh"]');
+});
+
+test("clearing a collection preserves tombstones on a failed PUT and retains unrelated new rows", async () => {
+	const { serversync, store } = await load();
+	const before = { favorites: ["old"], toolEdits: { old: {} } };
+	const calls = mockFetch(accountRoutes("Ada", before));
+	await serversync.initServerSync();
+	store.demoStore.remove("favorites");
+	store.demoStore.remove("toolEdits");
+	await vi.waitFor(() => assert.equal(calls.filter(({ opts }) => opts.method === "PUT").length, 2));
+	mockFetch(accountRoutes("Ada", { favorites: ["old", "new"], toolEdits: { old: {}, new: {} } }));
+	await serversync.initServerSync();
+	assert.deepEqual(store.favNames(), ["new"]);
+	assert.deepEqual(store.toolEditsMap(), { new: {} });
+});
+
+test("native logout removes clean collections and keeps only unsent records and deletions", async () => {
+	const { serversync, session, store } = await load();
+	const overlay = {
+		lists: [{ id: "synced" }],
+		favorites: ["clean", "deleted"],
+		toolEdits: { public: { title: "Clean" }, draft: { title: "Earlier" } }
+	};
+	const calls = mockFetch(accountRoutes("Ada", overlay));
+	await serversync.initServerSync();
+	store.toggleFav("deleted");
+	store.toggleFav("mine");
+	store.demoStore.set("toolEdits", { ...overlay.toolEdits, draft: { title: "Mine" } });
+	const render = vi.fn();
+	session.setAuthRender(render);
+	session.retireServerSession();
+	await flush();
+	assert.equal(
+		calls.some(({ opts }) => opts.method === "PUT"),
+		false
+	);
+	assert.equal(session.signedIn(), false);
+	assert.equal(render.mock.calls.length, 0);
+	assert.equal(storedOverlay("lists"), null);
+	assert.deepEqual(storedOverlay("favorites").value, ["mine"]);
+	assert.deepEqual(storedOverlay("favorites").pending.ids, ["deleted", "mine"]);
+	assert.deepEqual(storedOverlay("toolEdits").value, { draft: { title: "Mine" } });
+	assert.equal(localStorage.getItem("toolhub-overlay-owner:v1"), null);
+	mockFetch(accountRoutes("Ada", overlay));
+	await serversync.initServerSync();
+	assert.deepEqual(store.favNames(), ["mine", "clean"]);
+	assert.deepEqual(store.toolEditsMap(), { public: { title: "Clean" }, draft: { title: "Mine" } });
+});
+
+test("peer logout, reauthentication and account changes revoke late writes and reads without granting access", async () => {
+	const key = "toolhub-overlay-owner:v1";
+	const first = await load();
+	const second = await load();
+	const calls = mockFetch(accountRoutes("Ada", { favorites: ["private"] }));
+	await first.serversync.initServerSync();
+	await second.serversync.initServerSync();
+	first.store.toggleFav("queued");
+	second.session.retireServerSession();
+	// The marker is checked synchronously, before a queued storage event.
+	assert.equal(first.store.toggleFav("stale"), null);
+	assert.deepEqual(first.store.favNames(), []);
+	assert.equal(first.session.onSessionStorage({ key }), false);
+	assert.equal(first.session.signedIn(), false);
+	assert.equal(
+		calls.some(({ opts }) => opts.method === "PUT"),
+		false
+	);
+	mockFetch(accountRoutes("Ada", { favorites: [] }));
+	await second.serversync.initServerSync();
+	assert.equal(first.session.onSessionStorage({ key }), true);
+	assert.equal(first.session.signedIn(), false);
+	await first.serversync.initServerSync();
+	const delayed = Promise.withResolvers();
+	mockFetch(accountRoutes("Ada", delayed.promise));
+	const pending = first.serversync.initServerSync();
+	await vi.waitFor(() => assert.equal(first.session.serverSession().phase, "hydrating"));
+	mockFetch(accountRoutes("Bea", { favorites: ["new"] }));
+	await second.serversync.initServerSync();
+	assert.equal(first.session.onSessionStorage({ key: "toolhub-context" }), false);
+	assert.equal(first.session.onSessionStorage({ key }), true);
+	delayed.resolve({ favorites: ["stale"] });
+	assert.equal(await pending, false);
+	assert.equal(first.session.signedIn(), false);
+	assert.deepEqual(second.store.favNames(), ["new"]);
+	assert.deepEqual(storedOverlay("favorites").value, ["queued"]);
+});
+
+test("guest boot after full navigation retires the previous user's clean copy", async () => {
+	const first = await load();
+	mockFetch(accountRoutes("Ada", { favorites: ["private"] }));
+	await first.serversync.initServerSync();
+	const guest = await load();
+	mockFetch({ "/v1/user/": { json: { authenticated: false } } });
+	await guest.serversync.initServerSync();
+	assert.equal(storedOverlay("favorites"), null);
+	assert.equal(first.store.toggleFav("stale"), null);
+});
+
+test("disabled storage cannot claim an overlay but does not hide a verified login", async () => {
+	const { serversync, store, session } = await load();
+	const calls = mockFetch(accountRoutes("Ada", { favorites: ["private"] }));
+	const save = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+		throw new Error("quota");
+	});
+	try {
+		assert.equal(await serversync.initServerSync(), true);
+		assert.equal(session.serverUserName(), "Ada");
+		assert.deepEqual(store.favNames(), []);
+		assert.equal(store.toggleFav("blocked"), null);
+		assert.equal(
+			calls.some(({ opts }) => opts.method === "PUT"),
+			false
+		);
+	} finally {
+		save.mockRestore();
+	}
+});

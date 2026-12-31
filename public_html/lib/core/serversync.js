@@ -10,7 +10,15 @@ import { backendGetJson, backendPutJson, backendWriteJson, invalidateApiCacheFor
 import { isJsonArray, isJsonRecord } from "./json.js";
 import { readSession, readWriteReply, validOverlayValue } from "./server-payloads.js";
 import { beginServerSession, serverSession, setServerUser } from "./session.js";
-import { DEMO_KEYS, SOURCE, SYNC_STATUS, demoStore, setStoreSync, withSyncMuted } from "./store.js";
+import {
+	DEMO_KEYS,
+	SOURCE,
+	SYNC_STATUS,
+	acknowledgeOverlay,
+	hydrateOverlay,
+	overlayBatchActive,
+	setStoreSync
+} from "./store.js";
 
 function writeIdentity() {
 	const state = serverSession();
@@ -182,15 +190,16 @@ export function lifecycleMeta(value, extraLocalKeys = []) {
  * @param {string} key
  * @param {unknown} value
  * @param {import("./session.js").ServerIdentity} identity
+ * @param {import("./overlay-changes.js").Submission} submission
  */
-function push(key, value, identity) {
+function push(key, value, identity, submission) {
 	const resource =
 		key === DEMO_KEYS.toolNew || key === DEMO_KEYS.toolEdits || key === DEMO_KEYS.toolAnnos ? "tools" : key;
 	const submitted = structuredClone(value);
 	enqueue(identity, resource, async () => {
-		const state = serverSession();
-		if (state.phase === "signed-in" && state.identity === identity) {
-			await backendPutJson(`/v1/overlay/${encodeURIComponent(key)}`, submitted, identity.csrf);
+		if (overlayBatchActive(identity, key, submission.batch)) {
+			const saved = await backendPutJson(`/v1/overlay/${encodeURIComponent(key)}`, submitted, identity.csrf);
+			if (saved) acknowledgeOverlay(identity, key, submission.version);
 		}
 	}).catch(() => reportFailure("overlay-write", true));
 }
@@ -206,7 +215,7 @@ export async function initServerSync() {
 		if (request.guest()) reportFailure("session-read");
 		return false; // backend unreachable -> read-only write features
 	}
-	if (!me) {
+	if (!me?.username.trim()) {
 		// Resolve protected routes before waiting for optional sign-in capabilities.
 		const guest = request.guest();
 		if (!guest) return false;
@@ -236,23 +245,23 @@ export async function initServerSync() {
 		overlay = null;
 	}
 	return complete(() => {
-		if (isJsonRecord(overlay)) {
-			// PUT replaces a complete collection. Do not write a stale local copy
-			// over a collection we could not read, even when sibling keys are valid.
-			/** @type {Set<string>} */
-			const invalid = new Set();
-			withSyncMuted(() => {
-				for (const key of Object.values(DEMO_KEYS)) {
-					if (!Object.hasOwn(overlay, key)) continue;
-					if (!validOverlayValue(key, overlay[key]) || !demoStore.set(key, overlay[key])) invalid.add(key);
-				}
-			});
-			if (invalid.size > 0) reportFailure("overlay-read", true);
-			setStoreSync((/** @type {string} */ key, /** @type {unknown} */ value) => {
-				if (!invalid.has(key)) push(key, value, me);
-			});
-		} else {
+		if (!isJsonRecord(overlay)) {
 			reportFailure("overlay-read", true);
+			return;
 		}
+		// Missing, invalid and unreadable collections must stay local. A later
+		// mutation can replace only a collection successfully pulled this session.
+		/** @type {Set<string>} */
+		const hydrated = new Set();
+		let invalid = false;
+		for (const key of Object.values(DEMO_KEYS)) {
+			if (!Object.hasOwn(overlay, key)) continue;
+			if (validOverlayValue(key, overlay[key]) && hydrateOverlay(me, key, overlay[key])) hydrated.add(key);
+			else invalid = true;
+		}
+		if (invalid) reportFailure("overlay-read", true);
+		setStoreSync((key, value, submission) => {
+			if (hydrated.has(key) && me.csrf && validOverlayValue(key, value)) push(key, value, me, submission);
+		});
 	});
 }
