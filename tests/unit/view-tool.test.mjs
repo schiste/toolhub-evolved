@@ -1268,6 +1268,32 @@ test("tool authors and maintainers link to canonical people slugs through observ
 	assert.equal(result.html.match(/href="\/people\/ada-lovelace-0042"/g)?.length, 2);
 });
 
+test("multiple authors link only unique labels in the original order", async () => {
+	h.getTool.mockResolvedValue(toolFixture("byline", { authors: ["Bob", "Shared", "Ada"] }));
+	const people = ["Ada", "Bob"].map((displayName) => ({
+		id: displayName,
+		slug: displayName.toLowerCase(),
+		displayName,
+		relationships: [{ type: "author", evidence: [{ observedName: "Shared" }, { observedName: displayName }] }]
+	}));
+	h.backendGetJson.mockImplementation((path) =>
+		Promise.resolve(path.includes("/v1/people/tools/") ? { people } : { thanks: {}, usage30d: {}, health: {} })
+	);
+	const result = await tool.viewTool("byline");
+	document.body.innerHTML = result.html;
+	assert.deepEqual(
+		[...document.querySelectorAll(".author-ref > :first-child")].map((name) => [
+			name.textContent,
+			name.getAttribute("href")
+		]),
+		[
+			["Bob", "/people/bob"],
+			["Shared", null],
+			["Ada", "/people/ada"]
+		]
+	);
+});
+
 test("tool maintainer panel separates verified, stale, and unresolved relationships", async () => {
 	h.getTool.mockResolvedValue(toolFixture("trust-maintainers", { title: "Trust maintainers" }));
 	h.backendGetJson.mockImplementation((path) =>

@@ -20,7 +20,7 @@ import { calendarDate, relativeTime, t, timeTag } from "../lib/core/i18n.js";
 import { INDEX, backendErrorExplanation, getTool, isNewTool } from "../lib/core/api.js";
 import { renderMarkdown } from "../lib/core/markdown.js";
 import { peopleForTool } from "../lib/core/people.js";
-import { personForRelationshipLabel } from "../lib/core/relationship-people.js";
+import { personForRelationshipLabel, relationshipLabelLookup } from "../lib/core/relationship-people.js";
 import { officialWriteAvailable } from "../lib/core/serversync.js";
 import {
 	attachEvolvedSummaries,
@@ -282,11 +282,17 @@ function authorLink(entry) {
 /** @param {Tool} t @param {PeopleSummary | null} peopleSummary */
 function authorInlineList(t, peopleSummary) {
 	const people = peopleSummary?.people ?? [];
-	const entries = authorEntries(t).map((entry) => {
-		const person = personForRelationshipLabel(people, entry.name, "author");
-		return person ? { ...entry, publicId: person.id, publicSlug: person.slug } : entry;
-	});
-	return entries.map((entry) => authorLink(entry)).join('<span class="toolpage__sep">, </span>');
+	const entries = authorEntries(t);
+	const resolve =
+		entries.length > 1
+			? relationshipLabelLookup(people, "author")
+			: (/** @type {string} */ label) => personForRelationshipLabel(people, label, "author");
+	return entries
+		.map((entry) => {
+			const person = resolve(entry.name);
+			return authorLink(person ? { ...entry, publicId: person.id, publicSlug: person.slug } : entry);
+		})
+		.join('<span class="toolpage__sep">, </span>');
 }
 
 /** @param {PeopleSummary | null} peopleSummary */

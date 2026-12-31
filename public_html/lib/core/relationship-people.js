@@ -7,15 +7,6 @@ function identityKey(value) {
 	return typeof value === "string" ? value.trim().toLocaleLowerCase() : "";
 }
 
-/** @param {Record<string,unknown>} relationship */
-function observedNames(relationship) {
-	const compact = isJsonArray(relationship.observedNames) ? relationship.observedNames : [];
-	const evidence = isJsonArray(relationship.evidence)
-		? relationship.evidence.filter((item) => isJsonRecord(item)).map((item) => item.observedName)
-		: [];
-	return [...compact, ...evidence].map((value) => identityKey(value)).filter(Boolean);
-}
-
 /** @param {unknown} person @param {string} role */
 export function relationshipsForRole(person, role) {
 	if (!isJsonRecord(person) || !isJsonArray(person.relationships)) return [];
@@ -43,21 +34,44 @@ export function peopleForRole(people, role) {
 		: [];
 }
 
+/**
+ * Index once for a batch of labels. Evidence repeated for the same row
+ * counts once. A second matching row makes the label ambiguous permanently.
+ * @param {unknown} people @param {string} role
+ */
+export function relationshipLabelLookup(people, role) {
+	/** @type {Map<string, ReturnType<typeof peopleForRole>[number] | null>} */
+	const matches = new Map();
+	for (const person of isJsonArray(people) ? people : []) {
+		if (!hasIdentity(person)) continue;
+		const rows = relationshipsForRole(person, role);
+		if (rows.length === 0) continue;
+		const keys = new Set([identityKey(person.displayName)]);
+		if (isJsonArray(person.identifiers)) {
+			for (const identifier of person.identifiers) {
+				if (isJsonRecord(identifier)) keys.add(identityKey(identifier.value));
+			}
+		}
+		for (const { observedNames, evidence } of rows) {
+			if (isJsonArray(observedNames)) {
+				for (const name of observedNames) keys.add(identityKey(name));
+			}
+			if (isJsonArray(evidence)) {
+				for (const item of evidence) {
+					if (isJsonRecord(item)) keys.add(identityKey(item.observedName));
+				}
+			}
+		}
+		for (const key of keys) {
+			if (key) matches.set(key, matches.has(key) ? null : person);
+		}
+	}
+	return (/** @type {string} */ label) => matches.get(identityKey(label)) ?? null;
+}
+
 /** Resolve one label only when exactly one relationship-backed person matches. @param {unknown} people @param {string} label @param {string} role */
 export function personForRelationshipLabel(people, label, role) {
-	const key = identityKey(label);
-	if (!key) return null;
-	const matches = peopleForRole(people, role).filter((person) => {
-		if (identityKey(person.displayName) === key) return true;
-		if (
-			isJsonArray(person.identifiers) &&
-			person.identifiers.some((identifier) => isJsonRecord(identifier) && identityKey(identifier.value) === key)
-		) {
-			return true;
-		}
-		return relationshipsForRole(person, role).some((relationship) => observedNames(relationship).includes(key));
-	});
-	return matches.length === 1 ? matches[0] : null;
+	return relationshipLabelLookup(people, role)(label);
 }
 
 /** Group relationship rows that already carry public person identity. @param {unknown} rows */
