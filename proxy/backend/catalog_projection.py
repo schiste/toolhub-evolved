@@ -1113,21 +1113,24 @@ def _replace_facets(s: Session, name: str, record: dict, provenance: dict, now: 
     # the whole refresh batch with an IntegrityError.
     seen: set[tuple[str, str]] = set()
     for record_field, facet_field in FACET_FIELDS.items():
-        for value in _values(record.get(record_field)):
+        values = _values(record.get(record_field))
+        if not values:
+            continue
+        evidence: dict[str, list[dict]] = {}
+        for item in provenance.get(record_field, []):
+            evidence.setdefault(_clean_text(item.get("value")).casefold(), []).append(item)
+        for value in values:
             label = _clean_text(value)[:255]
-            if not label or (facet_field, label.casefold()) in seen:
+            key = label.casefold()
+            if not label or (facet_field, key) in seen:
                 continue
-            seen.add((facet_field, label.casefold()))
-            source_rows = [
-                item
-                for item in provenance.get(record_field, [])
-                if _clean_text(item.get("value")).casefold() == label.casefold()
-            ]
+            seen.add((facet_field, key))
+            source_rows = evidence.get(key, [])
             s.add(
                 CatalogFacetValue(
                     tool_name=name,
                     field=facet_field,
-                    value=label.casefold(),
+                    value=key,
                     label=label,
                     provenance=source_rows,
                     confidence_basis_points=max(

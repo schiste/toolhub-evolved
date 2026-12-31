@@ -2407,3 +2407,26 @@ def test_mixed_report_freshness_uses_the_same_approved_winner_as_all_readers() -
         assert graph_enrichment._latest_reports(session, ["alpha"]) == {"alpha": winner}
         assert tool_repository.latest_public_health_report(session, "alpha") is winner
         assert catalog_projection._latest_report_times(session) == {"alpha": reviewed}
+
+
+def test_declared_facet_indexes_provenance_once_without_truncating_evidence():
+    from unittest.mock import Mock
+
+    class Evidence(list):
+        reads = 0
+
+        def __iter__(self):
+            self.reads += 1
+            return super().__iter__()
+
+    long_name = "v" * 256
+    evidence = Evidence([{"value": "Example", "confidence": 12}, {"value": "example", "confidence": 18}, {"value": long_name}])
+    session = Mock()
+    catalog_projection._replace_facets(
+        session, "test", {"keywords": ["example", "Example", long_name]}, {"keywords": evidence}, utcnow()
+    )
+    first, second = [call.args[0] for call in session.add.call_args_list]
+    assert first.label == "example" and first.provenance == evidence[:2]
+    assert first.confidence_basis_points == 1800
+    assert second.label == long_name[:255] and second.provenance == []
+    assert evidence.reads == 1

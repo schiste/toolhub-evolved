@@ -711,8 +711,8 @@ def resolve(
     user = credentials()
     if user is None:
         return None, {}
-    wanted = list(dict.fromkeys(wikis))
-    found = {wiki: address for wiki, address in (known or {}).items() if wiki in set(wanted) and address.dbname}
+    wanted = dict.fromkeys(wikis)
+    found = {wiki: address for wiki, address in (known or {}).items() if wiki in wanted and address.dbname}
     missing = [wiki for wiki in wanted if wiki not in found]
     if not missing:
         return user, found
