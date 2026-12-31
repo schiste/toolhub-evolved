@@ -4,6 +4,7 @@ import { SYNC_STATUS, syncStatusLabel } from "./sync-labels.js";
 export { SYNC_STATUS } from "./sync-labels.js";
 import { isJsonArray, isJsonRecord, parseJson } from "./json.js";
 import { signedIn, USER } from "./session.js";
+import { readRelationships } from "./tool-records.js";
 
 export const DEMO_KEYS = {
 	favorites: "favorites",
@@ -239,10 +240,81 @@ export function personalToolsCacheGet(username) {
 	return Object.hasOwn(all, username) ? (all[username] ?? null) : null;
 }
 
+/** @param {unknown} rows */
+function personalCardRelationships(rows) {
+	if (!isJsonArray(rows)) return undefined;
+	return readRelationships(rows).map(
+		({ type, requestedRelationship, status, isVerified, observedNames, evidence }) => ({
+			type,
+			requestedRelationship,
+			status,
+			isVerified,
+			observedNames: [
+				...(observedNames || []),
+				...(evidence || []).map((item) => item.observedName).filter(Boolean)
+			]
+		})
+	);
+}
+
+/** @param {AccountPerson} person */
+function personalCardIdentity({ id, slug, displayName }) {
+	return { id, slug, displayName };
+}
+
+/**
+ * The home cache is read through normalizeTool, so keep its input spelling.
+ * Cards and quick views need labels, matching fields and completeness signals.
+ * Leave diagnostics, full catalog copies and evidence in their own stores.
+ * @param {Pick<Tool, "name"> & Partial<Tool>} tool
+ */
+function personalToolCard(tool) {
+	return {
+		name: tool.name,
+		title: tool.titleLanguage ? { [tool.titleLanguage]: tool.title } : tool.title,
+		description: tool.descriptionLanguage ? { [tool.descriptionLanguage]: tool.description } : tool.description,
+		url: tool.url,
+		icon: tool.icon,
+		_cachedIconUrl: tool.cachedIconUrl,
+		keywords: tool.keywords,
+		author: tool.authorObjs?.map(({ name, wikiUsername, developerUsername }) => ({
+			name,
+			wiki_username: wikiUsername,
+			developer_username: developerUsername
+		})),
+		created_by: tool.maintainer ? { username: tool.maintainer } : undefined,
+		tool_type: tool.toolType,
+		license: tool.license,
+		repository: tool.repository,
+		audiences: tool.audiences,
+		tasks: tool.tasks,
+		for_wikis: tool.forWikis,
+		available_ui_languages: tool.uiLanguages,
+		user_docs_url: tool.userDocs,
+		developer_docs_url: tool.devDocs,
+		feedback_url: tool.feedback,
+		bugtracker_url: tool.bugtracker,
+		deprecated: tool.deprecated,
+		experimental: tool.experimental,
+		_lifecycle: tool.lifecycle,
+		modified: tool.modified,
+		accountPerson: tool.accountPerson && personalCardIdentity(tool.accountPerson),
+		accountRelationships: personalCardRelationships(tool.accountRelationships),
+		relationshipPeople: tool.relationshipPeople?.map((person) => ({
+			...personalCardIdentity(person),
+			identifiers: person.identifiers?.map(({ value }) => ({ value })),
+			relationships: personalCardRelationships(person.relationships)
+		}))
+	};
+}
+
 /** @param {string} username @param {Tool[]} tools */
 export function personalToolsCacheSet(username, tools) {
 	try {
-		const all = { ...readPersonalTools(), [username]: { tools: tools.slice(0, 200), updatedAt: Date.now() } };
+		const all = {
+			...readPersonalTools(),
+			[username]: { tools: tools.slice(0, 200).map((tool) => personalToolCard(tool)), updatedAt: Date.now() }
+		};
 		const bounded = Object.fromEntries(
 			Object.entries(all)
 				.sort(([, a], [, b]) => b.updatedAt - a.updatedAt)

@@ -27,7 +27,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 
 - [x] #2 Memory leaks and resource cleanup (Yellow)
 - [x] #3 Data fetching and sequential I/O (Yellow)
-- [ ] #6 Over-fetching and payload size (Green)
+- [x] #6 Over-fetching and payload size (Green)
 - [ ] #10 CPU hot spots and render thrashing (Yellow)
 - [ ] #15 Cache invalidation, stampedes and memory bounds (Yellow)
 
@@ -1368,3 +1368,9 @@ No change to paced revision, identity, gadget or registry requests, validated re
 - Select eligibility before loading cached bodies. Preserve stale and local access and exact published artifact matching. Fetch the 50 highest ranked buckets per facet with the existing tie-break. Home skips discarded metadata. Preserve whole-page merges for opaque overlapping blobs, global fuzzy ranking and complete exports where earlier truncation would change results.
 - Avoid loading tokens for presence checks and private evidence in summaries. Filter public profile text by exact visibility in SQL. Count and page the distinct union of resolved and unambiguous candidate names using binary sort keys before loading evidence. Keep public fields, trust predicates, page clamping and original scope.
 - Reviewed cache timestamps, query ordering, error masking, visibility, publication and response fields. SQLite runs passed 679 catalog cases with 25 existing skips, 230 people cases and a combined overlapping set of 155. The first isolated catalog archive lacked public fixtures. All 14 affected cases passed after restoring those tracked fixtures. Covered 71 catalog and 69 identity changed statements and all 22 changed branch outcomes in those runs. MariaDB compilation only. Five type groups, lint, formatting, spelling and duplication checks passed.
+
+#### Phases B–D — Browser projections and #6 closure
+
+- The gate detected ten original sites. Negative fixtures and controls exercise eager detail, missing card options and broad cache writes. Clean run 0.54 seconds. Limit summaries to the two visible home grids with one wait for at most 16 names. The initial endorsement read uses local data and refreshes independently. Use a single native disclosure listener and request detail only on open. The first open can incur network delay. A failing test exposed an indefinite loading message. Empty and rejected reads now show a localized retry message, prevent overlapping panel requests and allow reopening.
+- Request compact results without unused facets on the four search paths. Keep dedicated facets, filters and page traversal. Retain list metadata and card inputs without populating the global index with suggestions. Preserve previous personal cache reads and quick view markup. A synthetic large record fell from 121,668 to 675 serialized bytes. This measures storage, not live traffic. A 60-card test opens one panel without requesting the other 59.
+- A scratch run lacked Git metadata for the ignore test. In the worktree all 244 focused and 1,763 full unit cases passed, with 95.06% lines and 84.31% branches. Passed 45 build tests, 42 source and 16 production browser cases. Linked all 34 production modules, compressed startup script 115,814 bytes. Lint, types, duplication, formatting, budget, spelling, message extraction and resource checks passed. Reviewed retry, navigation, ranking, response compatibility and account scope. No GraphQL or server-rendered hydration layer here. The checks cover identified paths, not all possible ORM expressions.

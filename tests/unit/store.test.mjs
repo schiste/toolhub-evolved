@@ -750,3 +750,55 @@ test("failed local saves do not claim a list change or log an uncommitted import
 	assert.ok(result.error);
 	assert.deepEqual(store.demoRevisionsFor("lost"), []);
 });
+
+test("the personal tools cache fits a card budget and restores the same card and quick view", async () => {
+	const { readTool } = await import("../../public_html/lib/core/tool-normalizer.js");
+	const { toolCard } = await import("../../public_html/lib/organisms/tool-card.js");
+	const { quickViewBody } = await import("../../public_html/lib/organisms/quickview.js");
+	const large = "unused evidence".repeat(2000);
+	const tool = readTool({
+		name: "cache-case",
+		title: { fr: "Carte" },
+		description: { de: "Eine ausführliche Beschreibung der Karten" },
+		author: [{ name: "Author", wiki_username: "Author user" }, { name: "Alias" }],
+		url: "https://example.test/",
+		icon: "https://example.test/icon.png",
+		keywords: ["maps", "countries", "places"],
+		tool_type: "web app",
+		license: "MIT",
+		repository: "https://example.test/repo",
+		audiences: ["editor"],
+		tasks: ["editing"],
+		for_wikis: ["en.wikipedia.org"],
+		available_ui_languages: ["de", "fr"],
+		user_docs_url: ["https://example.test/docs"],
+		feedback_url: ["https://example.test/contact"],
+		experimental: true,
+		_lifecycle: "archived",
+		modified: "2026-01-02T00:00:00Z",
+		accountPerson: { id: "ada", slug: "ada", displayName: "Ada", unused: large },
+		accountRelationships: [{ type: "maintainer", status: "verified", evidence: [{ details: large }] }],
+		relationshipPeople: [
+			{
+				id: "grace",
+				displayName: "Grace",
+				relationships: [{ type: "author", evidence: [{ observedName: "Alias", source: large }] }]
+			}
+		],
+		skill: { metadata: large },
+		related_artifacts: [{ name: "extra", evolved: { artifact_id: "artifact" }, content: large }]
+	});
+	tool.editToolhubResponse = { details: large };
+	const original = structuredClone(tool);
+	store.personalToolsCacheSet("Ada", [tool]);
+	assert.deepEqual(tool, original);
+	const serialized = localStorage.getItem("toolhub-personal-tools:v2");
+	assert.ok(!serialized.includes("unused evidence"));
+	const bytes = new TextEncoder().encode(serialized).length;
+	assert.ok(bytes < 1600, `expected a compact card, got ${bytes} bytes`);
+	const restored = readTool(store.personalToolsCacheGet("Ada").tools[0]);
+	assert.equal(toolCard(restored), toolCard(original));
+	assert.equal(quickViewBody(restored), quickViewBody(original));
+	assert.equal(restored.lifecycle, "archived");
+	assert.equal(store.personalToolsCacheGet("Other"), null);
+});
