@@ -396,16 +396,20 @@ def fingerprint(body: str) -> str:
     An empty or comments-only body has no fingerprint to give, and returns "" so
     callers cannot accidentally cluster every blank page together.
     """
-    stripped = _ALIAS_ANYWHERE.sub("User:", strip_comments(body))
+    return _fingerprint(strip_comments(body))
+
+
+def _fingerprint(stripped: str) -> str:
+    stripped = _ALIAS_ANYWHERE.sub("User:", stripped)
     flat = _WHITESPACE.sub(" ", stripped).strip()
     if not flat:
         return ""
     return hashlib.sha256(flat.encode("utf-8", "replace")).hexdigest()
 
 
-def _code_lines(body: str) -> list[str]:
-    """Return the non-blank lines of `body` with comments already removed."""
-    return [line for line in (raw.strip() for raw in strip_comments(body).splitlines()) if line]
+def _code_lines(stripped: str) -> list[str]:
+    """Return the non-blank lines of comment-free text."""
+    return [line for line in (raw.strip() for raw in stripped.splitlines()) if line]
 
 
 # How many consecutive code lines make up one shingle of a sketch. Five is what
@@ -446,7 +450,11 @@ def sketch(body: str) -> str:
     `similarity` reports as no resemblance to anything, including to another
     empty one.
     """
-    lines = [_WHITESPACE.sub(" ", line) for line in _code_lines(body)]
+    return _sketch(_code_lines(strip_comments(body)))
+
+
+def _sketch(code_lines: list[str]) -> str:
+    lines = [_WHITESPACE.sub(" ", line) for line in code_lines]
     if not lines:
         return ""
     # A body shorter than one window is its own single shingle rather than
@@ -461,7 +469,10 @@ def sketch(body: str) -> str:
     return base64.b64encode(b"".join(sorted(hashes)[:SKETCH_SIZE])).decode("ascii")
 
 
-def sketch_hashes(stored: str) -> tuple[frozenset[bytes], bool]:
+DecodedSketch = tuple[frozenset[bytes], bool]
+
+
+def sketch_hashes(stored: str) -> DecodedSketch:
     """Return one stored sketch as its hashes, and whether it was truncated.
 
     Truncation is what says the sketch stops being a complete account of the
@@ -495,8 +506,13 @@ def similarity(left: str, right: str) -> float:
     as absent would report a long body as unlike a short one purely for being
     long.
     """
-    mine, mine_cut = sketch_hashes(left)
-    theirs, theirs_cut = sketch_hashes(right)
+    return sketch_similarity(sketch_hashes(left), sketch_hashes(right))
+
+
+def sketch_similarity(left: DecodedSketch, right: DecodedSketch) -> float:
+    """Compare two decoded samples, respecting the cutoff of each one."""
+    mine, mine_cut = left
+    theirs, theirs_cut = right
     if not mine or not theirs:
         return 0.0
     limits = [max(hashes) for hashes, cut in ((mine, mine_cut), (theirs, theirs_cut)) if cut]
@@ -517,7 +533,10 @@ def classify(body: str, *, wiki: str = "") -> str:
     script that happens to use a library, which is why the shim test measures
     the lines that are not loads.
     """
-    lines = _code_lines(body)
+    return _classify(_code_lines(strip_comments(body)), wiki)
+
+
+def _classify(lines: list[str], wiki: str) -> str:
     if not lines:
         return ROLE_EMPTY
     call = _call_pattern(wiki)
@@ -652,9 +671,13 @@ def script_imports(body: str, *, wiki: str = "", prefixes: Prefixes = no_prefixe
     resolved import, so the same target reached by two different verbs stays two
     edges -- that difference is real and occasionally load-bearing.
     """
+    return _script_imports(strip_comments(body), wiki, prefixes)
+
+
+def _script_imports(stripped: str, wiki: str, prefixes: Prefixes) -> tuple[ScriptImport, ...]:
     found: list[ScriptImport] = []
     seen: set[tuple[str, Resolved]] = set()
-    for match in _edge_pattern(wiki).finditer(strip_comments(body)):
+    for match in _edge_pattern(wiki).finditer(stripped):
         verb = match.group("verb")
         argument = match.group("argument")
         names = _resolve(verb, argument, wiki, prefixes)
@@ -691,10 +714,12 @@ def analyze(title: str, body: str, *, wiki: str = "", prefixes: Prefixes = no_pr
     general case -- a hash can only ever be widened to differences somebody
     anticipated.
     """
+    stripped = strip_comments(body)
+    lines = _code_lines(stripped)
     return ScriptPage(
         title=canonical_title(title, spellings=prefixes(wiki).namespaces),
-        role=classify(body, wiki=wiki),
-        fingerprint=fingerprint(body),
-        sketch=sketch(body),
-        imports=script_imports(body, wiki=wiki, prefixes=prefixes),
+        role=_classify(lines, wiki),
+        fingerprint=_fingerprint(stripped),
+        sketch=_sketch(lines),
+        imports=_script_imports(stripped, wiki, prefixes),
     )

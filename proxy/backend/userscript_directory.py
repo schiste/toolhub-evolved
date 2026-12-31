@@ -46,10 +46,12 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from backend.userscripts import similarity, sketch_hashes
+from backend.userscripts import sketch_hashes, sketch_similarity
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
+
+    from backend.userscripts import DecodedSketch
 
 # How many distinct owners must share a filename before the later pages under
 # it are presumed to be instances rather than scripts. Five is low on purpose;
@@ -268,22 +270,28 @@ def _fold_near_copies(origins: list[Origin]) -> list[Origin]:
     comparison would have rejected.
     """
     accepted: list[Origin] = []
+    decoded: list[DecodedSketch] = []
     seen: dict[bytes, list[int]] = defaultdict(list)
     for origin in sorted(origins, key=lambda origin: origin.original.rank):
-        hashes, _truncated = sketch_hashes(origin.original.sketch)
+        sample = sketch_hashes(origin.original.sketch)
+        hashes, _truncated = sample
         nearby: set[int] = set()
         for value in hashes:
             nearby.update(seen[value])
-        host = max(
-            (accepted[at] for at in nearby),
-            key=lambda candidate: similarity(candidate.original.sketch, origin.original.sketch),
-            default=None,
-        )
-        if host is not None and similarity(host.original.sketch, origin.original.sketch) >= NEAR_COPY_SIMILARITY:
+        # Keep the first candidate on ties, in the same index traversal order.
+        host: Origin | None = None
+        best = 0.0
+        for at in nearby:
+            score = sketch_similarity(decoded[at], sample)
+            if score > best:
+                best = score
+                host = accepted[at]
+        if host is not None and best >= NEAR_COPY_SIMILARITY:
             host.forks.extend(origin.pages)
             continue
         at = len(accepted)
         accepted.append(origin)
+        decoded.append(sample)
         # Only the original's hashes are indexed. A fork is reachable through
         # the page it folded onto, and indexing it too would let a group grow
         # by resembling its own members rather than its original.
@@ -382,7 +390,11 @@ def tier_of(origin: Origin, demand: Mapping[str, set[str]]) -> str:
     in size and completely in language and purpose. Whatever this boundary is
     measuring, it is not an frwiki habit.
     """
-    return TIER_ACTIVE if _demand_for(origin.pages, demand) else TIER_ARCHIVE
+    return _tier_for_score(len(_demand_for(origin.pages, demand)))
+
+
+def _tier_for_score(score: int) -> str:
+    return TIER_ACTIVE if score else TIER_ARCHIVE
 
 
 def by_tier(origins: Iterable[Origin], demand: Mapping[str, set[str]]) -> dict[str, list[Origin]]:
@@ -393,7 +405,12 @@ def by_tier(origins: Iterable[Origin], demand: Mapping[str, set[str]]) -> dict[s
     order -- oldest first, which is the order the cold-storage question is
     actually asked in.
     """
+    return tiers_from_ranking(rank_by_demand(origins, demand))
+
+
+def tiers_from_ranking(ranking: Iterable[tuple[Origin, int]]) -> dict[str, list[Origin]]:
+    """File an existing ranking without recounting any page's sources."""
     tiers: dict[str, list[Origin]] = {TIER_ACTIVE: [], TIER_ARCHIVE: []}
-    for origin, _ in rank_by_demand(origins, demand):
-        tiers[tier_of(origin, demand)].append(origin)
+    for origin, score in ranking:
+        tiers[_tier_for_score(score)].append(origin)
     return tiers

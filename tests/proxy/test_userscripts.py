@@ -10,6 +10,7 @@ user namespace than the database stored.
 
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -501,6 +502,24 @@ def test_analyze_answers_both_questions_at_once():
     assert page.is_candidate is False
     assert page.fingerprint != ""
     assert [found.title for found in page.imports] == ["MediaWiki:Gadget-LiveRC.js"]
+
+
+def test_analyze_prepares_code_once_without_changing_stored_values():
+    body = (
+        "importScript( /* load\n\n */ 'Utilisateur:Some_one/Test.js' ); // ignore\n"
+        "  \n a = 1;\n b\t=   2;\n c ();\n d ();\n e ();"
+    )
+    with (
+        mock.patch.object(userscripts, "strip_comments", wraps=userscripts.strip_comments) as strip,
+        mock.patch.object(userscripts, "_code_lines", wraps=userscripts._code_lines) as lines,
+    ):
+        page = userscripts.analyze("User:Bob/Test.js", body, wiki=FRWIKI)
+    assert (strip.call_count, lines.call_count) == (1, 1)
+    assert page.role == userscripts.classify(body, wiki=FRWIKI) == userscripts.ROLE_SCRIPT
+    assert page.fingerprint == userscripts.fingerprint(body) == "b8210a075217c48c7c11064b00427ae0a06dce34347bb8ca8f34203d5c14103d"
+    assert page.sketch == userscripts.sketch(body) == "Jd+RGoV09os0L0dxGSaouqfOW4hZGHqN"
+    assert page.imports == userscripts.script_imports(body, wiki=FRWIKI)
+    assert [edge.title for edge in page.imports] == ["User:Some one/Test.js"]
 
 
 def test_only_a_script_is_a_directory_candidate():
