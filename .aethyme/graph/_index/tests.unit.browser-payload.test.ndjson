@@ -1,0 +1,3 @@
+{"module":"tests.unit.browser-payload.test","symbol":"browserPayloadViolations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ashmnizn67vpegaxmpntjkhpfm","file":"tests/unit/browser-payload.test.mjs"}
+{"module":"tests.unit.browser-payload.test","symbol":"expect","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vtupem2w3ohyfcei575escih3q","file":"tests/unit/browser-payload.test.mjs"}
+{"module":"tests.unit.browser-payload.test","symbol":"it","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p7cvpwgtpfib7lzaucrizqakj4","file":"tests/unit/browser-payload.test.mjs"}
