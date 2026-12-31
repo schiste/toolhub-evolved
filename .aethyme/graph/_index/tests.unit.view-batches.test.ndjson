@@ -1,0 +1,4 @@
+{"module":"tests.unit.view-batches.test","symbol":"checks imported aliases without matching strings, comments or unrelated helpers","kind":"behavior_test_surface","node_id":"behavior_test_surface:schiste/toolhub-evolved:inxlxr2a5crixmdwmb7xg2xwtm","file":"tests/unit/view-batches.test.mjs"}
+{"module":"tests.unit.view-batches.test","symbol":"expect","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ttaubac4dis7cq4foh22tacuje","file":"tests/unit/view-batches.test.mjs"}
+{"module":"tests.unit.view-batches.test","symbol":"it","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:35x2qoxdj22caajejmdbjcgdiy","file":"tests/unit/view-batches.test.mjs"}
+{"module":"tests.unit.view-batches.test","symbol":"viewBatchViolations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rfi7vfyicxcqcasqc4thc72uz4","file":"tests/unit/view-batches.test.mjs"}
