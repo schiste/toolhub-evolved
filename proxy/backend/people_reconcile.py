@@ -844,17 +844,16 @@ def _registry_label_batch(s: Session, *, limit: int) -> tuple[list[str], str]:
         return [], ""
     # Anything already matching a publishable person's handle is resolvable
     # locally and needs no lookup.
-    known = {
-        normalized
-        for person_id, normalized in s.execute(
-            select(PersonIdentifier.person_id, PersonIdentifier.normalized_value).where(
-                PersonIdentifier.is_current.is_(True),
-                PersonIdentifier.namespace.in_((people_index.NS_WIKI_USERNAME, people_index.NS_TOOLFORGE_USERNAME)),
-                PersonIdentifier.normalized_value.in_(labels),
-            )
-        ).all()
-        if person_id in people_index.public_identity_ids(s)
-    }
+    matches = s.execute(
+        select(PersonIdentifier.person_id, PersonIdentifier.normalized_value).where(
+            PersonIdentifier.is_current.is_(True),
+            PersonIdentifier.namespace.in_((people_index.NS_WIKI_USERNAME, people_index.NS_TOOLFORGE_USERNAME)),
+            PersonIdentifier.normalized_value.in_(labels),
+        )
+    ).all()
+    # Any public owner is sufficient here, even when the handle is ambiguous.
+    eligible = people_index.public_identity_ids(s, {row[0] for row in matches}) if matches else set()
+    known = {normalized for person_id, normalized in matches if person_id in eligible}
     pending = [label for label in labels if label not in known]
     if not pending:
         return [], ""

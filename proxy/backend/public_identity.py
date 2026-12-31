@@ -38,6 +38,7 @@ TOOLFORGE_LDAP_TIMEOUT = 5
 # well over a hundred tools, and truncating a real membership list silently
 # hides that person's control of the tools that fall off the end.
 TOOLFORGE_MAX_MEMBERSHIP_TOOLS = 500
+_TOOL_MEMBER = re.compile(r"(?:^|,)cn=tools\.([^,]+),ou=servicegroups,", flags=re.IGNORECASE)
 HTTP_OK = 200
 
 WikimediaFetcher = Callable[[str], tuple[int, object]]
@@ -57,12 +58,15 @@ def _first(value: object) -> object:
 
 def tool_names_from_member_dns(member_dns: Sequence[object]) -> tuple[str, ...]:
     """Extract unique Toolforge tool-account names from LDAP memberOf DNs."""
-    names: list[str] = []
+    names: dict[str, str] = {}
     for member_dn in member_dns:
-        match = re.search(r"(?:^|,)cn=tools\.([^,]+),ou=servicegroups,", str(member_dn), flags=re.IGNORECASE)
-        if match and match.group(1).casefold() not in {name.casefold() for name in names}:
-            names.append(match.group(1))
-    return tuple(names[:TOOLFORGE_MAX_MEMBERSHIP_TOOLS])
+        match = _TOOL_MEMBER.search(str(member_dn))
+        if match:
+            name = match.group(1)
+            names.setdefault(name.casefold(), name)
+            if len(names) >= TOOLFORGE_MAX_MEMBERSHIP_TOOLS:
+                break
+    return tuple(names.values())
 
 
 @dataclass(frozen=True)

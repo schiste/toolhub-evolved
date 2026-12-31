@@ -2039,3 +2039,19 @@ def test_acknowledged_queue_work_cannot_be_claimed_again(monkeypatch):
     with db.session_scope() as session:
         monkeypatch.setattr(session.get_bind().dialect, "name", "mariadb")
         assert people_reconcile._current_queue_item(session, "gone", datetime.now(), "test", 0) is None
+
+
+def test_registry_batch_filters_all_matching_handles_with_one_publication_read(monkeypatch):
+    from unittest.mock import Mock
+
+    session = Mock()
+    session.get.return_value = None
+    labels = [("alice01",), ("bob02",), ("carol03",)]
+    session.execute.return_value.all.side_effect = [
+        labels, [(1, "alice01"), (2, "alice01"), (3, "bob02")], labels, []
+    ]
+    public = Mock(return_value={2})
+    monkeypatch.setattr(people_index, "public_identity_ids", public)
+    assert people_reconcile._registry_label_batch(session, limit=1) == (["bob02"], "bob02")
+    assert people_reconcile._registry_label_batch(session, limit=1) == (["alice01"], "alice01")
+    public.assert_called_once_with(session, {1, 2, 3})

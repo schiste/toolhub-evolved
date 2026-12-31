@@ -395,3 +395,9 @@ def test_toolforge_schema_probe_uses_the_real_bridge_attributes(monkeypatch):
     assert public_identity.ToolforgeIdentityProvider().probe_schema() is True
     assert calls["search"][1] == "(&(objectClass=posixAccount)(wikimediaGlobalAccountId=*))"
     assert "wikimediaGlobalAccountId" in calls["search"][2]
+
+
+def test_membership_cap_keeps_first_spelling_and_stops(monkeypatch):
+    monkeypatch.setattr(public_identity, "TOOLFORGE_MAX_MEMBERSHIP_TOOLS", 2)
+    entries = [f"cn=tools.{name},ou=servicegroups,dc=example" for name in ("Example", "EXAMPLE", "Second", "Third")]
+    assert public_identity.tool_names_from_member_dns(entries) == ("Example", "Second")
