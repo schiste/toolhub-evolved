@@ -56,8 +56,6 @@ const FINDING_GROUPS = [
 ];
 
 /** @typedef {Record<string,unknown>} AnalysisRecord */
-/** @type {Map<number, AnalysisRecord>} */
-let reportCache = new Map();
 export const SOURCE_ANALYSIS_REPORT_CACHE_MAX = 20;
 
 export function sourceAnalysisSampleJson() {
@@ -552,156 +550,158 @@ function reportCard(report) {
 	</article>`;
 }
 
-/** @param {AnalysisRecord[]} reports */
-function rememberReports(reports) {
-	reportCache = new Map(
-		reports
-			.filter((report) => Number(report.id))
-			.slice(0, SOURCE_ANALYSIS_REPORT_CACHE_MAX)
-			.map((report) => [Number(report.id), report])
-	);
-}
-
-/** @param {AnalysisRecord[]} reports */
-function reportsList(reports) {
-	const visible = reports.slice(0, SOURCE_ANALYSIS_REPORT_CACHE_MAX);
-	rememberReports(visible);
-	if (reports.length === 0) return `<p class="empty">${t("sourceAnalysis.noReports", "No analyses saved yet.")}</p>`;
-	return visible.map((report) => reportCard(report)).join("");
-}
-
-/** @param {string} message @param {"ok" | "err" | ""} [kind] */
-function setSourceAnalysisStatus(message, kind = "") {
-	const out = $("[data-source-analysis-status]");
-	if (!out) return;
-	out.className = `at__result${kind ? ` at__result--${kind}` : ""}`;
-	out.textContent = message;
-}
-
-let reportRequest = 0;
-async function loadReports() {
-	const id = ++reportRequest;
-	const owner = serverSession();
-	const list = $("[data-source-analysis-list]");
-	if (!list) return;
-	try {
-		const data = await recentSourceReports();
-		if (id !== reportRequest || !list.isConnected || owner !== serverSession()) return;
-		list.innerHTML = reportsList(arrayRows(data?.results).filter((row) => isReport(row)));
-	} catch (error) {
-		if (id !== reportRequest || !list.isConnected || owner !== serverSession()) return;
-		list.innerHTML = `<p class="empty">${esc(backendErrorExplanation(error))}</p>`;
-	}
-}
-
-/** @param {Event} event */
-async function submitAnalysis(event) {
-	event.preventDefault();
-	const form = /** @type {HTMLFormElement} */ (event.currentTarget);
-	const fileInput = /** @type {HTMLInputElement | null} */ ($("#source-analysis-files"));
-	const submit = $("[data-source-analysis-submit]");
-	const owner = serverSession();
-	const currentForm = () => form.isConnected && serverSession() === owner;
-	const input = {
-		toolName: /** @type {HTMLInputElement | null} */ ($("#source-analysis-tool"))?.value.trim() || "",
-		sourceLabel: /** @type {HTMLInputElement | null} */ ($("#source-analysis-label"))?.value.trim() || "",
-
-		context: /** @type {HTMLTextAreaElement | null} */ ($("#source-analysis-context-json"))?.value
-	};
-	let files;
-	try {
-		files = [
-			...sourceFilesJson(/** @type {HTMLTextAreaElement | null} */ ($("#source-analysis-json"))?.value),
-			...(await sourceFilesFromInput(fileInput))
-		];
-	} catch (error) {
-		if (!currentForm()) return;
-		setSourceAnalysisStatus(backendErrorExplanation(error), "err");
-		return;
-	}
-	if (!currentForm()) return;
-	if (files.length === 0) {
-		setSourceAnalysisStatus(
-			t("sourceAnalysis.noFilesSelected", "Select source files or paste a JSON file list."),
-			"err"
-		);
-		return;
-	}
-	form.setAttribute("aria-busy", "true");
-	if (submit instanceof HTMLButtonElement) submit.disabled = true;
-	setSourceAnalysisStatus(t("sourceAnalysis.analyzing", "Analyzing source..."));
-	try {
-		const repositoryContext = repositoryContextJson(input.context);
-		const result = await analyzeSource({
-			toolName: input.toolName,
-			sourceLabel: input.sourceLabel,
-			files,
-			repositoryContext
-		});
-		if (!currentForm()) return;
-		const report = result?.sourceAnalysis;
-		if (report !== null && report !== undefined && !isReport(report)) {
-			throw new TypeError("Invalid source analysis report");
+function workspaceActions() {
+	/** @type {Map<number, AnalysisRecord>} */
+	const reportCache = new Map();
+	/** @type {AnalysisRecord | undefined} */
+	let currentReport;
+	/** @param {AnalysisRecord[]} reports */
+	function reportsList(reports) {
+		const visible = reports.slice(0, SOURCE_ANALYSIS_REPORT_CACHE_MAX);
+		reportCache.clear();
+		for (const report of visible) if (Number(report.id)) reportCache.set(Number(report.id), report);
+		if (reports.length === 0) {
+			return `<p class="empty">${t("sourceAnalysis.noReports", "No analyses saved yet.")}</p>`;
 		}
-		if (report) {
-			rememberReports([report, ...reportCache.values()]);
-			const current = $("[data-source-analysis-current]");
-			if (current) current.innerHTML = reportCard(report);
-		}
-		setSourceAnalysisStatus(t("sourceAnalysis.saved", "Source analysis saved."), "ok");
-		await loadReports();
-	} catch (error) {
-		if (!currentForm()) return;
-		setSourceAnalysisStatus(
-			t("sourceAnalysis.failed", "Analysis failed: $1", backendErrorExplanation(error)),
-			"err"
-		);
-	} finally {
-		form.removeAttribute("aria-busy");
-		if (submit instanceof HTMLButtonElement) submit.disabled = false;
+		return visible.map((report) => reportCard(report)).join("");
 	}
-}
 
-/** @param {Event} event */
-async function handleSourceAnalysisAction(event) {
-	const target =
-		event.target instanceof HTMLElement
-			? event.target.closest("[data-source-analysis-review], [data-source-analysis-copy]")
-			: null;
-	if (!(target instanceof HTMLElement)) return;
-	const owner = serverSession();
-	const currentAction = () => target.isConnected && serverSession() === owner;
-	const id = Number(
-		target.getAttribute("data-source-analysis-id") ||
-			target.closest("[data-source-analysis-report]")?.getAttribute("data-source-analysis-report") ||
-			0
-	);
-	const report = reportCache.get(id);
-	if (target.hasAttribute("data-source-analysis-copy")) {
-		if (!report || typeof navigator.clipboard === "undefined") {
-			setSourceAnalysisStatus(t("sourceAnalysis.copyUnavailable", "Patch copy is unavailable."), "err");
+	/** @param {string} message @param {"ok" | "err" | ""} [kind] */
+	function setSourceAnalysisStatus(message, kind = "") {
+		const out = $("[data-source-analysis-status]");
+		if (!out) return;
+		out.className = `at__result${kind ? ` at__result--${kind}` : ""}`;
+		out.textContent = message;
+	}
+
+	let reportRequest = 0;
+	async function loadReports() {
+		const id = ++reportRequest;
+		const owner = serverSession();
+		const list = $("[data-source-analysis-list]");
+		if (!list) return;
+		try {
+			const data = await recentSourceReports();
+			if (id !== reportRequest || !list.isConnected || owner !== serverSession()) return;
+			list.innerHTML = reportsList(arrayRows(data?.results).filter((row) => isReport(row)));
+		} catch (error) {
+			if (id !== reportRequest || !list.isConnected || owner !== serverSession()) return;
+			reportCache.clear();
+			list.innerHTML = `<p class="empty">${esc(backendErrorExplanation(error))}</p>`;
+		}
+	}
+
+	/** @param {Event} event */
+	async function submitAnalysis(event) {
+		event.preventDefault();
+		const form = /** @type {HTMLFormElement} */ (event.currentTarget);
+		const fileInput = /** @type {HTMLInputElement | null} */ ($("#source-analysis-files"));
+		const submit = $("[data-source-analysis-submit]");
+		const owner = serverSession();
+		const currentForm = () => form.isConnected && serverSession() === owner;
+		const input = {
+			toolName: /** @type {HTMLInputElement | null} */ ($("#source-analysis-tool"))?.value.trim() || "",
+			sourceLabel: /** @type {HTMLInputElement | null} */ ($("#source-analysis-label"))?.value.trim() || "",
+
+			context: /** @type {HTMLTextAreaElement | null} */ ($("#source-analysis-context-json"))?.value
+		};
+		let files;
+		try {
+			files = [
+				...sourceFilesJson(/** @type {HTMLTextAreaElement | null} */ ($("#source-analysis-json"))?.value),
+				...(await sourceFilesFromInput(fileInput))
+			];
+		} catch (error) {
+			if (!currentForm()) return;
+			setSourceAnalysisStatus(backendErrorExplanation(error), "err");
 			return;
 		}
-		await navigator.clipboard.writeText(JSON.stringify(fullSuggestionPatch(reportBody(report)), null, 2));
-		if (!currentAction()) return;
-		setSourceAnalysisStatus(t("sourceAnalysis.copied", "Suggested patch copied."), "ok");
-		return;
+		if (!currentForm()) return;
+		if (files.length === 0) {
+			setSourceAnalysisStatus(
+				t("sourceAnalysis.noFilesSelected", "Select source files or paste a JSON file list."),
+				"err"
+			);
+			return;
+		}
+		form.setAttribute("aria-busy", "true");
+		if (submit instanceof HTMLButtonElement) submit.disabled = true;
+		setSourceAnalysisStatus(t("sourceAnalysis.analyzing", "Analyzing source..."));
+		try {
+			const repositoryContext = repositoryContextJson(input.context);
+			const result = await analyzeSource({
+				toolName: input.toolName,
+				sourceLabel: input.sourceLabel,
+				files,
+				repositoryContext
+			});
+			if (!currentForm()) return;
+			const report = result?.sourceAnalysis;
+			if (report !== null && report !== undefined && !isReport(report)) {
+				throw new TypeError("Invalid source analysis report");
+			}
+			if (report) {
+				currentReport = report;
+				const current = $("[data-source-analysis-current]");
+				if (current) current.innerHTML = reportCard(report);
+			}
+			setSourceAnalysisStatus(t("sourceAnalysis.saved", "Source analysis saved."), "ok");
+			await loadReports();
+		} catch (error) {
+			if (!currentForm()) return;
+			setSourceAnalysisStatus(
+				t("sourceAnalysis.failed", "Analysis failed: $1", backendErrorExplanation(error)),
+				"err"
+			);
+		} finally {
+			form.removeAttribute("aria-busy");
+			if (submit instanceof HTMLButtonElement) submit.disabled = false;
+		}
 	}
-	const reviewStatus = target.getAttribute("data-source-analysis-review") || "";
-	if (!id || !reviewStatus) return;
-	setSourceAnalysisStatus(t("sourceAnalysis.reviewing", "Saving review..."));
-	try {
-		await reviewSourceReport(id, reviewStatus);
-		if (!currentAction()) return;
-		setSourceAnalysisStatus(t("sourceAnalysis.reviewSaved", "Review saved."), "ok");
-		await loadReports();
-	} catch (error) {
-		if (!currentAction()) return;
-		setSourceAnalysisStatus(
-			t("sourceAnalysis.reviewFailed", "Review failed: $1", backendErrorExplanation(error)),
-			"err"
+
+	/** @param {Event} event */
+	async function handleSourceAnalysisAction(event) {
+		const target =
+			event.target instanceof HTMLElement
+				? event.target.closest("[data-source-analysis-review], [data-source-analysis-copy]")
+				: null;
+		if (!(target instanceof HTMLElement)) return;
+		const owner = serverSession();
+		const currentAction = () => target.isConnected && serverSession() === owner;
+		const id = Number(
+			target.getAttribute("data-source-analysis-id") ||
+				target.closest("[data-source-analysis-report]")?.getAttribute("data-source-analysis-report") ||
+				0
 		);
+		const report = target.closest("[data-source-analysis-current]") ? currentReport : reportCache.get(id);
+		if (target.hasAttribute("data-source-analysis-copy")) {
+			if (!report || typeof navigator.clipboard === "undefined") {
+				setSourceAnalysisStatus(t("sourceAnalysis.copyUnavailable", "Patch copy is unavailable."), "err");
+				return;
+			}
+			await navigator.clipboard.writeText(JSON.stringify(fullSuggestionPatch(reportBody(report)), null, 2));
+			if (!currentAction()) return;
+			setSourceAnalysisStatus(t("sourceAnalysis.copied", "Suggested patch copied."), "ok");
+			return;
+		}
+		const reviewStatus = target.getAttribute("data-source-analysis-review") || "";
+		if (!id || !reviewStatus) return;
+		setSourceAnalysisStatus(t("sourceAnalysis.reviewing", "Saving review..."));
+		try {
+			await reviewSourceReport(id, reviewStatus);
+			if (!currentAction()) return;
+			setSourceAnalysisStatus(t("sourceAnalysis.reviewSaved", "Review saved."), "ok");
+			await loadReports();
+		} catch (error) {
+			if (!currentAction()) return;
+			setSourceAnalysisStatus(
+				t("sourceAnalysis.reviewFailed", "Review failed: $1", backendErrorExplanation(error)),
+				"err"
+			);
+		}
 	}
+
+	return { submitAnalysis, handleSourceAnalysisAction, loadReports };
 }
 
 export function sourceAnalysisWorkspace() {
@@ -775,6 +775,7 @@ export function sourceAnalysisWorkspace() {
 		}),
 		mount() {
 			const resource = {};
+			const { submitAnalysis, handleSourceAnalysisAction, loadReports } = workspaceActions();
 			$("[data-source-analysis-form]")?.addEventListener(
 				"submit",
 				exclusiveAction("submit-analysis", submitAnalysis, resource)

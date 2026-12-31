@@ -43,3 +43,21 @@ test("members starts the people stylesheet during dispatch and only mounts the c
 		append.mockRestore();
 	}
 });
+
+test("a failed stylesheet can be loaded on the next visit", async () => {
+	document.body.innerHTML = '<main id="view"></main>';
+	const append = vi.spyOn(document.head, "append").mockImplementation(() => {});
+	viewPeople.mockResolvedValue({ title: "People", html: "People", styles: ["/styles/authors.css"] });
+	try {
+		for (const outcome of ["error", "load"]) {
+			history.replaceState({}, "", "/members");
+			const visit = render();
+			await vi.waitFor(() => assert.equal(append.mock.calls.length, outcome === "error" ? 1 : 2));
+			await vi.dynamicImportSettled();
+			append.mock.calls.at(-1)[0].dispatchEvent(new Event(outcome));
+			await visit;
+		}
+	} finally {
+		append.mockRestore();
+	}
+});

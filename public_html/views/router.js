@@ -202,12 +202,13 @@ function loadRouteStyle(href) {
 			let settled = false;
 			/** @type {ReturnType<typeof setTimeout> | null} */
 			let timer = null;
-			const done = () => {
+			const done = (/** @type {Event|undefined} */ event = undefined) => {
 				if (settled) return;
 				settled = true;
 				if (timer) window.clearTimeout(timer);
 				link.removeEventListener("load", done);
 				link.removeEventListener("error", done);
+				if (event?.type !== "load" && !styleLoaded(link)) link.remove();
 				resolve();
 			};
 			timer = window.setTimeout(done, 2000);
@@ -217,8 +218,11 @@ function loadRouteStyle(href) {
 			if (styleLoaded(link)) done();
 		})
 	);
-	routeStyleLoads.set(href, promise);
-	return promise;
+	const tracked = promise.finally(() => {
+		if (routeStyleLoads.get(href) === tracked) routeStyleLoads.delete(href);
+	});
+	routeStyleLoads.set(href, tracked);
+	return tracked;
 }
 
 /**

@@ -358,3 +358,19 @@ test("malformed analysis rows do not hide valid reports", async () => {
 	assert.ok(document.body.innerHTML.includes("ada-tool"));
 	assert.equal(document.querySelectorAll("[data-source-analysis-report]").length, 1);
 });
+
+test("the current report remains copyable after a refresh omits it", async () => {
+	h.backendGetJson.mockResolvedValue({ results: [] });
+	h.serverWrite.mockResolvedValue({ sourceAnalysis: sourceReport() });
+	const workspace = sourceAnalysisWorkspace();
+	document.body.innerHTML = workspace.html;
+	workspace.mount();
+	await tick();
+	document.querySelector("#source-analysis-json").value = sourceAnalysisSampleJson();
+	document.querySelector("[data-source-analysis-form]").dispatchEvent(new Event("submit", { bubbles: true }));
+	await tick();
+	await tick();
+	document.querySelector("[data-source-analysis-current] [data-source-analysis-copy]").click();
+	await tick();
+	assert.match(h.writeText.mock.calls[0][0], /"for_wikis"/);
+});
