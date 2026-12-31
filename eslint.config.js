@@ -6,6 +6,8 @@ import globals from "globals";
 // because upstream eslint-plugin-import has no ESLint 10 peer support yet. Same
 // `import/*` rule names, so the rule config below is unchanged.
 import importPlugin from "eslint-plugin-import-x";
+import n from "eslint-plugin-n";
+import regexp from "eslint-plugin-regexp";
 import sonarjs from "eslint-plugin-sonarjs";
 import unicorn from "eslint-plugin-unicorn";
 import headers from "eslint-plugin-headers";
@@ -283,11 +285,17 @@ export default [
 		},
 		plugins: {
 			import: importPlugin,
+			n,
+			regexp,
 			sonarjs,
 			unicorn
 		},
 		rules: {
 			...sharedRules,
+			// These callbacks synchronize state with the server. They do not perform synchronous I/O.
+			"n/no-sync": ["error", { ignores: ["initServerSync", "setStoreSync", "storeSync"] }],
+			"regexp/no-super-linear-backtracking": "error",
+			"regexp/no-super-linear-move": "error",
 			...importRules,
 			"no-restricted-syntax": ["error", ...BROWSER_SYNTAX],
 			"no-await-in-loop": "error",
