@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { applyGroupAttraction, integrateNode, isLayoutPoint } from "../core/graph-layout.js";
+import { applyGroupAttraction, integrateNode, isLayoutPoint, prepareAttraction, spring } from "../core/graph-layout.js";
 
-const TWO_PI = Math.PI * 2;
 const THETA = 0.75;
 
 /**
@@ -130,31 +129,6 @@ function repel(node, quad, charge) {
 }
 
 /**
- * Place one anchor per facet group around a circle, so grouped layouts pull
- * their members outward instead of piling everything at the centre.
- * @param {string | undefined} groupBy
- * @param {Array<{ id: number | string, size?: number }>} groupMeta
- * @param {number} width
- * @param {number} height
- * @returns {Map<string, { x: number, y: number, size: number }>}
- */
-function anchors(groupBy, groupMeta, width, height) {
-	const out = new Map();
-	if (groupBy === "similarity") return out;
-	const groups = groupMeta.filter((group) => String(group.id) !== "other");
-	const radius = Math.min(width, height) * 0.3;
-	groups.forEach((group, index) => {
-		const angle = (index / Math.max(groups.length, 1)) * TWO_PI;
-		out.set(String(group.id), {
-			x: width / 2 + Math.cos(angle) * radius,
-			y: height / 2 + Math.sin(angle) * radius,
-			size: Math.max(1, Number(group.size) || 1)
-		});
-	});
-	return out;
-}
-
-/**
  * Run the force simulation to a fixed tick count and return final positions.
  * @param {LayoutPayload} payload
  * @returns {Array<{ x: number, y: number }>}
@@ -163,28 +137,31 @@ export function simulate(payload) {
 	const width = Math.max(320, Number(payload.width) || 720);
 	const height = Math.max(180, Number(payload.height) || 480);
 	const nodes = payload.nodes.map((node, index) => ({ ...node, index, vx: 0, vy: 0 }));
-	const groupAnchors = anchors(payload.groupBy, payload.groupMeta || [], width, height);
+	const attractions =
+		payload.groupBy === "similarity" ? [] : prepareAttraction(nodes, payload.groupMeta || [], width, height);
+	const springs = [];
+	for (const edge of payload.edges || []) {
+		const a = nodes[edge.source];
+		const b = nodes[edge.target];
+		if (a && b) springs.push(spring(a, b, edge.weight));
+	}
 	const charge = Math.max(260, Math.min(width, height) * 0.85);
 	const ticks = clamp(Number(payload.ticks) || 240, 1, 400);
 	for (let tick = 0; tick < ticks; tick++) {
 		const quad = tree(nodes, width, height);
 		for (const node of nodes) repel(node, quad, charge);
-		for (const edge of payload.edges || []) {
-			const a = nodes[edge.source];
-			const b = nodes[edge.target];
-			if (!a || !b) continue;
-			const weight = clamp(Number(edge.weight) || 0, 0, 1);
+		for (const { a, b, rest, strength } of springs) {
 			const dx = b.x - a.x;
 			const dy = b.y - a.y;
 			const dist = Math.max(1, Math.hypot(dx, dy));
-			const force = (dist - (96 - weight * 42)) * (0.01 + weight * 0.03);
+			const force = (dist - rest) * strength;
 			a.vx += (dx / dist) * force;
 			a.vy += (dy / dist) * force;
 			b.vx -= (dx / dist) * force;
 			b.vy -= (dy / dist) * force;
 		}
+		applyGroupAttraction(attractions);
 		for (const node of nodes) {
-			applyGroupAttraction(node, groupAnchors, nodes.length);
 			integrateNode(node, width / 2, height / 2, width, height);
 		}
 	}

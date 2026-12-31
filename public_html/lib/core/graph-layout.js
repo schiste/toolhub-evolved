@@ -1,23 +1,64 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+/** @typedef {{ x: number, y: number, vx: number, vy: number, groupValues?: (number | string)[] }} LayoutNode */
+/** @typedef {{ x: number, y: number, strength: number }} Pull */
+
 /**
- * Apply inverse-frequency attraction for every facet membership on a node.
- * @param {{ x: number, y: number, vx: number, vy: number, groupValues?: (number | string)[] }} node
- * @param {Map<string, { x: number, y: number, size: number }>} groupAnchors
- * @param {number} totalNodes
+ * Prepare ordered pulls once per viewport. Only resolved memberships count
+ * toward the divisor, and repeated memberships contribute repeatedly.
+ * @param {LayoutNode[]} nodes
+ * @param {Array<{ id: number | string, size?: number }>} groups
+ * @param {number} width
+ * @param {number} height
+ * @returns {Array<{node: LayoutNode, pulls: Pull[]}>}
  */
-export function applyGroupAttraction(node, groupAnchors, totalNodes) {
-	const memberships = [];
-	for (const group of node.groupValues || []) {
-		const anchor = groupAnchors.get(String(group));
-		if (anchor) memberships.push(anchor);
+export function prepareAttraction(nodes, groups, width, height) {
+	const visible = groups.filter((group) => String(group.id) !== "other");
+	const radius = Math.min(width, height) * 0.3;
+	/** @type {Map<string, Pull>} */
+	const anchors = new Map();
+	visible.forEach((group, index) => {
+		const angle = (index / visible.length) * (Math.PI * 2);
+		const size = Math.max(1, Number(group.size) || 1);
+		const rarity = 1 + Math.log((1 + nodes.length) / (1 + size));
+		anchors.set(String(group.id), {
+			x: width / 2 + Math.cos(angle) * radius,
+			y: height / 2 + Math.sin(angle) * radius,
+			strength: 0.0045 * rarity
+		});
+	});
+	if (anchors.size === 0) return [];
+	const attractions = [];
+	for (const node of nodes) {
+		const pulls = [];
+		for (const group of node.groupValues || []) {
+			const anchor = anchors.get(String(group));
+			if (anchor) pulls.push({ ...anchor });
+		}
+		if (pulls.length === 0) continue;
+		for (const pull of pulls) pull.strength /= pulls.length;
+		attractions.push({ node, pulls });
 	}
-	for (const anchor of memberships) {
-		const rarity = 1 + Math.log((1 + totalNodes) / (1 + anchor.size));
-		const strength = (0.0045 * rarity) / memberships.length;
-		node.vx += (anchor.x - node.x) * strength;
-		node.vy += (anchor.y - node.y) * strength;
+	return attractions;
+}
+
+/**
+ * Each pull depends only on its own live node and a fixed anchor.
+ * @param {ReturnType<typeof prepareAttraction>} attractions
+ */
+export function applyGroupAttraction(attractions) {
+	for (const { node, pulls } of attractions) {
+		for (const { x, y, strength } of pulls) {
+			node.vx += (x - node.x) * strength;
+			node.vy += (y - node.y) * strength;
+		}
 	}
+}
+
+/** @param {LayoutNode} a @param {LayoutNode} b @param {number} [value] */
+export function spring(a, b, value) {
+	const weight = Math.max(0, Math.min(1, Number(value) || 0));
+	return { a, b, rest: 96 - weight * 42, strength: 0.01 + weight * 0.03 };
 }
 
 /**

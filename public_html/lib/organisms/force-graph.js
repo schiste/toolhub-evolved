@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { t } from "../core/i18n.js";
-import { applyGroupAttraction, integrateNode, isLayoutPoint } from "../core/graph-layout.js";
-import { TWO_PI, clamp, edgeKey, graphStructure, nodeSize, seedGroupedNodes, seedNodes } from "./force-graph-model.js";
+import { applyGroupAttraction, integrateNode, isLayoutPoint, prepareAttraction, spring } from "../core/graph-layout.js";
+import { TWO_PI, clamp, graphStructure, nodeSize, seedGroupedNodes, seedNodes } from "./force-graph-model.js";
 import { buildColors, colorForNode } from "./force-graph-colors.js";
 import { createGraphSurface } from "./force-graph-surface.js";
 
@@ -40,6 +40,8 @@ function layoutPositions(value, count) {
 // so one handle can stop every listener and animation source deterministically.
 // eslint-disable-next-line max-lines-per-function
 export function forceGraph(container, data, opts = {}) {
+	let theme = document.documentElement.getAttribute("data-theme");
+	let colors = buildColors(data, opts);
 	const { canvas, tooltip, ctx } = createGraphSurface(container);
 	const reducedMotion =
 		typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -66,18 +68,32 @@ export function forceGraph(container, data, opts = {}) {
 	let filters = { projects: "", languages: "" };
 	/** @type {MutationObserver | null} */
 	let detachObserver = null;
-	let colors = buildColors(data, opts);
-	/** @type {Map<string, { x: number, y: number, size: number }>} */
-	let groupAnchors = new Map();
+	/** @type {ReturnType<typeof prepareAttraction>} */
+	let attractions = [];
 	/** @type {Worker | null} */
 	let layoutWorker = null;
 	let layoutRequest = 0;
 
-	const { nodes, edges, neighborMap, edgeSet } = graphStructure(data);
+	const { nodes, edges, activeById, groups } = graphStructure(data);
+	const springs =
+		workerLayout || staticLayout ? [] : edges.map((edge) => spring(edge.sourceNode, edge.targetNode, edge.weight));
+	// Keep live simulation references. Visibility changes only with the filters.
+	let visible = nodes;
+	let visibleEdges = edges;
+	/** @type {ReturnType<typeof measureGroups> | null} */
+	let bounds = null;
+
+	function refreshColors(force = false) {
+		const next = document.documentElement.getAttribute("data-theme");
+		if (!force && next === theme) return;
+		theme = next;
+		colors = buildColors(data, opts);
+	}
 
 	function updateZoomReadout() {
 		const readout = container.closest(".graph")?.querySelector("[data-graph-zoom]");
-		if (readout) readout.textContent = `${Math.round(zoom * 100)}%`;
+		const text = `${Math.round(zoom * 100)}%`;
+		if (readout && readout.textContent !== text) readout.textContent = text;
 	}
 
 	/** @param {FGNode} node */
@@ -90,28 +106,30 @@ export function forceGraph(container, data, opts = {}) {
 		);
 	}
 
-	function visibleNodes() {
-		return nodes.filter((node) => matchesFilters(node));
+	function updateVisibility() {
+		if (filters.projects || filters.languages) {
+			visible = nodes.filter((node) => matchesFilters(node));
+			const ids = new Set(visible.map((node) => node.id));
+			visibleEdges = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target));
+		} else {
+			visible = nodes;
+			visibleEdges = edges;
+		}
+		bounds = null;
+		if (hovered && !matchesFilters(hovered)) hovered = null;
 	}
 
 	function updateFilterReadout() {
 		const graph = container.closest(".graph");
-		const visible = visibleNodes().length;
 		const readout = graph?.querySelector("[data-graph-filter-count]");
 		if (readout) {
-			readout.textContent = t(
-				"graph.filterCount",
-				"Showing $1 of $2 tools",
-				String(visible),
-				String(nodes.length)
-			);
+			const text = t("graph.filterCount", "Showing $1 of $2 tools", String(visible.length), String(nodes.length));
+			if (readout.textContent !== text) readout.textContent = text;
 		}
 		const empty = /** @type {HTMLElement | null} */ (graph?.querySelector("[data-graph-filter-empty]"));
-		if (empty) empty.hidden = visible > 0 || nodes.length === 0;
-		if (hovered && !matchesFilters(hovered)) {
-			hovered = null;
-			positionTooltip();
-		}
+		const hidden = visible.length > 0 || nodes.length === 0;
+		if (empty && empty.hidden !== hidden) empty.hidden = hidden;
+		if (!hovered) positionTooltip();
 	}
 
 	/** @param {number} x @param {number} y */
@@ -125,8 +143,8 @@ export function forceGraph(container, data, opts = {}) {
 	}
 
 	function redrawView() {
-		updateZoomReadout();
 		draw();
+		updateZoomReadout();
 	}
 
 	/** @param {number} factor @param {number} x @param {number} y */
@@ -148,7 +166,7 @@ export function forceGraph(container, data, opts = {}) {
 	}
 
 	function fitView() {
-		const candidates = visibleNodes();
+		const candidates = visible;
 		if (candidates.length === 0) return;
 		const pad = 56;
 		const xs = candidates.map((node) => node.x);
@@ -165,16 +183,9 @@ export function forceGraph(container, data, opts = {}) {
 		redrawView();
 	}
 
-	// Stryker disable all: activeIds is consumed only by draw() to vary edge/node alpha while hovering (a canvas draw) — no observable, assertable effect.
-	function activeIds() {
-		if (!hovered) return null;
-		const ids = new Set([hovered.id]);
-		(neighborMap.get(hovered.id) || []).forEach((id) => ids.add(id));
-		return ids;
-	}
-	// Stryker restore all
-
 	function resize() {
+		refreshColors();
+		bounds = null;
 		// Stryker disable next-line ArithmeticOperator,MethodExpression,ConditionalExpression,LogicalOperator: oldWidth/oldHeight feed only the rescale branch below, which is unobservable (see the rescale disable) — equivalent.
 		const oldWidth = width || container.clientWidth || container.getBoundingClientRect().width;
 		const oldHeight = height;
@@ -191,18 +202,8 @@ export function forceGraph(container, data, opts = {}) {
 		ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 		// Stryker disable next-line ConditionalExpression: forcing this false only lets the no-op `nodes.every([])`/seedNodes([]) path run when there are no nodes — same result; forcing it true is killed by the layout fingerprint (nodes would never be seeded) — the surviving variant is equivalent.
 		if (nodes.length === 0) return;
-		groupAnchors = new Map();
-		if (data.groupBy && data.groupBy !== "similarity") {
-			const groups = (data.groupMeta || []).filter((item) => String(item.id) !== "other");
-			const radius = Math.min(width, height) * 0.3;
-			groups.forEach((group, index) => {
-				const angle = (index / Math.max(groups.length, 1)) * TWO_PI;
-				groupAnchors.set(String(group.id), {
-					x: width / 2 + Math.cos(angle) * radius,
-					y: height / 2 + Math.sin(angle) * radius,
-					size: Math.max(1, Number(group.size) || 1)
-				});
-			});
+		if (!workerLayout && !staticLayout && data.groupBy && data.groupBy !== "similarity") {
+			attractions = prepareAttraction(nodes, data.groupMeta || [], width, height);
 		}
 		// Stryker disable all: this seed-vs-rescale block is layout bookkeeping with no observable, assertable effect here. On the first resize it seeds (the seedNodes function's own math is killed separately via the hover fingerprint); on a window resize onResize() immediately calls start() -> re-settle to the same deterministic layout, erasing any rescaled positions. So the branch choice and the rescale arithmetic are equivalent.
 		if (ticks === 0 && nodes.every((node) => node.x === 0 && node.y === 0)) {
@@ -249,12 +250,7 @@ export function forceGraph(container, data, opts = {}) {
 				b.vy -= fy;
 			}
 		}
-		for (const edge of edges) {
-			const a = edge.sourceNode;
-			const b = edge.targetNode;
-			const weight = clamp(Number(edge.weight) || 0, 0, 1);
-			const rest = 96 - weight * 42;
-			const strength = 0.01 + weight * 0.03;
+		for (const { a, b, rest, strength } of springs) {
 			const dx = b.x - a.x;
 			const dy = b.y - a.y;
 			const dist = Math.max(1, Math.sqrt(dx * dx + dy * dy));
@@ -266,23 +262,18 @@ export function forceGraph(container, data, opts = {}) {
 			b.vx -= fx;
 			b.vy -= fy;
 		}
-		for (const node of nodes) {
-			applyGroupAttraction(node, groupAnchors, nodes.length);
-		}
+		applyGroupAttraction(attractions);
 		for (const node of nodes) {
 			integrateNode(node, cx, cy, width, height);
 		}
 	}
 
-	// Stryker disable all: drawEdge/drawNode/draw issue only canvas 2D drawing commands (ctx.*) — happy-dom has no 2D context and these produce no observable, assertable DOM/handle effect, so every mutant here is equivalent (the canvas-draw exclusion). Node geometry/size and hit-testing are asserted separately via the hover fingerprint.
 	/**
 	 * @param {FGResolvedEdge} edge
 	 * @param {Set<string> | null} active
 	 */
 	function drawEdge(edge, active) {
-		const isActive =
-			!active ||
-			(edgeSet.has(edgeKey(edge.source, edge.target)) && active.has(edge.source) && active.has(edge.target));
+		const isActive = !active || (active.has(edge.source) && active.has(edge.target));
 		ctx.globalAlpha = active ? (isActive ? 0.48 : 0.06) : 0.22;
 		ctx.strokeStyle = colors.border;
 		ctx.lineWidth = (isActive ? 1.25 : 1) / zoom;
@@ -349,19 +340,24 @@ export function forceGraph(container, data, opts = {}) {
 		drawNodeLabel(node, point.x, point.y, radius);
 	}
 
-	/** @param {FGNode[]} visible */
-	function drawGroups(visible) {
-		if (!staticLayout) return;
-		const bounds = new Map();
+	function measureGroups() {
+		/** @type {Map<string | number, {minX:number, maxX:number, minY:number, maxY:number}>} */
+		const boxes = new Map();
 		for (const node of visible) {
 			const group = node.group ?? "other";
-			const current = bounds.get(group) || { minX: node.x, maxX: node.x, minY: node.y, maxY: node.y };
+			const current = boxes.get(group) || { minX: node.x, maxX: node.x, minY: node.y, maxY: node.y };
 			current.minX = Math.min(current.minX, node.x);
 			current.maxX = Math.max(current.maxX, node.x);
 			current.minY = Math.min(current.minY, node.y);
 			current.maxY = Math.max(current.maxY, node.y);
-			bounds.set(group, current);
+			boxes.set(group, current);
 		}
+		return boxes;
+	}
+
+	function drawGroups() {
+		if (!staticLayout) return;
+		bounds ??= measureGroups();
 		for (const [group, box] of bounds) {
 			const topLeft = toScreen(box.minX - 18, box.minY - 24);
 			const bottomRight = toScreen(box.maxX + 18, box.maxY + 18);
@@ -373,7 +369,7 @@ export function forceGraph(container, data, opts = {}) {
 			ctx.strokeStyle = color;
 			ctx.lineWidth = 1;
 			ctx.strokeRect(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
-			const meta = (data.groupMeta || []).find((item) => String(item.id) === String(group));
+			const meta = groups.get(String(group));
 			if (meta?.label) {
 				ctx.globalAlpha = 0.9;
 				ctx.fillStyle = colors.labelText;
@@ -383,24 +379,25 @@ export function forceGraph(container, data, opts = {}) {
 		}
 	}
 
-	function draw() {
-		colors = buildColors(data, opts);
+	function draw(forceColors = false) {
+		refreshColors(forceColors);
 		ctx.globalAlpha = 1;
 		ctx.clearRect(0, 0, width, height);
 		ctx.fillStyle = colors.surface;
 		ctx.fillRect(0, 0, width, height);
-		const active = activeIds();
-		const visible = visibleNodes();
-		const visibleIds = new Set(visible.map((node) => node.id));
-		drawGroups(visible);
-		edges
-			.filter((edge) => visibleIds.has(edge.source) && visibleIds.has(edge.target))
-			.forEach((edge) => drawEdge(edge, active));
-		visible.filter((node) => active && !active.has(node.id)).forEach((node) => drawNode(node, active));
-		visible.filter((node) => !active || active.has(node.id)).forEach((node) => drawNode(node, active));
+		const active = hovered ? (activeById.get(hovered.id) ?? null) : null;
+		drawGroups();
+		for (const edge of visibleEdges) drawEdge(edge, active);
+		if (active) {
+			for (const node of visible) {
+				if (!active.has(node.id)) drawNode(node, active);
+			}
+		}
+		for (const node of visible) {
+			if (!active || active.has(node.id)) drawNode(node, active);
+		}
 		ctx.globalAlpha = 1;
 	}
-	// Stryker restore all
 
 	/**
 	 * @param {number} x
@@ -409,7 +406,7 @@ export function forceGraph(container, data, opts = {}) {
 	 */
 	function findNode(x, y) {
 		const point = toGraph(x, y);
-		const candidates = visibleNodes();
+		const candidates = visible;
 		for (let i = candidates.length - 1; i >= 0; i--) {
 			const node = candidates[i];
 			if (!node) continue;
@@ -422,18 +419,19 @@ export function forceGraph(container, data, opts = {}) {
 
 	function positionTooltip() {
 		if (!hovered) {
-			tooltip.hidden = true;
+			if (!tooltip.hidden) tooltip.hidden = true;
 			return;
 		}
-		tooltip.hidden = false;
-		tooltip.textContent = hovered.title || hovered.id;
+		if (tooltip.hidden) tooltip.hidden = false;
+		const text = hovered.title || hovered.id;
+		if (tooltip.textContent !== text) tooltip.textContent = text;
 		const pad = 12;
 		// Stryker disable next-line ArithmeticOperator: the clamp bounds (pad .. width-pad / height-pad) only bind when the pointer is at the very edge of the canvas; the tooltip only shows while hovering a node, and settled nodes sit centrally, so the bounds never bind and mutating `width - pad` / `height - pad` has no observable effect — equivalent. (The `pointer + pad` offset is asserted as 372px/252px.)
 		const x = clamp(pointer.x + pad, pad, width - pad);
 		// Stryker disable next-line ArithmeticOperator: see above — the height clamp bound never binds — equivalent.
 		const y = clamp(pointer.y + pad, pad, height - pad);
-		tooltip.style.left = `${x}px`;
-		tooltip.style.top = `${y}px`;
+		if (tooltip.style.left !== `${x}px`) tooltip.style.left = `${x}px`;
+		if (tooltip.style.top !== `${y}px`) tooltip.style.top = `${y}px`;
 	}
 
 	/** @param {MouseEvent} event */
@@ -454,14 +452,15 @@ export function forceGraph(container, data, opts = {}) {
 					drag.node.y = clamp(point.y, 10, height - 10);
 					drag.node.vx = 0;
 					drag.node.vy = 0;
+					bounds = null;
 				} else {
 					panX += dx;
 					panY += dy;
 				}
 				drag.x = pointer.x;
 				drag.y = pointer.y;
-				canvas.style.cursor = "grabbing";
-				redrawView();
+				draw();
+				if (canvas.style.cursor !== "grabbing") canvas.style.cursor = "grabbing";
 				return;
 			}
 		}
@@ -469,8 +468,8 @@ export function forceGraph(container, data, opts = {}) {
 		// Stryker disable next-line ConditionalExpression: forcing this `true` only re-assigns hovered to the same value, re-sets the same cursor, and re-runs draw() (canvas) when the hovered node is unchanged — no observable effect. (Forcing it false is killed by the hover tests, which then never see a tooltip.)
 		if (next !== hovered) {
 			hovered = next;
-			canvas.style.cursor = hovered ? "pointer" : "";
 			draw();
+			canvas.style.cursor = hovered ? "pointer" : "";
 		}
 		positionTooltip();
 	}
@@ -478,9 +477,9 @@ export function forceGraph(container, data, opts = {}) {
 	function onLeave() {
 		if (drag) return;
 		hovered = null;
+		draw();
 		canvas.style.cursor = "";
 		positionTooltip();
-		draw();
 	}
 
 	function onClick() {
@@ -535,11 +534,11 @@ export function forceGraph(container, data, opts = {}) {
 		} else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
 			event.preventDefault();
 			panX += event.key === "ArrowLeft" ? amount : -amount;
-			redrawView();
+			draw();
 		} else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
 			event.preventDefault();
 			panY += event.key === "ArrowUp" ? amount : -amount;
-			redrawView();
+			draw();
 		}
 	}
 
@@ -618,6 +617,7 @@ export function forceGraph(container, data, opts = {}) {
 			layoutWorker?.terminate();
 			layoutWorker = null;
 			staticLayout = true;
+			bounds = null;
 			seedGroupedNodes(nodes, width, height);
 			ticks = MAX_TICKS;
 			draw();
@@ -638,6 +638,7 @@ export function forceGraph(container, data, opts = {}) {
 				}
 				if (reply.requestId !== requestId) return;
 				if (!("positions" in reply) || !layoutPositions(reply.positions, nodes.length)) return fallback();
+				bounds = null;
 				reply.positions.forEach((point, index) => {
 					const node = nodes[index];
 					if (!node) return;
@@ -719,8 +720,10 @@ export function forceGraph(container, data, opts = {}) {
 	if (typeof window.MutationObserver === "function") {
 		detachObserver = new MutationObserver(() => {
 			if (!document.body.contains(canvas)) stop();
+			else if (!stopped && document.documentElement.getAttribute("data-theme") !== theme) draw();
 		});
 		detachObserver.observe(document.body, { childList: true, subtree: true });
+		detachObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 	}
 	start();
 
@@ -736,16 +739,16 @@ export function forceGraph(container, data, opts = {}) {
 		},
 		/** @param {{ projects?: string; languages?: string }} [next] */
 		setFilters(next = {}) {
-			filters = {
-				projects: typeof next.projects === "string" ? next.projects : "",
-				languages: typeof next.languages === "string" ? next.languages : ""
-			};
+			const projects = typeof next.projects === "string" ? next.projects : "";
+			const languages = typeof next.languages === "string" ? next.languages : "";
+			if (projects === filters.projects && languages === filters.languages) return;
+			filters = { projects, languages };
+			updateVisibility();
+			draw();
 			updateFilterReadout();
-			draw();
 		},
-		// Stryker disable next-line BlockStatement: redraw() only calls draw() (canvas drawing); emptying it has no observable effect. The handle exposing redraw is asserted by the surface-creation test.
 		redraw() {
-			draw();
+			draw(true);
 		},
 		positions() {
 			return Object.fromEntries(nodes.map((node) => [node.id, { x: node.x, y: node.y }]));

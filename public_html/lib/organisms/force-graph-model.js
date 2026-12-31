@@ -63,16 +63,6 @@ export function nodeSize(node) {
 }
 
 /**
- * @param {string} a
- * @param {string} b
- */
-// Stryker disable all: edgeKey only feeds edgeSet, consumed solely by drawEdge's isActive/alpha computation (a canvas draw) — no observable effect.
-export function edgeKey(a, b) {
-	return a < b ? `${a}\u0000${b}` : `${b}\u0000${a}`;
-}
-// Stryker restore all
-
-/**
  * @param {FGNode[]} nodes
  * @param {number} width
  * @param {number} height
@@ -143,16 +133,18 @@ export function graphStructure(data) {
 		const targetNode = byId.get(edge.target);
 		if (sourceNode && targetNode) edges.push({ ...edge, sourceNode, targetNode });
 	}
-	/** @type {Map<string, Set<string>>} */
-	// Stryker disable all: neighborMap and edgeSet are consumed only by activeIds() and drawEdge() — both feed canvas draw alpha/highlighting with no observable, assertable DOM/handle effect.
-	const neighborMap = new Map(nodes.map((node) => [node.id, new Set()]));
-	/** @type {Set<string>} */
-	const edgeSet = new Set();
-	edges.forEach((edge) => {
-		neighborMap.get(edge.source)?.add(edge.target);
-		neighborMap.get(edge.target)?.add(edge.source);
-		edgeSet.add(edgeKey(edge.source, edge.target));
-	});
-	// Stryker restore all
-	return { nodes, edges, neighborMap, edgeSet };
+	// Include the node itself to reuse the same highlight set for every frame.
+	const activeById = new Map(nodes.map((node) => [node.id, new Set([node.id])]));
+	for (const { source, target } of edges) {
+		activeById.get(source)?.add(target);
+		activeById.get(target)?.add(source);
+	}
+	// The first label wins even when string and numeric IDs coincide.
+	/** @type {Map<string, {label?:string, size?:number}>} */
+	const groups = new Map();
+	for (const item of data.groupMeta || []) {
+		const id = String(item.id);
+		if (!groups.has(id)) groups.set(id, item);
+	}
+	return { nodes, edges, activeById, groups };
 }

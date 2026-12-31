@@ -85,9 +85,19 @@ export function communityColors(communityMeta, opts = {}) {
 	);
 	const neutral =
 		opts.neutral || cssVar(styles, "--color-text-muted", cssVar(styles, "--color-border", FALLBACK_COLORS.neutral));
+	return colorMap(communityMeta || [], palette, neutral);
+}
+
+/**
+ * @param {Array<{id: number|string} | null>} communityMeta
+ * @param {string[]} palette
+ * @param {string} neutral
+ * @returns {Map<string | number, string>}
+ */
+function colorMap(communityMeta, palette, neutral) {
 	/** @type {Map<string|number,string>} */
 	const colors = new Map();
-	for (const [index, community] of (communityMeta || []).entries()) {
+	for (const [index, community] of communityMeta.entries()) {
 		if (!community) continue;
 		const color = palette[index % palette.length] ?? FALLBACK_COLORS.center;
 		colors.set(community.id, color);
@@ -133,14 +143,18 @@ export function buildColors(data, opts) {
 		Boolean
 	);
 	const neutral = cssVar(styles, "--color-text-muted", cssVar(styles, "--color-border", FALLBACK_COLORS.neutral));
+	// An explicit palette containing only empty entries also falls back to
+	// tokens for the maps, as communityColors does for an empty palette.
+	const mappedPalette = palette.length === 0 && (opts.palette?.length ?? 0) > 0 ? paletteFromTokens(styles) : palette;
+	const communityMap = colorMap(data.communityMeta || [], mappedPalette, neutral);
 	return {
 		border: cssVar(styles, "--color-border", FALLBACK_COLORS.border),
 		center: cssVar(styles, "--color-progressive-hover", FALLBACK_COLORS.center),
 		fit: cssVar(styles, "--color-progressive", FALLBACK_COLORS.center),
 		labelBg: cssVar(styles, "--color-surface", FALLBACK_COLORS.labelBg),
 		labelText: cssVar(styles, "--color-text", FALLBACK_COLORS.labelText),
-		communityMap: communityColors(data.communityMeta || [], { palette, neutral }),
-		groupMap: communityColors(data.groupMeta || data.communityMeta || [], { palette, neutral }),
+		communityMap,
+		groupMap: data.groupMeta ? colorMap(data.groupMeta, mappedPalette, neutral) : communityMap,
 		communityColor: typeof opts.communityColor === "function" ? opts.communityColor : null,
 		other: neutral,
 		score: cssVar(styles, "--wmf-green-aaa", FALLBACK_COLORS.score),
