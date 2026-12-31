@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { saveDeviceValue } from "./device-storage.js";
 import { createFormatters } from "./formatters.js";
 import { reportFailure } from "./failures.js";
 import { isJsonRecord } from "./json.js";
@@ -456,7 +457,7 @@ export function tWithElements(key, fallback, ...params) {
  */
 export function setLocale(locale) {
 	try {
-		globalThis.localStorage.setItem(LOCALE_KEY, String(locale));
+		saveDeviceValue(LOCALE_KEY, String(locale));
 	} catch {
 		reportFailure("save-locale");
 		// Locale persistence is progressive enhancement; the shell must still boot.

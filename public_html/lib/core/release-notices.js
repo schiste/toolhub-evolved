@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { saveDeviceValue } from "./device-storage.js";
 import { reportFailure } from "./failures.js";
 /* Browser-only acknowledgement state for public release notices. */
 export const WHATS_NEW_NEVER_KEY = "toolhub-whats-new-never";
@@ -35,7 +36,7 @@ export function whatsNewCollapsed() {
 /** @param {string} id */
 export function markWhatsNewSeen(id) {
 	try {
-		if (id) globalThis.localStorage.setItem(WHATS_NEW_SEEN_KEY, id);
+		if (id) saveDeviceValue(WHATS_NEW_SEEN_KEY, id);
 	} catch {
 		reportFailure("mark-notice");
 	}
@@ -43,7 +44,7 @@ export function markWhatsNewSeen(id) {
 
 export function markWhatsNewCollapsed() {
 	try {
-		globalThis.localStorage.setItem(WHATS_NEW_COLLAPSED_KEY, "1");
+		saveDeviceValue(WHATS_NEW_COLLAPSED_KEY, "1");
 	} catch {
 		reportFailure("collapse-notice");
 	}
@@ -59,7 +60,7 @@ export function clearWhatsNewCollapsed() {
 
 export function disableWhatsNewAutoOpen() {
 	try {
-		globalThis.localStorage.setItem(WHATS_NEW_NEVER_KEY, "1");
+		saveDeviceValue(WHATS_NEW_NEVER_KEY, "1");
 	} catch {
 		reportFailure("disable-notice");
 	}

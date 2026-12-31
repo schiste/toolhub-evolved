@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { saveDeviceValue } from "./device-storage.js";
 import { reportFailure } from "./failures.js";
 // Color theme: "system" (default) | "light" | "dark". The choice is persisted in
 // localStorage; "system" follows the OS preference live. The resolved value is
@@ -36,7 +37,7 @@ export function applyTheme(choice = getThemeChoice()) {
 /** @param {string} choice */
 export function setThemeChoice(choice) {
 	try {
-		if (choice === "light" || choice === "dark") localStorage.setItem(THEME_KEY, choice);
+		if (choice === "light" || choice === "dark") saveDeviceValue(THEME_KEY, choice);
 		else localStorage.removeItem(THEME_KEY); // "system" is the default — store nothing
 	} catch {
 		reportFailure("save-theme");
