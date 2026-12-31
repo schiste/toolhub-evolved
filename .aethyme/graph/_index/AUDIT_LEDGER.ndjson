@@ -4,6 +4,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Audit #1 — Lifecycle transitions","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:q2yfoiqefzzz67j6zf2r3eeydm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #12 — Redundant defensive checks","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a76gv7lbgjvvnbmmhsf6ktt2nu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #14 — Architectural layer boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:75wj54yeo6k2sxwp3bai7ylkxa","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Audit #15 — Cache invalidation, stampedes and memory bounds","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ayk7ny4ssopslquyhtvosk7adq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #2 — lifetime and cleanup discovery at 7e0796c","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:3auibjz6obnvqab4iyhnula67e","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #4 disposition","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:unevhlbx7jx3szmlfz727fqaxy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Audit #7 — Silent failures and error propagation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:uxaandy6rdjs2m5am4au4jqmlq","file":"AUDIT_LEDGER.md"}
@@ -24,6 +25,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Browser decoding, session sync and graph messages","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:s7u2yu3zlva44o4ksolkbc5zbm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser dependency gate and remediation · #13","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fiy35mzqgvr3pdnpdisxohl6ji","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser forwarding exports · #4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5odxixgrc6coakwmzvxrdc46oi","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Browser inventory from local simulations and source review","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fekl2ocji2iuvmcukmdvz3ukyi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser task and handler locations","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wikde3cvusg4muxfrvkgpevx6a","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Browser transport inventory","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6f5pwxqg2l7endjghntxfgg7we","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Catalog responses and typed browser records","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ioyzxihmdnkdvx4hu5hxzyk5he","file":"AUDIT_LEDGER.md"}
@@ -46,6 +48,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Account and people reads under proxy/backend","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:hpvk6vdpvjfr2755tosx2shi4a","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Backend modules at ab76c8e","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:csi7m3pv3zow37gyzvfvojg3oe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser I/O at ab76c8e","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:z6lcxovpdsci6dh2azeaeupsni","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase A — Browser findings pending detailed inventory","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xqokh2giukudqusvaybhcbcirm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser library under public_html/lib","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aepnvr3xenkgfekw3c67p6kbj4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser under public_html","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:prxxglofdbdd4m3uh5egc5gmgq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser views under public_html/views","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dndq5oze4zbay43z5m64cwgfju","file":"AUDIT_LEDGER.md"}
@@ -54,6 +57,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and target interfaces at 6f50bc4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2i5hjmyzdobrwcfs34wej34niy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and transition design at c338a25","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:iufekrt7tncfym65nqdqiarlsu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest at 7d2305c","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:qdw45uqtyzenblx5rweq6xjtqm","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase A — Public server caches","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:v6sgdr6azv755ahr5cohrgv3pm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Request and job services under proxy/backend","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:yqbr3xe5l6lmeb5br6gof4ukoq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Worker entry points under proxy","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:yetu7vxbikskxbvvev4ptwrec4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Worker history, digest, graph and migration reads at 9ad6b6e","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6zt6kr5vplppn7dt6p3ghkcwwa","file":"AUDIT_LEDGER.md"}
@@ -79,6 +83,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Catalog, people and refresh reads","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:4e43eh42p6phwphfgm5r4adl2i","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Graph rendering, browser views and parsers","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:l3k5utpgx2rbwrhppnonuecese","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Job queries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ol37davcvjhrx4mm5qx2qvdt3u","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B–D — Public server caches","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:owuslfkt75wibygqsuumwzw6ei","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Python resource owners","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wgzruizhtmet43mi2it7ctm72m","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Ranking, lookups and cached response work","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5apjfdxz3duahhadwhhbhauyoe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Route lifetimes","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:turnuhd2qwjv4iftvkgsrdae6i","file":"AUDIT_LEDGER.md"}

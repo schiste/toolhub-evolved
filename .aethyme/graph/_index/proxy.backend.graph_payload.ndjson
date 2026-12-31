@@ -31,9 +31,10 @@
 {"module":"proxy.backend.graph_payload","symbol":"TYPE_CHECKING","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ldhdzear7prpsoql2bjfm4uktq","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"ThreadPoolExecutor","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mpfocjvyzmuv5w6hplnpir7wlm","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"TypedDict","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jhjyqcpnldtkwiq5wk3cldbf6q","file":"proxy/backend/graph_payload.py"}
+{"module":"proxy.backend.graph_payload","symbol":"_BUILD_LOCKS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:g5wr4mmpsyi2ycqai7df3gnq6q","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_CACHE","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:npwgflwpxpntkdhh5oqy6bljf4","file":"proxy/backend/graph_payload.py"}
-{"module":"proxy.backend.graph_payload","symbol":"_CACHE.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wr7j5obanq4ilv2leefvlxv2y4","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_CACHE.pop","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kgim5pi55ttg2uzfwa5dyvgt7a","file":"proxy/backend/graph_payload.py"}
+{"module":"proxy.backend.graph_payload","symbol":"_CACHE.pop","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:waqwzxtxhidzgblw3lth63vzzy","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_CACHE_LOCK","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:k23jq7yq3g7b5hj7qglj2dy3my","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_CacheEntry","kind":"class","node_id":"class:schiste/toolhub-evolved:2xizcmcb2vfgjjr6vgawaovvim","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_Candidate","kind":"class","node_id":"class:schiste/toolhub-evolved:mjjn7vheopniyhtixj76mzuxai","file":"proxy/backend/graph_payload.py"}
@@ -105,6 +106,9 @@
 {"module":"proxy.backend.graph_payload","symbol":"_remember","kind":"function","node_id":"function:schiste/toolhub-evolved:24p73c5kvwzxn2l7xkiriaqp7q","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_remember","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:o3d3vnixnbromibwguulzkgvfa","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_remember","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xsaltuldrip3jskzgcgg23i5ju","file":"proxy/backend/graph_payload.py"}
+{"module":"proxy.backend.graph_payload","symbol":"_remembered","kind":"function","node_id":"function:schiste/toolhub-evolved:yc34d5uckt5tkgeieuta3jlx6m","file":"proxy/backend/graph_payload.py"}
+{"module":"proxy.backend.graph_payload","symbol":"_remembered","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:b3l5dayy7fnu6pgxqyxbjxkxtu","file":"proxy/backend/graph_payload.py"}
+{"module":"proxy.backend.graph_payload","symbol":"_remembered","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yi7bcuhvqr66y6i76m7rljfneu","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_richness","kind":"function","node_id":"function:schiste/toolhub-evolved:62wxz7qfh3yispkojqu6yeyklu","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_richness","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jqp7wh26ahikexpfnliiw7grze","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"_shared_payload","kind":"function","node_id":"function:schiste/toolhub-evolved:fuutaorjhpua5fhddkdhjvysmm","file":"proxy/backend/graph_payload.py"}
@@ -249,8 +253,8 @@
 {"module":"proxy.backend.graph_payload","symbol":"used_terms.add","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bxqwt3y3y7seno5hojy7lsub24","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:3daltemd5hb7l23ab4w6oxijym","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:763lcsbrtaxkt2l2w64nrpoftu","file":"proxy/backend/graph_payload.py"}
+{"module":"proxy.backend.graph_payload","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:sdxhpgtkzyotaieeb5nz25hkii","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tnnmm3kwv7ssck2an3tpyi6dma","file":"proxy/backend/graph_payload.py"}
-{"module":"proxy.backend.graph_payload","symbol":"utcnow","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yqygkrp5ltqvq2v4lvkrj5mrxu","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"value.casefold","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:56x62uj7xcmsjsmnlwequc7iam","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"value.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jm7atg7uwx3jkzb5boxnd44mmi","file":"proxy/backend/graph_payload.py"}
 {"module":"proxy.backend.graph_payload","symbol":"value.split","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:atcfpnu226lcgjj2gys6n3qyxq","file":"proxy/backend/graph_payload.py"}
