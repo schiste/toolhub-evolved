@@ -266,6 +266,8 @@
 {"module":"public_html.views.tool","symbol":"relatedSkillsSection","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jwfqz4ajw7bxdbv3etj7ve4py4","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"relatedToolRow","kind":"function","node_id":"function:schiste/toolhub-evolved:a5la6hbxhqtlpyy36qeojbhlxu","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"relatedToolsSection","kind":"function","node_id":"function:schiste/toolhub-evolved:aacrerhqwpobszurpnxiu3lydy","file":"public_html/views/tool.js"}
+{"module":"public_html.views.tool","symbol":"relationshipLabelLookup","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7kx4445rof7ogznhctj2hwmun4","file":"public_html/views/tool.js"}
+{"module":"public_html.views.tool","symbol":"relationshipLabelLookup","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hfs7dmvrflk6au3wkh27ra5y6i","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"relationshipTrustMarkup","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:e7vme6yksm5euccubc4evkfcvm","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"relationshipTrustMarkup","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vvzowuehao24cr75lkqlrrwgue","file":"public_html/views/tool.js"}
 {"module":"public_html.views.tool","symbol":"relationshipTrustMarkup","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:yx3xdil53mdra6mpeqts2dhhym","file":"public_html/views/tool.js"}
