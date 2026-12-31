@@ -48,7 +48,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Account and people reads under proxy/backend","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:hpvk6vdpvjfr2755tosx2shi4a","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Backend modules at ab76c8e","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:csi7m3pv3zow37gyzvfvojg3oe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser I/O at ab76c8e","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:z6lcxovpdsci6dh2azeaeupsni","file":"AUDIT_LEDGER.md"}
-{"module":"AUDIT_LEDGER","symbol":"Phase A — Browser findings pending detailed inventory","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xqokh2giukudqusvaybhcbcirm","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase A — Browser findings","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:amhsfka7x74aor3hzfyxb6mbgi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser library under public_html/lib","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aepnvr3xenkgfekw3c67p6kbj4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser under public_html","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:prxxglofdbdd4m3uh5egc5gmgq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser views under public_html/views","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dndq5oze4zbay43z5m64cwgfju","file":"AUDIT_LEDGER.md"}
@@ -70,10 +70,12 @@
 {"module":"AUDIT_LEDGER","symbol":"Phase D — Backend verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6txgewpfaajjp6qpndp6qxqdqu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D — Browser verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fnrqhdcdrcflwlhon3zfmtv4o4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase D — Browser verification","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xj7f4x2alkemmcpocmg5jlybvi","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase D — Browser verification and final review","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dsou3ax6hye3svzu7fhskmjbla","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B and C — Browser boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xse4wyxe75mmqgljd2liuplq4m","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B and C — Browser state","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tc2sivwjhtn32kdb5dljjjwffy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B and C — Worker, digest, migration and graph reads","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:4m3jqs456rnvb443qlmqgcnpli","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–C — Backend controller and policy boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dqvy2pb4q7hh2ybvebug7i3v5y","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B–C — Browser caches and account ownership","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:sxkscsmwxian7xp2lkppderiru","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Backend import cycles","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:a7y2ap2us3yc75s6lkjonh3ewe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Browser controls and cards","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:t3gzf4e426lvvwbn5r7psthxza","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Browser projections and #6 closure","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:j4ne7zzqtc56runj7nyl4ev7pi","file":"AUDIT_LEDGER.md"}
