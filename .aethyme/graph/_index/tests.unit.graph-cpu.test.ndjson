@@ -1,0 +1,16 @@
+{"module":"tests.unit.graph-cpu.test","symbol":"Object.defineProperty","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:47huiu4ktmvrr2htgbcor3zv24","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"afterEach","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fajr46rvdtdbikl7kezso5ioiu","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"assert","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vcq4ieipfvt7576atwv4zrzxoq","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"document.body.append","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:uhhgyfo42rpzqdcaw4l5rr3y3m","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"document.createElement","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ccqjwe3sz2xd5rpozqcy6s5ns4","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"facets","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:bk4ikxfnr4esxcf3eckrpvhdry","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"forceGraph","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:g6vpgz2frqqcztgayczmp3hkeu","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"forceGraph","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jde2hmyz2cnsomy2vz44ru2v34","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"graph.querySelector","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:san7nkai6pve33n7scyso6kzxi","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"graphCpuViolations","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:czyyixcslpt44ukhie2uuxy6ai","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"handle","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:amlqt47nmjqclm4cs3tsnjtksi","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"mount","kind":"function","node_id":"function:schiste/toolhub-evolved:sgpjhec5srmy4dqyfaupz7mbue","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"simulate","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:p2iqwajzmayntlbitu2ccryebq","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"test","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ikhqlnnfeaxoanzlo2dzbgnzou","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"vi","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vwhmnf6zp456ocuftrtmqxzmmm","file":"tests/unit/graph-cpu.test.mjs"}
+{"module":"tests.unit.graph-cpu.test","symbol":"vi.spyOn","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:hy7oiumsgu76msj72ai5l5ykca","file":"tests/unit/graph-cpu.test.mjs"}
