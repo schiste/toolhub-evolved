@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { cacheRevision } from "./cache-lifetime.js";
 import { cardSearchParams } from "./card-search.js";
 import { reportFailure } from "./failures.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
@@ -73,7 +74,9 @@ export function requestSearchFacets(api) {
 
 /** @param {URLSearchParams} filters */
 export async function searchToolCards(filters) {
+	const revision = cacheRevision();
 	const liveData = await apiGet("/search/tools/", cardSearchParams(filters));
+	if (revision !== cacheRevision()) throw new DOMException("Retired search", "AbortError");
 	const batch = toolBatch();
 	return {
 		data: { count: liveData.count },

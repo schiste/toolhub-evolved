@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { cacheRevision } from "./cache-lifetime.js";
 import { cardSearchParams } from "./card-search.js";
 import { reportFailure } from "./failures.js";
 import { apiGet, normalizeList } from "./api.js";
@@ -20,7 +21,10 @@ function listRecord(id) {
 
 /** @param {string} id */
 export async function publicList(id) {
-	return normalizeList(await listRecord(id));
+	const revision = cacheRevision();
+	const list = await listRecord(id);
+	if (revision !== cacheRevision()) throw new DOMException("Retired list", "AbortError");
+	return normalizeList(list);
 }
 
 /** @param {string} id */

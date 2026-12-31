@@ -2,9 +2,10 @@
 import { cardSearchParams } from "./card-search.js";
 import { paginate } from "./api.js";
 import { toolBatch } from "./tool-normalizer.js";
-import { memoizeAsync, normStr } from "./util.js";
+import { catalogSnapshot } from "./cache-lifetime.js";
+import { normStr } from "./util.js";
 
-export const loadAllTools = memoizeAsync(() =>
+export const loadAllTools = catalogSnapshot(() =>
 	paginate("/search/tools/", Object.fromEntries(cardSearchParams()), {
 		pageSize: 100,
 		maxPages: 10,
@@ -136,7 +137,7 @@ async function buildSimilarityIndex() {
 	return index;
 }
 
-export const getSimilarityIndex = memoizeAsync(buildSimilarityIndex);
+export const getSimilarityIndex = catalogSnapshot(buildSimilarityIndex);
 
 /**
  * @param {Map<string, number>} vecA

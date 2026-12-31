@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { onCacheReset } from "../core/cache-lifetime.js";
 import { esc, hash, isHttpUrl, safeHttpUrl } from "../core/dom.js";
 
 export const AVATAR_COLORS = [
@@ -15,6 +16,7 @@ export const AVATAR_COLORS = [
 ];
 export const ICON_META_CACHE_MAX = 1024;
 const ICON_META_CACHE = new Map();
+onCacheReset(() => ICON_META_CACHE.clear());
 /**
  * @param {string | null | undefined} title
  * @param {string} [cls]
