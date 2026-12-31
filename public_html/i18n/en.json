@@ -2413,6 +2413,7 @@
 	"toolHealth.active": "Active",
 	"toolHealth.activeMaintainer": "Active maintainer",
 	"toolHealth.activeMaintainerShort": "Active",
+	"toolHealth.breakdownUnavailable": "Breakdown unavailable. Reopen to retry.",
 	"toolHealth.calculation": "Calculation: weighted average across $1 of $2 dimensions; included weight $3.",
 	"toolHealth.confidenceValue": "confidence $1",
 	"toolHealth.dimensionEquation": "$1 × $2 = $3 weighted points.",

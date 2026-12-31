@@ -2413,6 +2413,7 @@
 	"toolHealth.active": "Message shown in the tool health interface for active.",
 	"toolHealth.activeMaintainer": "Message shown in the tool health interface for active maintainer.",
 	"toolHealth.activeMaintainerShort": "Message shown in the tool health interface for active maintainer short.",
+	"toolHealth.breakdownUnavailable": "Shown when score details fail to load. Reopen means close the score panel and open it again.",
 	"toolHealth.calculation": "Message shown in the tool health interface for calculation.\n\nParameters:\n* $1 - Value substituted for $1 in the source message “Calculation: weighted average across $1 of $2 dimensions; included weight $3.”.\n* $2 - Value substituted for $2 in the source message “Calculation: weighted average across $1 of $2 dimensions; included weight $3.”.\n* $3 - Value substituted for $3 in the source message “Calculation: weighted average across $1 of $2 dimensions; included weight $3.”.",
 	"toolHealth.confidenceValue": "Message shown in the tool health interface for confidence value.\n\nParameters:\n* $1 - Value substituted for $1 in the source message “confidence $1”.",
 	"toolHealth.dimensionEquation": "Message shown in the tool health interface for dimension equation.\n\nParameters:\n* $1 - Value substituted for $1 in the source message “$1 × $2 = $3 weighted points.”.\n* $2 - Value substituted for $2 in the source message “$1 × $2 = $3 weighted points.”.\n* $3 - Value substituted for $3 in the source message “$1 × $2 = $3 weighted points.”.",
