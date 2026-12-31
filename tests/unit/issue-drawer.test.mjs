@@ -56,10 +56,11 @@ test("authenticated trigger replaces the external issue link", () => {
 	assert.equal(document.querySelector("[data-issue-external]").hidden, false);
 });
 
-test("signed-out floating trigger opens the Wikimedia sign-in prompt", () => {
+test("signed-out floating trigger opens the Wikimedia sign-in prompt", async () => {
 	setServerUser(null);
 	syncIssueReportTrigger();
 	document.querySelector("[data-issue-trigger-public]").click();
+	await vi.dynamicImportSettled();
 	assert.match(document.querySelector("#issue-drawer-body").textContent, /Sign in to report an issue/);
 	assert.equal(document.querySelector("#issue-drawer-body a").getAttribute("href"), "/login");
 });
@@ -69,6 +70,7 @@ test("drawer collects context, requires review, then publishes the approved repo
 	serverWrite.mockResolvedValue({ number: 42, url: "https://github.com/schiste/toolhub-evolved/issues/42" });
 	const trigger = document.querySelector("[data-issue-trigger-public]");
 	trigger.click();
+	await vi.dynamicImportSettled();
 	assert.equal(document.body.classList.contains("issue-drawer-open"), true);
 	assert.match(document.querySelector("#issue-drawer-body").textContent, /Console entries/);
 	document.querySelector("[name=title]").value = "Broken example";
@@ -94,6 +96,7 @@ test("issue context is a sanitized snapshot even with console collection off", a
 	setIssueContext(() => custom);
 	serverWrite.mockResolvedValue({ number: 7, url: "https://example.org/issues/7" });
 	document.querySelector("[data-issue-trigger-public]").click();
+	await vi.dynamicImportSettled();
 	document.querySelector("[name=includeConsole]").checked = false;
 	document.querySelector("[name=title]").value = "Public title";
 	document.querySelector("[name=description]").value = "Public body";
@@ -114,11 +117,12 @@ test("issue context is a sanitized snapshot even with console collection off", a
 	assert.equal(JSON.stringify(report.context, null, 2), preview);
 });
 
-test("report text and consent survive review and editing without creating markup", () => {
+test("report text and consent survive review and editing without creating markup", async () => {
 	const title = "A <b>title</b> & notes";
 	const description = "Review <em>these</em> details";
 	setIssueContext(() => ({ label: "<strong>context</strong>" }));
 	document.querySelector("[data-issue-trigger-public]").click();
+	await vi.dynamicImportSettled();
 	document.querySelector("[name=title]").value = title;
 	document.querySelector("[name=description]").value = description;
 	document.querySelector("[name=includeConsole]").checked = true;
@@ -145,10 +149,12 @@ test("a late publication cannot replace a reopened draft", async () => {
 	serverWrite.mockReturnValueOnce(request.promise);
 	const open = document.querySelector("[data-issue-trigger-public]");
 	open.click();
+	await vi.dynamicImportSettled();
 	reviewIssue("First");
 	document.querySelector("[data-issue-publish]").click();
 	document.querySelector("[data-issue-close]").click();
 	open.click();
+	await vi.dynamicImportSettled();
 	reviewIssue("Second");
 	request.resolve({ number: 9, url: "https://example.org/9" });
 	await request.promise;
@@ -160,6 +166,7 @@ test("back to edit ignores a stale failure and cannot publish without fresh revi
 	const request = Promise.withResolvers();
 	serverWrite.mockReturnValueOnce(request.promise);
 	document.querySelector("[data-issue-trigger-public]").click();
+	await vi.dynamicImportSettled();
 	reviewIssue("First");
 	document.querySelector("[data-issue-publish]").click();
 	document.querySelector("[data-issue-back]").click();
@@ -175,6 +182,7 @@ test("only one publish can be pending and a current failure allows retry", async
 	const request = Promise.withResolvers();
 	serverWrite.mockReturnValueOnce(request.promise).mockResolvedValue({ number: 10, url: "https://example.org/10" });
 	document.querySelector("[data-issue-trigger-public]").click();
+	await vi.dynamicImportSettled();
 	reviewIssue("Retry");
 	const button = document.querySelector("[data-issue-publish]");
 	button.click();
@@ -190,4 +198,19 @@ test("only one publish can be pending and a current failure allows retry", async
 	assert.equal(serverWrite.mock.calls.length, 2);
 	assert.equal(serverWrite.mock.calls[0][2].clientId, serverWrite.mock.calls[1][2].clientId);
 	assert.match(document.querySelector("#issue-drawer-body").textContent, /Issue published/);
+});
+
+test("an unresolved drawer import cannot open on another route", async () => {
+	document.querySelector("[data-issue-trigger-public]").click();
+	document.dispatchEvent(new CustomEvent("toolhub:route-render-start"));
+	await vi.dynamicImportSettled();
+	assert.equal(document.querySelector("#issue-drawer").getAttribute("aria-hidden"), "true");
+});
+test("signing out discards an open report and its draft", async () => {
+	document.querySelector("[data-issue-trigger-public]").click();
+	await vi.dynamicImportSettled();
+	reviewIssue("Private draft");
+	setServerUser(null);
+	assert.equal(document.querySelector("#issue-drawer-body").textContent, "");
+	assert.equal(document.querySelector("#issue-drawer").getAttribute("aria-hidden"), "true");
 });
