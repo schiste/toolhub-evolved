@@ -908,3 +908,55 @@ test.each(["navigation", "detach"])("recent owners stop before batch two on %s",
 	assert.equal(api.backendGetJson.mock.calls.length, 1);
 	assert.equal(table.innerHTML, before);
 });
+
+test("recent owners scan visible cells once, preserving repeated names and existing rows", async () => {
+	setSearch("");
+	const names = ["alpha", "beta", "alpha", "gamma"];
+	api.apiGet.mockResolvedValue({
+		results: names.map((content_id) => ({ content_type: "tool", content_id, timestamp: ISO }))
+	});
+	api.backendGetJson.mockResolvedValue({ owners: { alpha: "Ada", beta: "Bob", gamma: "Chris" } });
+	const view = await viewRecent();
+	document.body.innerHTML = view.html;
+	const table = document.querySelector(".recent-table");
+	const first = table.querySelector("tbody tr");
+	const queries = vi.spyOn(table, "querySelectorAll");
+	view.mount();
+	await tick();
+	assert.deepEqual(
+		queries.mock.calls.filter(([selector]) => selector === "[data-recent-owner-tool]"),
+		[["[data-recent-owner-tool]"]]
+	);
+	queries.mockRestore();
+	assert.equal(table.querySelector("tbody tr"), first);
+	assert.deepEqual(
+		[...table.querySelectorAll("[data-recent-owner-tool]")].map((cell) => cell.textContent),
+		["Ada", "Ada", "Bob", "Chris"]
+	);
+});
+
+test("a single owner-sensitive refresh reveals all matching revisions and breaks ties by newest date", async () => {
+	setSearch("?owner=ada&sort=owner&dir=asc");
+	const tool = { content_type: "tool", content_id: "alpha" };
+	api.apiGet.mockResolvedValue({
+		results: [
+			{ ...tool, content_title: "First", timestamp: "invalid" },
+			{ ...tool, content_title: "Latest", timestamp: ISO },
+			{ ...tool, content_id: "beta", content_title: "Excluded", timestamp: ISO }
+		]
+	});
+	api.backendGetJson.mockResolvedValue({ owners: { alpha: "Ada", beta: "Bob" } });
+	const view = await viewRecent();
+	document.body.innerHTML = view.html;
+	const body = document.querySelector("[data-recent-body]");
+	assert.ok(body.querySelector(".recent-empty"));
+	const writes = vi.spyOn(body, "innerHTML", "set");
+	view.mount();
+	await tick();
+	assert.equal(writes.mock.calls.length, 1);
+	writes.mockRestore();
+	assert.deepEqual(
+		[...body.querySelectorAll("strong")].map((el) => el.textContent),
+		["Latest", "First"]
+	);
+});

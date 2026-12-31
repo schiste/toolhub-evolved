@@ -189,3 +189,18 @@ test("the list links each worker to its own page", async () => {
 		"/workers/inference-enrichment"
 	);
 });
+
+test("work columns retain newest order and append each historical key once", async () => {
+	await render(
+		payload([
+			run({ summary: { requested: 0, accepted: 4 } }),
+			run({ summary: { accepted: 3, previous: 2 } }),
+			run({ summary: { previous: 1, requested: 2 } })
+		])
+	);
+	const keys = [...document.querySelectorAll(".worker-runs thead th")].slice(3);
+	assert.deepEqual(
+		keys.map((th) => th.textContent),
+		["requested", "accepted", "previous"]
+	);
+});

@@ -369,11 +369,11 @@ function splitSummary(summary) {
  * @param {Array<{ work: Array<[string, number]> }>} runs newest first
  */
 function workColumns(runs) {
-	/** @type {string[]} */ const columns = [];
+	/** @type {Set<string>} */ const columns = new Set();
 	for (const run of runs) {
-		for (const [key] of run.work) if (!columns.includes(key)) columns.push(key);
+		for (const [key] of run.work) columns.add(key);
 	}
-	return columns;
+	return [...columns];
 }
 
 /**

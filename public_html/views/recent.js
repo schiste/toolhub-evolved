@@ -249,11 +249,11 @@ async function enrichRecentOwnersProgressively(names, signal, table, onOwner) {
 function sortRecentRows(rows, sort, dir) {
 	const collator = formats.titles;
 	const text = (/** @type {Activity} */ r, /** @type {keyof Activity} */ key) => String(r[key] || "").trim();
-	const ts = (/** @type {Activity} */ r) => new Date(r.timestamp || 0).getTime() || 0;
+	const updated = sort === "updated";
 	const direction = dir === "asc" ? 1 : -1;
 	/** @param {Activity} r */
 	const value = (r) => {
-		if (sort === "updated") return ts(r);
+		if (updated) return recentTitle(r);
 		if (sort === "type") return recentTypeLabel(String(r.content_type));
 		if (sort === "owner") return ownerFromRecentRow(r);
 		if (sort === "updated_by") return recentUpdatedBy(r);
@@ -261,12 +261,14 @@ function sortRecentRows(rows, sort, dir) {
 		if (sort === "review") return recentReviewLabel(recentReviewState(r));
 		return text(r, "content_title") || text(r, "content_id");
 	};
-	return [...rows].sort((a, b) => {
-		if (sort === "updated") {
-			return direction * (ts(a) - ts(b)) || collator.compare(recentTitle(a), recentTitle(b));
-		}
-		return direction * collator.compare(String(value(a)), String(value(b))) || ts(b) - ts(a);
-	});
+	return rows
+		.map((row) => ({ row, time: new Date(row.timestamp || 0).getTime() || 0, key: value(row) }))
+		.sort((a, b) =>
+			updated
+				? direction * (a.time - b.time) || collator.compare(a.key, b.key)
+				: direction * collator.compare(a.key, b.key) || b.time - a.time
+		)
+		.map(({ row }) => row);
 }
 /**
  * @param {{ show: string, status: string, sort: string, dir: string, q: string, owner: string, user: string }} state
@@ -480,13 +482,23 @@ function recentRowsHTML(rows, state) {
 		`<tr><td class="recent-empty" colspan="8">${t("parity.noRecentChanges", "No recent changes.")}</td></tr>`
 	);
 }
-/** @param {HTMLElement} root @param {string} toolName @param {string} owner */
-function updateRecentOwnerCells(root, toolName, owner) {
-	for (const cell of $$("[data-recent-owner-tool]", root)) {
-		if (cell.getAttribute("data-recent-owner-tool") === toolName) {
-			cell.innerHTML = recentPersonLink(owner, { crawlerActors: true });
+/**
+ * A tool may have several revisions, including rows hidden by an owner filter.
+ * @param {string[]} names
+ * @param {Activity[]} rows
+ * @param {HTMLElement | null} table
+ */
+function indexRecentOwners(names, rows, table) {
+	/** @type {Map<string, {rows: Activity[], cells: HTMLElement[]}>} */
+	const index = new Map();
+	for (const name of names) index.set(name, { rows: [], cells: [] });
+	for (const row of rows) index.get(recentToolName(row))?.rows.push(row);
+	if (table) {
+		for (const cell of $$("[data-recent-owner-tool]", table)) {
+			index.get(cell.getAttribute("data-recent-owner-tool") || "")?.cells.push(cell);
 		}
 	}
+	return index;
 }
 /** @param {{ sort: string, q: string, owner: string }} state */
 function ownerSensitiveRecentState(state) {
@@ -607,11 +619,12 @@ export async function viewRecent() {
 			const ownerNames = missingOwnerNames(merged);
 			if (table && ownerNames.length > 0) {
 				const signal = routeSignal();
+				const targets = indexRecentOwners(ownerNames, merged, needsOwnerRerender ? null : table);
 				enrichRecentOwnersProgressively(ownerNames, signal, table, (name, owner) => {
-					for (const row of merged) {
-						if (recentToolName(row) === name) row._recentOwner = owner;
-					}
-					if (!needsOwnerRerender) updateRecentOwnerCells(table, name, owner);
+					const group = targets.get(name);
+					if (!group) return;
+					for (const row of group.rows) row._recentOwner = owner;
+					for (const cell of group.cells) cell.innerHTML = recentPersonLink(owner, { crawlerActors: true });
 				})
 					.then(() => {
 						if (!signal.aborted && needsOwnerRerender) rerenderOwnerSensitiveRows();

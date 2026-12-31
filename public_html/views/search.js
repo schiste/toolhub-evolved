@@ -211,7 +211,10 @@ export async function viewSearch(signal) {
 		attachEvolvedSummaries(local)
 	]);
 	if (sort === "complete") {
-		results.sort((a, b) => completeness(b).filled - completeness(a).filled || a.title.localeCompare(b.title));
+		results = results
+			.map((tool) => ({ tool, filled: completeness(tool).filled }))
+			.sort((a, b) => b.filled - a.filled || a.tool.title.localeCompare(b.tool.title))
+			.map(({ tool }) => tool);
 	}
 	if (sort === "relevance") results = rankFitsFirst(results);
 	const total = Number(data.count) || 0;
