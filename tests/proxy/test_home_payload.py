@@ -12,7 +12,7 @@ from sqlalchemy import event
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "proxy"))
 
-from backend import api_cache, db, home_payload, tool_summaries  # noqa: E402
+from backend import api_cache, cache_json, db, home_payload, tool_summaries  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
@@ -198,12 +198,12 @@ def test_remembered_is_none_when_nothing_stored():
 
 
 def test_remember_then_remembered_round_trips():
-    home_payload._remember({"lists": []})
-    assert home_payload._remembered() == {"lists": []}
+    home_payload._remember(cache_json.prepare({"lists": []}))
+    assert home_payload._remembered().document() == {"lists": []}
 
 
 def test_remembered_is_none_once_expired():
-    home_payload._remember({"lists": []})
+    home_payload._remember(cache_json.prepare({"lists": []}))
     home_payload._CACHE["expires_at"] = home_payload.utcnow() - timedelta(seconds=1)
     assert home_payload._remembered() is None
 
@@ -264,7 +264,7 @@ def test_shared_passes_allow_stale_through_to_the_cache_read(monkeypatch):
 
 
 def test_payload_returns_the_remembered_copy_without_building(monkeypatch):
-    home_payload._remember({"lists": ["remembered"]})
+    home_payload._remember(cache_json.prepare({"lists": ["remembered"]}))
 
     def fail_build(_summaries_for):
         raise AssertionError("build should not run when a fresh per-worker copy exists")
@@ -283,7 +283,7 @@ def test_payload_uses_the_shared_cache_and_remembers_it(monkeypatch):
     result = home_payload.payload(lambda _names: None)
 
     assert result == {"lists": ["shared"]}
-    assert home_payload._remembered() == {"lists": ["shared"]}
+    assert home_payload._remembered().document() == {"lists": ["shared"]}
 
 
 def test_payload_builds_and_populates_both_caches_when_nothing_stored(monkeypatch):
@@ -293,7 +293,7 @@ def test_payload_builds_and_populates_both_caches_when_nothing_stored(monkeypatc
     result = home_payload.payload(lambda _names: None)
 
     assert result == composed
-    assert home_payload._remembered() == composed
+    assert home_payload._remembered().document() == composed
     home_payload._CACHE.clear()
     assert home_payload._shared() == composed
 
@@ -308,7 +308,7 @@ def test_payload_falls_back_to_stale_shared_copy_on_build_failure(monkeypatch):
     result = home_payload.payload(lambda _names: None)
 
     assert result == {"lists": ["stale"]}
-    assert home_payload._remembered() == {"lists": ["stale"]}
+    assert home_payload._remembered().document() == {"lists": ["stale"]}
 
 
 def test_payload_raises_when_build_fails_and_nothing_is_stale(monkeypatch):
@@ -324,7 +324,7 @@ def test_payload_raises_when_build_fails_and_nothing_is_stale(monkeypatch):
 
 
 def test_invalidate_clears_both_the_local_and_shared_caches():
-    home_payload._remember({"lists": []})
+    home_payload._remember(cache_json.prepare({"lists": []}))
     _put_shared({"lists": []})
 
     removed = home_payload.invalidate()

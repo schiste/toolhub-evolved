@@ -85,17 +85,17 @@ def test_terms_returns_empty_for_blank_signal_fields():
 
 
 def test_cosine_returns_zero_for_empty_vectors():
-    assert graph_payload._cosine({}, {"a:x": 1.0}) == 0.0
-    assert graph_payload._cosine({"a:x": 1.0}, {}) == 0.0
-    assert graph_payload._cosine({}, {}) == 0.0
+    assert graph_payload._cosine({}, {"a:x": 1.0}, 1.0, 1.0) == 0.0
+    assert graph_payload._cosine({"a:x": 1.0}, {}, 1.0, 1.0) == 0.0
+    assert graph_payload._cosine({}, {}, 1.0, 1.0) == 0.0
 
 
 def test_cosine_returns_zero_for_disjoint_nonempty_vectors():
-    assert graph_payload._cosine({"a:x": 1.0}, {"a:y": 1.0}) == 0.0
+    assert graph_payload._cosine({"a:x": 1.0}, {"a:y": 1.0}, 1.0, 1.0) == 0.0
 
 
 def test_cosine_returns_positive_for_overlapping_vectors():
-    assert graph_payload._cosine({"a:x": 1.0}, {"a:x": 1.0}) == pytest.approx(1.0)
+    assert graph_payload._cosine({"a:x": 1.0}, {"a:x": 1.0}, 1.0, 1.0) == pytest.approx(1.0)
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +128,7 @@ def test_sparse_knn_edges_matches_dense_edges_and_isolates_disjoint_nodes():
         "d": {"t:3": 1.0},  # shares no term with anyone -> no candidates, no edges
     }
 
-    sparse = graph_payload._sparse_knn_edges(names, vectors)
+    sparse = graph_payload._knn_edges(names, vectors, sparse=True)
     dense = graph_payload._knn_edges(names, vectors)
 
     assert sparse == dense
@@ -330,3 +330,21 @@ def test_graph_query_defaults_for_structured_inputs_and_preserves_numeric_string
     assert graph_payload._normalize_group_by(["similarity"]) == "similarity"
     for limit in graph_payload.GRAPH_NODE_LIMITS:
         assert graph_payload._normalize_limit(str(limit)) == limit
+
+
+def test_neighbors_reuse_norms_and_skip_disjoint_candidates(monkeypatch):
+    from unittest.mock import patch
+
+    vectors = {f"x{i}": {"x": 1.0} for i in range(7)}
+    vectors.update({"other": {"y": 2.0}, "zero": {"x": 0.0}, "empty": {}})
+    names = list(reversed(vectors))
+    with patch.object(graph_payload.math, "sqrt", wraps=graph_payload.math.sqrt) as sqrt:
+        with patch.object(graph_payload, "_cosine", wraps=graph_payload._cosine) as score:
+            dense = graph_payload._knn_edges(names, vectors)
+    assert sqrt.call_count == len(names)
+    assert score.call_count == 8 * 7
+    assert dense == [{"source": f"x{i}", "target": f"x{j}", "weight": 1.0} for i in range(4) for j in range(i + 1, 7)]
+    monkeypatch.setattr(graph_payload, "SPARSE_CANDIDATE_LIMIT", 1)
+    assert graph_payload._knn_edges(names, vectors, sparse=True) == [
+        {"source": "x0", "target": f"x{i}", "weight": 1.0} for i in range(1, 7)
+    ]

@@ -1,7 +1,32 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Decode persisted JSON at the boundary between the cache and its readers."""
 
+import hashlib
+import json
+from typing import NamedTuple
+
 from backend import json_boundary
+
+
+class PreparedJSON(NamedTuple):
+    """Immutable public representation, independent of request headers or session."""
+
+    body: bytes
+    etag: str
+
+    def document(self) -> dict[str, object]:
+        """Return a private copy for callers that require the original mapping."""
+        value = decode(self.body)
+        if not isinstance(value, dict):
+            message = "Expected a JSON object"
+            raise TypeError(message)
+        return value
+
+
+def prepare(payload: dict[str, object]) -> PreparedJSON:
+    """Encode and validate public responses once per cache fill."""
+    body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return PreparedJSON(body, f'"{hashlib.sha256(body).hexdigest()}"')
 
 
 def decode(raw: str | bytes) -> object:

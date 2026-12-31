@@ -18,7 +18,6 @@ No request-time network access is permitted here.
 
 from __future__ import annotations
 
-import json
 from datetime import timedelta
 from itertools import islice
 from threading import Lock
@@ -37,7 +36,7 @@ if TYPE_CHECKING:
 
 class _MemoryCache(TypedDict, total=False):
     expires_at: datetime
-    payload: dict[str, object]
+    payload: cache_json.PreparedJSON
 
 
 # Bump when the payload shape changes, so old cached rows are ignored rather
@@ -76,12 +75,12 @@ def _results(payload: object) -> list[dict[str, object]]:
 
 def _tool_names(tools: list[dict[str, object]]) -> list[str]:
     """Return the distinct tool names in a list of tool records, in order."""
-    seen: list[str] = []
+    seen: dict[str, None] = {}
     for tool in tools:
         name = str(tool.get("name") or "").strip()
-        if name and name not in seen:
-            seen.append(name)
-    return seen
+        if name:
+            seen[name] = None
+    return list(seen)
 
 
 def _listed_tools(row: dict[str, object]) -> list[dict[str, object]]:
@@ -156,14 +155,14 @@ def build(summaries_for: Callable[[list[str]], SummaryRead]) -> dict[str, object
     }
 
 
-def _remember(payload: dict[str, object]) -> None:
+def _remember(payload: cache_json.PreparedJSON) -> None:
     """Keep a short-lived per-worker copy in front of the shared cache."""
     with _CACHE_LOCK:
         _CACHE["payload"] = payload
         _CACHE["expires_at"] = utcnow() + timedelta(seconds=HOME_MEMORY_FRESH_SECONDS)
 
 
-def _remembered() -> dict[str, object] | None:
+def _remembered() -> cache_json.PreparedJSON | None:
     """Return the per-worker copy while it is fresh."""
     with _CACHE_LOCK:
         expires_at = _CACHE.get("expires_at")
@@ -186,14 +185,20 @@ def _shared(*, allow_stale: bool = False) -> dict[str, object] | None:
 
 
 def payload(summaries_for: Callable[[list[str]], SummaryRead]) -> dict[str, object]:
+    """Return the landing page as an independent mapping."""
+    return prepared(summaries_for).document()
+
+
+def prepared(summaries_for: Callable[[list[str]], SummaryRead]) -> cache_json.PreparedJSON:
     """Return the landing-page payload, composing it only when nothing is cached."""
     remembered = _remembered()
     if remembered is not None:
         return remembered
     shared = _shared()
     if shared is not None:
-        _remember(shared)
-        return shared
+        encoded = cache_json.prepare(shared)
+        _remember(encoded)
+        return encoded
     try:
         composed = build(summaries_for)
     except Exception:
@@ -202,18 +207,19 @@ def payload(summaries_for: Callable[[list[str]], SummaryRead]) -> dict[str, obje
         # an error page, and the shared row is kept for exactly this.
         stale = _shared(allow_stale=True)
         if stale is not None:
-            _remember(stale)
-            return stale
+            encoded = cache_json.prepare(stale)
+            _remember(encoded)
+            return encoded
         raise
-    body = json.dumps(composed, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    encoded = cache_json.prepare(composed)
     api_cache.put_success(
         _cache_url(),
-        api_cache.CacheableResponse(status=200, content_type="application/json", body=body),
+        api_cache.CacheableResponse(status=200, content_type="application/json", body=encoded.body),
         fresh_seconds=HOME_FRESH_SECONDS,
         stale_if_error_seconds=HOME_STALE_SECONDS,
     )
-    _remember(composed)
-    return composed
+    _remember(encoded)
+    return encoded
 
 
 def invalidate() -> int:

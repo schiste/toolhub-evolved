@@ -3,12 +3,12 @@
 
 from __future__ import annotations
 
-import json
 import math
 import re
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from heapq import nsmallest
 from threading import Lock
 from typing import TYPE_CHECKING, TypedDict
 
@@ -38,7 +38,7 @@ class _Candidate(TypedDict):
 
 class _CacheEntry(TypedDict):
     expires_at: datetime
-    payload: dict[str, object]
+    payload: cache_json.PreparedJSON
 
 
 GRAPH_NODE_LIMITS = (250, 500, 1000, 2000, 4000)
@@ -183,15 +183,13 @@ def _vector(entries: list[tuple[str, str, float]], idf: dict[str, float]) -> dic
     return vector
 
 
-def _cosine(a: dict[str, float], b: dict[str, float]) -> float:
+def _cosine(a: dict[str, float], b: dict[str, float], a_norm: float, b_norm: float) -> float:
     if not a or not b:
         return 0.0
     smaller, larger = (a, b) if len(a) < len(b) else (b, a)
     dot = sum(value * larger.get(key, 0.0) for key, value in smaller.items())
     if dot <= 0:
         return 0.0
-    a_norm = math.sqrt(sum(value * value for value in a.values()))
-    b_norm = math.sqrt(sum(value * value for value in b.values()))
     return dot / (a_norm * b_norm) if a_norm and b_norm else 0.0
 
 
@@ -199,50 +197,42 @@ def _sorted_pair(a: str, b: str) -> tuple[str, str]:
     return (a, b) if a < b else (b, a)
 
 
-def _knn_edges(names: list[str], vectors: dict[str, dict[str, float]]) -> list[_Edge]:
-    edge_map: dict[tuple[str, str], float] = {}
-    for source in names:
-        scored: list[tuple[str, float]] = []
-        for target in names:
-            if target == source:
-                continue
-            weight = _cosine(vectors.get(source, {}), vectors.get(target, {}))
-            if weight > 0:
-                scored.append((target, weight))
-        scored.sort(key=lambda item: (-item[1], item[0]))
-        for target, weight in scored[:KNN_EDGES_PER_NODE]:
-            key = _sorted_pair(source, target)
-            edge_map[key] = max(edge_map.get(key, 0.0), weight)
-    return [
-        {"source": source, "target": target, "weight": round(weight, 4)}
-        for (source, target), weight in sorted(edge_map.items())
-    ]
+def _neighbors(source: str, terms: dict[str, float], inverted: dict[str, set[str]], *, sparse: bool) -> set[str]:
+    """Retain every dense overlap, even for very common terms."""
+    candidates: set[str] = set()
+    if not sparse:
+        for term in terms:
+            candidates.update(inverted[term])
+        candidates.discard(source)
+        return candidates
+    overlaps: Counter[str] = Counter()
+    for term in terms:
+        overlaps.update(inverted[term])
+    overlaps.pop(source, None)
+    return set(nsmallest(SPARSE_CANDIDATE_LIMIT, overlaps, key=lambda name: (-overlaps[name], name)))
 
 
-def _sparse_knn_edges(names: list[str], vectors: dict[str, dict[str, float]]) -> list[_Edge]:
-    """Build deterministic nearest-neighbor edges without an all-pairs scan."""
+def _knn_edges(names: list[str], vectors: dict[str, dict[str, float]], *, sparse: bool = False) -> list[_Edge]:
+    """Score only overlapping vectors, with deterministic directed tie breaks."""
     inverted: dict[str, set[str]] = defaultdict(set)
+    lengths: dict[str, float] = {}
     for name in names:
-        for term in vectors.get(name, {}):
+        vector = vectors.get(name, {})
+        lengths[name] = math.sqrt(sum(value * value for value in vector.values()))
+        for term in vector:
             inverted[term].add(name)
 
     edge_map: dict[tuple[str, str], float] = {}
     for source in names:
-        overlaps: Counter[str] = Counter()
-        for term in vectors.get(source, {}):
-            for target in inverted.get(term, set()):
-                if target != source:
-                    overlaps[target] += 1
-        candidates = [name for name, _count in sorted(overlaps.items(), key=lambda item: (-item[1], item[0]))]
-        scored = [
-            (target, _cosine(vectors.get(source, {}), vectors.get(target, {})))
-            for target in candidates[:SPARSE_CANDIDATE_LIMIT]
-        ]
-        scored = [(target, weight) for target, weight in scored if weight > 0]
-        scored.sort(key=lambda item: (-item[1], item[0]))
-        for target, weight in scored[:KNN_EDGES_PER_NODE]:
-            key = _sorted_pair(source, target)
-            edge_map[key] = max(edge_map.get(key, 0.0), weight)
+        vector = vectors.get(source, {})
+        candidates = _neighbors(source, vector, inverted, sparse=sparse)
+        scored = (
+            (-_cosine(vector, vectors[target], lengths[source], lengths[target]), target) for target in candidates
+        )
+        for negative, target in nsmallest(KNN_EDGES_PER_NODE, scored):
+            if negative < 0:
+                key = _sorted_pair(source, target)
+                edge_map[key] = max(edge_map.get(key, 0.0), -negative)
     return [
         {"source": source, "target": target, "weight": round(weight, 4)}
         for (source, target), weight in sorted(edge_map.items())
@@ -489,7 +479,7 @@ def build(*, limit: int = DEFAULT_NODE_LIMIT, group_by: str = "similarity") -> d
     term_sets = [{f"{kind}:{term}" for kind, term, _weight in item["entries"]} for item in candidates]
     idf = _idf(term_sets)
     vectors = {item["name"]: _vector(item["entries"], idf) for item in selected}
-    edges = _knn_edges(names, vectors) if len(selected) <= SPARSE_EDGE_NODE_LIMIT else _sparse_knn_edges(names, vectors)
+    edges = _knn_edges(names, vectors, sparse=len(selected) > SPARSE_EDGE_NODE_LIMIT)
     labels = _detect_communities(names, edges)
     node_communities, community_meta = _communities(selected, labels)
     node_groups, group_meta, group_values = _group_data(selected, group_by, node_communities, community_meta)
@@ -545,7 +535,7 @@ def _cache_url(limit: int, group_by: str) -> str:
     return f"https://toolhub-evolved.local/v1/graph/?limit={limit}&groupBy={group_by}&version={GRAPH_CACHE_VERSION}"
 
 
-def _remember(cache_key: str, graph: dict[str, object]) -> None:
+def _remember(cache_key: str, graph: cache_json.PreparedJSON) -> None:
     """Keep a short-lived per-worker L1 copy in front of the shared cache."""
     with _CACHE_LOCK:
         if cache_key not in _CACHE and len(_CACHE) >= GRAPH_CACHE_MAX_ENTRIES:
@@ -565,18 +555,18 @@ def _shared_payload(limit: int, group_by: str) -> tuple[dict[str, object], bool]
     return (graph, cached.stale) if graph is not None else None
 
 
-def _build_and_store(limit: int, group_by: str, cache_key: str) -> dict[str, object]:
+def _build_and_store(limit: int, group_by: str, cache_key: str) -> cache_json.PreparedJSON:
     """Build once, then publish the payload to both shared and worker caches."""
     graph = build(limit=limit, group_by=group_by)
-    body = json.dumps(graph, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    encoded = cache_json.prepare(graph)
     api_cache.put_success(
         _cache_url(limit, group_by),
-        api_cache.CacheableResponse(status=200, content_type="application/json", body=body),
+        api_cache.CacheableResponse(status=200, content_type="application/json", body=encoded.body),
         fresh_seconds=GRAPH_FRESH_SECONDS,
         stale_if_error_seconds=GRAPH_STALE_SECONDS,
     )
-    _remember(cache_key, graph)
-    return graph
+    _remember(cache_key, encoded)
+    return encoded
 
 
 def _refresh_worker(limit: int, group_by: str, cache_key: str) -> None:
@@ -602,6 +592,13 @@ def _queue_refresh(limit: int, group_by: str, cache_key: str) -> None:
 def payload(
     *, limit: str | float | None = DEFAULT_NODE_LIMIT, group_by: str | None = "similarity", force_refresh: bool = False
 ) -> dict[str, object]:
+    """Return an independent graph mapping for non-HTTP consumers."""
+    return prepared(limit=limit, group_by=group_by, force_refresh=force_refresh).document()
+
+
+def prepared(
+    *, limit: str | float | None = DEFAULT_NODE_LIMIT, group_by: str | None = "similarity", force_refresh: bool = False
+) -> cache_json.PreparedJSON:
     """Return an L1/shared cached graph, refreshing stale payloads asynchronously."""
     limit = _normalize_limit(limit)
     group_by = _normalize_group_by(group_by)
@@ -615,8 +612,9 @@ def payload(
         shared = _shared_payload(limit, group_by)
         if shared is not None:
             graph, stale = shared
-            _remember(cache_key, graph)
+            encoded = cache_json.prepare(graph)
+            _remember(cache_key, encoded)
             if stale:
                 _queue_refresh(limit, group_by, cache_key)
-            return graph
+            return encoded
     return _build_and_store(limit, group_by, cache_key)
