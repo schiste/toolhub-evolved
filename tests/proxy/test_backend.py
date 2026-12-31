@@ -38,6 +38,7 @@ from backend import (  # noqa: E402
     catalog_projection,
     db,
     github_issues,
+    cache_json,
     graph_payload,
     maintainer_index,
     people_index,
@@ -2773,9 +2774,9 @@ def test_graph_endpoint_passes_limit_and_grouping_parameters(client, monkeypatch
 
     def fake_payload(**kwargs):
         captured.update(kwargs)
-        return {"nodes": [], "edges": []}
+        return cache_json.prepare({"nodes": [], "edges": []})
 
-    monkeypatch.setattr(v1_api.graph_payload, "payload", fake_payload)
+    monkeypatch.setattr(v1_api.graph_payload, "prepared", fake_payload)
     response = client.get("/v1/graph/?limit=4000&groupBy=language")
 
     assert response.status_code == 200
@@ -3004,7 +3005,7 @@ def test_graph_payload_worker_cache_bounds_and_refresh_guards(client, monkeypatc
     graph_payload._CACHE.clear()
     for index in range(graph_payload.GRAPH_CACHE_MAX_ENTRIES):
         graph_payload._CACHE[str(index)] = {"payload": {}, "expires_at": utcnow()}
-    graph_payload._remember("new", {"nodes": [], "edges": []})
+    graph_payload._remember("new", cache_json.prepare({"nodes": [], "edges": []}))
     assert len(graph_payload._CACHE) == graph_payload.GRAPH_CACHE_MAX_ENTRIES
     assert "new" in graph_payload._CACHE
 
@@ -8641,3 +8642,34 @@ def test_malformed_historical_patch_does_not_break_echo_comparison(client):
         s.add(ToolOverlay(kind="edits", tool_name="broken", user_id=writer, patch=[]))
         s.flush()
         assert other_patches(s, reader, "edits") == {"broken": {}}
+
+
+@pytest.mark.parametrize("route", ["home", "graph"])
+def test_worker_hits_reuse_canonical_body_and_validator(client, monkeypatch, route):
+    import json
+    from hashlib import sha256
+    from unittest.mock import patch
+
+    module = v1_api.home_payload if route == "home" else graph_payload
+    data = {"z": "déjà", "lists": [], "nodes": [], "edges": []}
+    expected = json.dumps(data, sort_keys=True, separators=(",", ":")).encode()
+    etag = f'"{sha256(expected).hexdigest()}"'
+    monkeypatch.setattr(module, "_CACHE", {})
+    monkeypatch.setattr(module, "build", lambda *args, **kwargs: data)
+    monkeypatch.setattr(module.api_cache, "get", lambda *args, **kwargs: None)
+    with patch.object(cache_json, "prepare", wraps=cache_json.prepare) as encode:
+        path = f"/v1/{route}/"
+        first = client.get(path)
+        data["lists"].append("late edit")
+        hit = client.get(path)
+        unchanged = client.get(path, headers={"If-None-Match": etag})
+    assert first.data == hit.data == expected
+    assert first.headers["ETag"] == hit.headers["ETag"] == unchanged.headers["ETag"] == etag
+    assert unchanged.status_code == 304 and unchanged.data == b""
+    assert first.headers["Cache-Control"] == unchanged.headers["Cache-Control"]
+    assert encode.call_count == 1
+
+
+def test_prepared_document_rejects_non_object():
+    with pytest.raises(TypeError, match="JSON object"):
+        cache_json.PreparedJSON(b"[]", "test").document()

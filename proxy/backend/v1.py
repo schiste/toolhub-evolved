@@ -558,8 +558,8 @@ def v1_home() -> Response:
     summaries and the most-listed ordering could not start until the list and
     search reads returned. Composing here collapses that into one request.
     """
-    return common.public_json_response(
-        home_payload.payload(
+    return common.prepared_json_response(
+        home_payload.prepared(
             lambda names: tool_summaries.summaries_for(
                 names, common.build_local_tool_summary, view=tool_summaries.VIEW_CARD
             ),
@@ -570,8 +570,8 @@ def v1_home() -> Response:
 @v1_bp.route("/v1/graph/")
 def v1_graph() -> Response:
     """Return a cached global graph derived from the local canonical catalog."""
-    return common.public_json_response(
-        graph_payload.payload(
+    return common.prepared_json_response(
+        graph_payload.prepared(
             limit=request.args.get("limit"),
             group_by=request.args.get("groupBy"),
         )

@@ -7,8 +7,6 @@ They live here under public names instead, so the shared surface is stated
 rather than implied and nothing has to poke at another module's internals.
 """
 
-import hashlib
-import json
 import re
 from datetime import UTC, datetime
 from math import isfinite
@@ -24,6 +22,7 @@ from backend import (
     api_cache,
     author_repository,
     authz,
+    cache_json,
     canonical_tools,
     db,
     maintainer_index,
@@ -213,8 +212,12 @@ def clean_name(value: object) -> str | None:
 
 def public_json_response(payload: dict[str, object], *, max_age: int = PUBLIC_JSON_CACHE_SECONDS) -> Response:
     """Return cacheable JSON with an ETag validator for public local-data endpoints."""
-    body = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    etag = f'"{hashlib.sha256(body).hexdigest()}"'
+    return prepared_json_response(cache_json.prepare(payload), max_age=max_age)
+
+
+def prepared_json_response(prepared: cache_json.PreparedJSON, *, max_age: int = PUBLIC_JSON_CACHE_SECONDS) -> Response:
+    """Apply the request validator without encoding or hashing the payload again."""
+    body, etag = prepared
     headers = {
         "Cache-Control": f"public, max-age={max_age}, stale-if-error={PUBLIC_JSON_STALE_IF_ERROR_SECONDS}",
         "ETag": etag,
