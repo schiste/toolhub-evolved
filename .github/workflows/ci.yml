@@ -164,6 +164,11 @@ jobs:
               run: time python tools/check_resources.py
             - name: Check database reads in jobs
               run: time python -S tools/check_job_queries.py
+            - name: Check CPU costs in ranking and batch lookups
+              run: |
+                  time python -S tools/check_worker_cpu.py
+                  time python -S tools/check_graph_cpu.py
+                  time python -S tools/check_lookup_cpu.py
             - name: Check SQL and response projections
               run: time python -S tools/check_payloads.py
             - name: Check catalog and identity projections
