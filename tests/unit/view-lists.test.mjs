@@ -1530,6 +1530,7 @@ test("list overview and localized picker rows leave the detail index alone", asy
 	const rows = await searchListCandidates("map");
 	assert.deepEqual(rows, [{ name: "picker", title: "Carte", titleLanguage: "fr" }]);
 	assert.ok(new TextEncoder().encode(JSON.stringify({ lists, rows })).length < 256);
+	setServerUser("Tester");
 	demoStore.set(DEMO_KEYS.toolEdits, { picker: { title: "Local edit" } });
 	demoStore.set(DEMO_KEYS.toolAnnos, { picker: { titleLanguage: "de" } });
 	assert.deepEqual(await searchListCandidates("map"), [{ name: "picker", title: "Local edit", titleLanguage: "de" }]);

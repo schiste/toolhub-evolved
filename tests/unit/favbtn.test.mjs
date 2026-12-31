@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "vitest";
+import { setServerUser } from "../../public_html/lib/core/session.js";
+import { demoStore } from "../../public_html/lib/core/store.js";
 import { installStorage } from "./_storage-setup.mjs";
 import { syncFavButtons } from "../../public_html/lib/molecules/favbtn.js";
 import { favBtn } from "../../public_html/lib/organisms/save-controls.js";
@@ -9,13 +11,13 @@ import { icon } from "../../public_html/lib/atoms/icon.js";
 let store;
 beforeEach(() => {
 	store = installStorage();
+	setServerUser("Tester");
 });
 afterEach(() => {
 	store.clear();
+	setServerUser(null);
 	document.body.innerHTML = "";
 });
-
-const FAV_KEY = "thdemo:favorites";
 
 // Reading innerHTML re-serializes self-closing tags (<path/> => <path></path>),
 // so compare the live node's innerHTML against the same string passed through the
@@ -48,7 +50,7 @@ test("favBtn() off state with extra cls", () => {
 });
 
 test("favBtn() on state (favorited)", () => {
-	store.setItem(FAV_KEY, JSON.stringify(["mytool"]));
+	demoStore.set("favorites", ["mytool"]);
 	assert.equal(
 		favBtn("mytool"),
 		`<button class="favbtn is-on" type="button" data-fav="mytool" aria-pressed="true" aria-label="Remove from favorites"><span class="favbtn__ic" aria-hidden="true">${icon("star")}</span></button>`
@@ -56,7 +58,7 @@ test("favBtn() on state (favorited)", () => {
 });
 
 test("favBtn() on state with label", () => {
-	store.setItem(FAV_KEY, JSON.stringify(["mytool"]));
+	demoStore.set("favorites", ["mytool"]);
 	assert.equal(
 		favBtn("mytool", { label: true }),
 		`<button class="favbtn is-on" type="button" data-fav="mytool" aria-pressed="true" aria-label="Remove from favorites"><span class="favbtn__ic" aria-hidden="true">${icon("star")}</span><span class="favbtn__t">Saved</span></button>`

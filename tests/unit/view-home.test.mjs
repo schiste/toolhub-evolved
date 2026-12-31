@@ -1649,7 +1649,7 @@ test("the landing page still renders per-section when the composed endpoint is u
 test("failed refresh preserves usable owned tools even on a second home render", async () => {
 	setServerUser("Stale Ada");
 	h.apiGet.mockResolvedValue({});
-	const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 600000);
+	const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() - 60000);
 	personalToolsCacheSet("Stale Ada", [rawTool("owned-stale")]);
 	clock.mockRestore();
 	h.backendGetJson.mockImplementation(async (path) => (path === "/v1/me/tools/" ? null : { results: {} }));
@@ -1666,6 +1666,7 @@ test("failed refresh preserves usable owned tools even on a second home render",
 });
 
 test("personal panels distinguish an empty success from a failed read", async () => {
+	setServerUser("Ada");
 	const { ownToolsForHome } = await import("../../public_html/lib/core/home-data.js");
 	h.backendGetJson.mockResolvedValueOnce({ verified: [], possible: [] }).mockResolvedValueOnce(null);
 	assert.deepEqual(await ownToolsForHome(), { status: "ready", tools: [] });

@@ -62,9 +62,9 @@ it("uses one account snapshot per visible page and focuses the first new title",
 	expect(get(".signal--fit")).toBeTruthy();
 	const hits = (key) => reads.mock.calls.filter(([name]) => name === key).length;
 	expect(hits("toolhub-context")).toBe(1);
-	expect(hits("thdemo:favorites")).toBe(1);
+	expect(hits("thdemo:v2:Tester:favorites")).toBe(1);
 	setUserContext(null);
-	demoStore.set(DEMO_KEYS.favorites, [names[48]]);
+	localStorage.setItem("thdemo:v2:Tester:favorites", JSON.stringify({ value: [names[48]] }));
 	get("[data-grid-next]").click();
 	expect(cards()).toEqual(names.slice(48, 96));
 	expect(document.activeElement.getAttribute("href")).toBe("/tools/test-48");
@@ -72,14 +72,16 @@ it("uses one account snapshot per visible page and focuses the first new title",
 	expect(get(".signal--fit")).toBeNull();
 	expect(get(".tcard__authors summary")).toBeTruthy();
 	expect(hits("toolhub-context")).toBe(2);
-	expect(hits("thdemo:favorites")).toBe(2);
+	expect(hits("thdemo:v2:Tester:favorites")).toBe(2);
 	setServerUser(null);
+	// Retirement reads each collection once to retain unacknowledged changes.
+	const retired = hits("thdemo:v2:Tester:favorites");
 	get("[data-grid-next]").click();
 	expect(cards()).toEqual(names.slice(96));
 	expect(get("[role=status]").textContent).toBe("Showing 97–101 of 101");
 	expect(get("[data-grid-next]").disabled).toBe(true);
 	expect(get("[data-fav]")).toBeNull();
-	expect(hits("thdemo:favorites")).toBe(2);
+	expect(hits("thdemo:v2:Tester:favorites")).toBe(retired);
 	expect(render.mock.calls.map(([batch]) => batch.length)).toEqual([48, 48, 5]);
 });
 
@@ -134,6 +136,7 @@ it("pages complete featured, saved and public list results and preserves list li
 		get("[data-grid-next]").click();
 		expect(cards()).toEqual(names.slice(96));
 	}
+	setServerUser("Tester");
 	demoStore.set(
 		DEMO_KEYS.lists,
 		rows.map(({ name, title }) => ({ id: name, title, tools: [] }))
