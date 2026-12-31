@@ -1117,7 +1117,7 @@ test("apiGet receives exact params (unfiltered)", async () => {
 	const lists = calls.find((c) => c[0] === "/lists/");
 	assert.deepEqual(lists[1], { featured: "true", page_size: "6" });
 	const recent = calls.find((c) => c[0] === "/search/tools/");
-	assert.equal(String(recent[1]), "ordering=-modified_date&page_size=5");
+	assert.equal(String(recent[1]), "ordering=-modified_date&page_size=5&include_facets=false&view=card");
 	// unfiltered → no extra filtered tool fetch
 	assert.equal(calls.filter((c) => c[0] === "/search/tools/").length, 1);
 });
@@ -1134,8 +1134,14 @@ test("apiGet receives exact params (filtered)", async () => {
 	const lists = calls.find((c) => c[0] === "/lists/");
 	assert.deepEqual(lists[1], { featured: "true", page_size: "30" });
 	const searches = new Set(calls.filter((c) => c[0] === "/search/tools/").map((c) => c[1]));
-	assert.ok(searches.has("audiences__term=editor&wiki__term=wikidata.org&ordering=-modified_date&page_size=5"));
-	assert.ok(searches.has("audiences__term=editor&wiki__term=wikidata.org&page_size=24"));
+	assert.ok(
+		searches.has(
+			"audiences__term=editor&wiki__term=wikidata.org&ordering=-modified_date&page_size=5&include_facets=false&view=card"
+		)
+	);
+	assert.ok(
+		searches.has("audiences__term=editor&wiki__term=wikidata.org&page_size=24&include_facets=false&view=card")
+	);
 });
 
 test("all sources resolve empty → the empty page renders (genuinely no data, not an outage)", async () => {
@@ -1241,6 +1247,24 @@ test("slice limits: featured/most-listed cap at 8, lists cap at 6", async () => 
 	assert.equal((featuredGrid.match(/<article class="tcard/g) || []).length, 8);
 	assert.equal((mostListed.match(/<article class="tcard/g) || []).length, 8);
 	assert.equal((listGrid.match(/<a class="lcard"/g) || []).length, 6);
+});
+
+test("home requests only the distinct cards displayed across both ranked grids", async () => {
+	const tools = Array.from({ length: 24 }, (_, index) => rawTool(`grid-${index}`, { title: String(200 - index) }));
+	const recent = rawTool("recent-link");
+	const requests = [];
+	h.backendGetJson.mockImplementation(async (path) => {
+		if (path === "/v1/home/") return { lists: [{ id: 1, tools }], recentTools: [recent] };
+		requests.push(new URL(path, location.origin).searchParams);
+		return { results: {} };
+	});
+	const { html } = await home.viewHome();
+	assert.equal(requests.length, 1);
+	assert.equal(requests[0].get("view"), "card");
+	const displayed = Array.from(html.matchAll(/data-tool="(grid-\d+)"/g), ([, name]) => name);
+	assert.equal(new Set(displayed).size, 16);
+	assert.deepEqual(requests[0].get("names").split(","), displayed);
+	assert.ok(html.includes(">recent-link</div>"));
 });
 
 test("ui/home rejection leaves the global search field available", async () => {
@@ -1583,7 +1607,7 @@ test.each(["composed", "unfiltered", "filtered"])(
 			const ready = vi.fn();
 			const render = home.viewHome().then(ready);
 			await vi.advanceTimersByTimeAsync(0);
-			assert.deepEqual(requests, [`${featured.name},${recent.name}`]);
+			assert.deepEqual(requests, [featured.name]);
 			assert.equal(ready.mock.calls.length, 0);
 			await vi.advanceTimersByTimeAsync(250);
 			assert.equal(ready.mock.calls.length, 1);
@@ -1592,11 +1616,11 @@ test.each(["composed", "unfiltered", "filtered"])(
 			assert.ok(html.includes(`data-tool="${featured.name}"`));
 			assert.ok(html.includes(`>${recent.name}</div>`));
 			const summary = { health: { score: 85, grade: "good" } };
-			response.resolve({ results: { [featured.name]: summary, [recent.name]: summary } });
+			response.resolve({ results: { [featured.name]: summary } });
 			await vi.advanceTimersByTimeAsync(0);
 			assert.deepEqual(
 				refresh.mock.calls.map(([event]) => event.detail.names),
-				[[featured.name, recent.name]]
+				[[featured.name]]
 			);
 		} finally {
 			document.removeEventListener("toolhub:evolved-summaries-refresh", refresh);

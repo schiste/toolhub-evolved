@@ -66,16 +66,14 @@ export function viewIoViolations(file, source) {
 			});
 		}
 		if (["composedHomeModel", "homeSectionsModel", "enrichHomeTools"].includes(name)) {
-			const waits = new Map();
+			const waits = new Set();
 			walk(fn.body, (node, wait) => {
 				if (wait && node.type === "CallExpression" && node.callee.name === "attachEvolvedSummaries") {
-					waits.set(node.arguments[0]?.name, wait);
+					waits.add(wait);
 				}
 			});
-			const featured = waits.get("featured");
-			const recent = waits.get("recentTools");
-			if (featured && recent && featured !== recent) {
-				report(recent, "share one summary grace period across both home sections");
+			if (waits.size > 1) {
+				report([...waits][1], "share one summary grace period across both home sections");
 			}
 		}
 	}

@@ -15,6 +15,9 @@ it.each(["composedHomeModel", "homeSectionsModel", "enrichHomeTools"])(
 			expect.stringContaining("views.js:3 share one summary grace period")
 		]);
 		expect(check(name, `await Promise.all([await ${recent}, ${featured}]);`)).toHaveLength(1);
+		expect(
+			check(name, "await attachEvolvedSummaries(featuredRanked); await attachEvolvedSummaries(mostListedRanked);")
+		).toHaveLength(1);
 		expect(check(name, `await sections(); await Promise.all([${featured}, ${recent}]);`)).toEqual([]);
 		expect(check(name, "await sections(); await attachEvolvedSummaries([...featured, ...recentTools]);")).toEqual(
 			[]

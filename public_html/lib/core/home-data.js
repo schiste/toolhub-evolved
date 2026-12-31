@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { cardSearchParams } from "./card-search.js";
 import { reportFailure } from "./failures.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
 import { apiGet, backendGetJson, cachedCanonicalTools, normalizeTool, normalizeList, paginate } from "./api.js";
@@ -87,8 +88,8 @@ export async function homeSections(filters) {
 	};
 	const [flists, recent, filteredToolsData] = await Promise.all([
 		apiGet("/lists/", listParams).catch(onFail),
-		apiGet("/search/tools/", recentParams).catch(onFail),
-		filtered ? apiGet("/search/tools/", toolParams).catch(onFail) : Promise.resolve(null)
+		apiGet("/search/tools/", cardSearchParams(recentParams)).catch(onFail),
+		filtered ? apiGet("/search/tools/", cardSearchParams(toolParams)).catch(onFail) : Promise.resolve(null)
 	]);
 	// Join the shared fallback before normalizing live records so fresh data
 	// wins in the tool index even when the cache responds last.

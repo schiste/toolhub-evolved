@@ -432,9 +432,9 @@ function renderHomeMain(model, state) {
 		: "";
 	return `${fallbackNote}
 		<div class="section-head"><h2>${t("home.featuredTools", "Featured tools")}</h2><a class="link" href="${featuredHref}">${t("home.viewAll", "View all")}</a></div>
-		${toolsGridHTML(model.featuredRanked.slice(0, 8), t("home.noToolsMatch", "No tools match this sentence."))}
+		${toolsGridHTML(model.featuredRanked, t("home.noToolsMatch", "No tools match this sentence."))}
 		<div class="section-head"><h2>${t("home.mostListed", "Most listed")}</h2><a class="link" href="${filtered ? searchHrefForState(state) : "/lists"}">${filtered ? t("home.viewAll", "View all") : t("home.viewLists", "View lists")}</a></div>
-		${toolsGridHTML(model.mostListedRanked.slice(0, 8), t("home.noListedToolsMatch", "No listed tools match this sentence."), (t, i) => toolCard(t, { rank: i + 1 }))}
+		${toolsGridHTML(model.mostListedRanked, t("home.noListedToolsMatch", "No listed tools match this sentence."), (t, i) => toolCard(t, { rank: i + 1 }))}
 		<div class="section-head"><h2>${t("home.curatedLists", "Curated lists")}</h2><a class="link" href="/lists">${t("home.viewAllLists", "View all lists")}</a></div>
 		${listsGridHTML(model.lists.slice(0, 6), t("home.noCuratedListsMatch", "No curated lists match this sentence."))}`;
 }
@@ -464,16 +464,16 @@ export async function viewFeaturedTools() {
 }
 
 /**
- * Share one summary grace period. The loader batches distinct names, then
- * attaches the results to each record, including tools in both sections.
+ * Rank all candidates using the initial endorsement cache. Only the two
+ * displayed grids use health scores. Recent links show names and dates.
  * @param {Tool[]} featured
- * @param {Tool[]} recentTools
  */
-function enrichHomeTools(featured, recentTools) {
-	return Promise.all([
-		attachEndorsements(featured, { defer: true }),
-		attachEvolvedSummaries([...featured, ...recentTools], { graceMs: EVOLVED_SUMMARY_GRACE_MS })
-	]);
+async function enrichHomeTools(featured) {
+	await attachEndorsements(featured, { defer: true });
+	const featuredRanked = rankFitsFirst(featured).slice(0, 8);
+	const mostListedRanked = rankFitsFirst(sortedByEndorsements(featured)).slice(0, 8);
+	await attachEvolvedSummaries([...featuredRanked, ...mostListedRanked], { graceMs: EVOLVED_SUMMARY_GRACE_MS });
+	return { featuredRanked, mostListedRanked };
 }
 
 /**
@@ -491,12 +491,10 @@ async function composedHomeModel() {
 	// Seed first so only missing summaries need a request.
 	seedEvolvedSummaries(data.summaries || {});
 	seedListMemberships(data.endorsements || {});
-	await enrichHomeTools(featured, recentTools);
-	const mostListed = sortedByEndorsements(featured);
+	const grids = await enrichHomeTools(featured);
 	return {
 		lists,
-		featuredRanked: rankFitsFirst(featured),
-		mostListedRanked: rankFitsFirst(mostListed),
+		...grids,
 		recentTools,
 		cacheFallback: false,
 		replica: data.replica
@@ -526,18 +524,16 @@ async function homeSectionsModel(state) {
 		if (featured.length === 0 && fallbackTools.length > 0) featured = fallbackTools.slice(0, 8);
 	}
 	if (recentTools.length === 0 && fallbackTools.length > 0) recentTools = fallbackTools.slice(0, 5);
-	await enrichHomeTools(featured, recentTools);
 	// Something failed AND nothing loaded → this is an outage, not an empty
 	// catalog. Rethrow so viewHome's caller (the router) shows the error page;
 	// the interactive refreshHome path catches this and shows its own notice.
 	if (failures > 0 && lists.length === 0 && featured.length === 0 && recentTools.length === 0) {
 		throw new Error("home: local catalog unavailable");
 	}
-	const mostListed = sortedByEndorsements(featured);
+	const grids = await enrichHomeTools(featured);
 	return {
 		lists,
-		featuredRanked: rankFitsFirst(featured),
-		mostListedRanked: rankFitsFirst(mostListed),
+		...grids,
 		recentTools,
 		cacheFallback: failures > 0 && fallbackTools.length > 0
 	};
