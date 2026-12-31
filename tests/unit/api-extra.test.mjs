@@ -880,18 +880,22 @@ test("normalizeTool reads a creation date from either spelling the catalog uses"
 	// Toolhub publishes `created_date`; the wiki lanes' toolinfo records use the
 	// same key, and a record already normalized once carries `created`.
 	assert.equal(
-		api.normalizeTool({ name: "a", created_date: "2019-03-04T11:00:00Z" }).created,
+		normalizer.normalizeTool({ name: "a", created_date: "2019-03-04T11:00:00Z" }).created,
 		"2019-03-04T11:00:00Z"
 	);
-	assert.equal(api.normalizeTool({ name: "b", created: "2007-03-11T12:00:00Z" }).created, "2007-03-11T12:00:00Z");
 	assert.equal(
-		api.normalizeTool({ name: "c", created_date: "2019-03-04T11:00:00Z", created: "1999-01-01T00:00:00Z" }).created,
+		normalizer.normalizeTool({ name: "b", created: "2007-03-11T12:00:00Z" }).created,
+		"2007-03-11T12:00:00Z"
+	);
+	assert.equal(
+		normalizer.normalizeTool({ name: "c", created_date: "2019-03-04T11:00:00Z", created: "1999-01-01T00:00:00Z" })
+			.created,
 		"2019-03-04T11:00:00Z"
 	);
 });
 
 test("normalizeTool fills compact defaults for a minimal record", () => {
-	const o = api.normalizeTool({ name: "min" });
+	const o = normalizer.normalizeTool({ name: "min" });
 	assert.equal(o.name, "min");
 	assert.equal(o.title, "min");
 	assert.equal(o.description, "");
@@ -924,16 +928,16 @@ test("normalizeTool fills compact defaults for a minimal record", () => {
 });
 
 test("normalizeTool normalizes a single (non-array) author", () => {
-	const str = api.normalizeTool({ name: "solo", author: "Solo Dev" });
+	const str = normalizer.normalizeTool({ name: "solo", author: "Solo Dev" });
 	assert.deepEqual(str.authorObjs, [{ name: "Solo Dev", url: null, wikiUsername: null, developerUsername: null }]);
-	const obj = api.normalizeTool({ name: "solo2", author: { name: "Obj Dev", url: "https://o.example" } });
+	const obj = normalizer.normalizeTool({ name: "solo2", author: { name: "Obj Dev", url: "https://o.example" } });
 	assert.deepEqual(obj.authorObjs, [
 		{ name: "Obj Dev", url: "https://o.example", wikiUsername: null, developerUsername: null }
 	]);
 });
 
 test("normalizeTool normalizes a heterogeneous author array via normalizeAuthorObj", () => {
-	const o = api.normalizeTool({
+	const o = normalizer.normalizeTool({
 		name: "auth",
 		author: [
 			"Ada",
@@ -998,7 +1002,7 @@ test("newToolBase builds a compact record with defaults or null for unknown name
 	// rec omits keywords so the default [] is used (and asserted).
 	session.setServerUser("Ada Lovelace");
 	demoStore.set(DEMO_KEYS.toolNew, { NT: { title: "New", description: "d", url: "u" } });
-	const o = api.newToolBase("NT");
+	const o = normalizer.newToolBase("NT");
 	assert.equal(o.name, "NT");
 	assert.equal(o.title, "New");
 	assert.equal(o.maintainer, "Ada Lovelace");
@@ -1012,8 +1016,8 @@ test("newToolBase builds a compact record with defaults or null for unknown name
 	}
 	// a rec value overrides the default.
 	demoStore.set(DEMO_KEYS.toolNew, { NT2: { title: "New2", description: "d", url: "u", keywords: ["k"] } });
-	assert.deepEqual(api.newToolBase("NT2").keywords, ["k"]);
-	assert.equal(api.newToolBase("absent"), null);
+	assert.deepEqual(normalizer.newToolBase("NT2").keywords, ["k"]);
+	assert.equal(normalizer.newToolBase("absent"), null);
 });
 
 test("newToolBase keeps multi-skill metadata available to the tool page", () => {
@@ -1029,7 +1033,7 @@ test("newToolBase keeps multi-skill metadata available to the tool page", () => 
 		}
 	});
 
-	const skillTool = api.newToolBase("SK");
+	const skillTool = normalizer.newToolBase("SK");
 
 	assert.deepEqual(skillTool.skillMetadata, [
 		{ name: "lookup", projects: ["enwiki"] },
@@ -1041,11 +1045,11 @@ test("newToolBase keeps multi-skill metadata available to the tool page", () => 
 test("normalizeTool applies the overlay even if legacy feature mode is disabled", () => {
 	demoStore.set(DEMO_KEYS.toolEdits, { OV: { description: "overlaid" } });
 	session.applyExp(false);
-	const compatOff = api.normalizeTool({ name: "OV", description: "orig" });
+	const compatOff = normalizer.normalizeTool({ name: "OV", description: "orig" });
 	assert.equal(compatOff.edited, true);
 	assert.equal(compatOff.description, "overlaid");
 	session.applyExp(true);
-	const on = api.normalizeTool({ name: "OV", description: "orig" });
+	const on = normalizer.normalizeTool({ name: "OV", description: "orig" });
 	assert.equal(on.edited, true);
 	assert.equal(on.description, "overlaid");
 	session.applyExp(false);
@@ -1404,14 +1408,14 @@ test("overlays cannot replace typed data with malformed values or inject inherit
 			validationErrors: {}
 		}
 	});
-	const result = api.normalizeTool({ name: "draft", keywords: ["ok"] });
+	const result = normalizer.normalizeTool({ name: "draft", keywords: ["ok"] });
 	assert.equal(result.description, "edited");
 	assert.deepEqual(result.keywords, ["ok"]);
 	assert.equal(result.experimental, false);
 	assert.equal(result.editViewerOwned, undefined);
 	assert.equal(result.editValidationErrors, undefined);
-	assert.equal(api.newToolBase("toString"), null);
-	const local = api.localToolBase("local", {
+	assert.equal(normalizer.newToolBase("toString"), null);
+	const local = normalizer.toolBatch().localToolBase("local", {
 		title: "Draft",
 		origin: "crawler",
 		authors: ["Ada"],
@@ -1464,14 +1468,14 @@ test("local and catalog tools preserve structured and optional metadata", () => 
 		reviewStatus: "open",
 		viewerOwned: false
 	};
-	const local = api.localToolBase("local-structured", rec);
+	const local = normalizer.toolBatch().localToolBase("local-structured", rec);
 	for (const [key, value] of Object.entries(rec)) assert.deepEqual(local[key], value, key);
 	assert.equal(local.status.level, "red");
 });
 
 test("normalizeTool narrows mixed toolinfo, preserves valid records and guards the index", () => {
 	const artifact = { name: "Skill", evolved: { artifact_id: "approved" }, description: "Original" };
-	const tool = api.normalizeTool({
+	const tool = normalizer.normalizeTool({
 		name: "mixed",
 		title: { en: 42 },
 		deprecated: "false",
@@ -1491,7 +1495,7 @@ test("normalizeTool narrows mixed toolinfo, preserves valid records and guards t
 	assert.deepEqual(tool.relatedArtifacts, [artifact]);
 	assert.deepEqual(tool.accountRelationships, [{ type: "author" }]);
 	assert.deepEqual(tool.relationshipPeople, []);
-	assert.throws(() => api.normalizeTool({ name: 42 }), TypeError);
+	assert.throws(() => normalizer.normalizeTool({ name: 42 }), TypeError);
 	assert.equal(api.INDEX["42"], undefined);
 	assert.deepEqual(
 		api.normalizeList({ id: "L", tools: [null, {}, { name: "t" }] }).tools.map((item) => item.name),

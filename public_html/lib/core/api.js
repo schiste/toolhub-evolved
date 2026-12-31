@@ -3,7 +3,7 @@ import { reportFailure, runTask } from "./failures.js";
 import { BackendError, WriteTimeoutError } from "./backend-errors.js";
 export { backendErrorMessage, backendErrorExplanation } from "./backend-errors.js";
 import { isJsonRecord, isJsonArray, parseJson } from "./json.js";
-import { INDEX, isNewTool, newToolBase, normalizeTool, readTool } from "./tool-normalizer.js";
+import { INDEX, isNewTool, newToolBase, normalizeTool, readTool, toolBatch } from "./tool-normalizer.js";
 import {
 	API_BASE,
 	API_PERSISTENT_MAX_AGE_MS,
@@ -29,7 +29,7 @@ import { markFrontendTiming, markFrontendTimingOnce } from "./diagnostics.js";
 import { signedIn } from "./session.js";
 import { publicApiCacheClear, publicApiCacheLoad, publicApiCacheSave, recentOwnerCacheDelete } from "./store.js";
 
-export { INDEX, isNewTool, localToolBase, newToolBase, normalizeList, normalizeTool } from "./tool-normalizer.js";
+export { INDEX, isNewTool, normalizeList } from "./tool-normalizer.js";
 
 export const READ_TIMEOUT_MS = 12_000;
 // Allow for multiple upstream operations (Toolhub's request timeout is 20s).
@@ -716,6 +716,7 @@ export function invalidateApiCacheForOfficialWrite(_method, path, body, data) {
 	}
 	return 0;
 }
+/** @template T @typedef {(item:Record<string,unknown>)=>T} PageMapper */
 /**
  * Page through a list endpoint, collecting results. Stops on error, missing
  * `next`, or an empty page.
@@ -731,7 +732,7 @@ export function invalidateApiCacheForOfficialWrite(_method, path, body, data) {
  * @overload
  * @param {string} path
  * @param {Record<string,string>} params
- * @param {{pageSize?:number,maxPages?:number,requireComplete?:boolean,map:(item:Record<string,unknown>)=>T}} options
+ * @param {{pageSize?:number,maxPages?:number,requireComplete?:boolean} & ({map:PageMapper<T>}|{createMapper:()=>PageMapper<T>})} options
  * @returns {Promise<T[]>}
  */
 /**
@@ -745,14 +746,14 @@ export function invalidateApiCacheForOfficialWrite(_method, path, body, data) {
  * @param {string} path
  * @param {Record<string, string>} [params]
  * @template [T=Record<string,unknown>]
- * @param {{ pageSize?: number, maxPages?: number, requireComplete?: boolean, map?: (item: Record<string,unknown>) => T }} [options]
- *   `map` (optional) transforms each raw item.
+ * @param {{ pageSize?: number, maxPages?: number, requireComplete?: boolean, map?: PageMapper<T>, createMapper?: () => PageMapper<T> }} [options]
+ *   `map` transforms each item. Use `createMapper` for state scoped to a single page.
  * @returns {Promise<Array<Record<string,unknown>|T>>}
  */
 export async function paginate(
 	path,
 	params = {},
-	{ pageSize = 100, maxPages = 10, requireComplete = false, map } = {}
+	{ pageSize = 100, maxPages = 10, requireComplete = false, map, createMapper } = {}
 ) {
 	/** @param {number} page */
 	const fetchPage = (page) =>
@@ -763,7 +764,8 @@ export async function paginate(
 		});
 	/** @param {unknown[]} results @param {Array<Record<string,unknown>|T>} into */
 	const collect = (results, into) => {
-		for (const r of results) if (isJsonRecord(r)) into.push(map ? map(r) : r);
+		const transform = createMapper?.() ?? map;
+		for (const r of results) if (isJsonRecord(r)) into.push(transform ? transform(r) : r);
 	};
 
 	// A partial list is useful for browsing but cannot replace a complete cached index.
@@ -944,10 +946,11 @@ export async function cachedCanonicalTools(options = {}, generation = toolGenera
 	const data = await backendGetJson(`/v1/canonical/tools/?${params.toString()}`, signal);
 	signal?.throwIfAborted();
 	const rows = isJsonArray(data?.results) ? data.results : [];
+	const batch = toolBatch();
 	return rows
 		.map((row) => {
 			if (!isJsonRecord(row) || !isJsonRecord(row.record)) return null;
-			const tool = generation === toolGeneration ? normalizeTool(row.record) : readTool(row.record);
+			const tool = generation === toolGeneration ? batch.normalizeTool(row.record) : batch.readTool(row.record);
 			tool.canonicalRecord = row.record;
 			return tool;
 		})

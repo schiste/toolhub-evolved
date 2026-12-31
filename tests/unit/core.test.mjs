@@ -110,7 +110,7 @@ test("API scalar helpers preserve core data priority and empty semantics", () =>
 });
 
 test("normalizeTool maps live Toolhub schema into compact UI schema", () => {
-	const normalized = api.normalizeTool({
+	const normalized = normalizer.normalizeTool({
 		name: "toolforge-admin",
 		title: "",
 		description: "Admin interface",
@@ -188,7 +188,7 @@ test("normalizeTool maps live Toolhub schema into compact UI schema", () => {
 });
 
 test("normalizeTool preserves Toolhub record language for rendered text fields", () => {
-	const plain = api.normalizeTool({
+	const plain = normalizer.normalizeTool({
 		name: "outil",
 		title: "Outil",
 		description: "Description française",
@@ -199,7 +199,7 @@ test("normalizeTool preserves Toolhub record language for rendered text fields",
 	assert.equal(plain.descriptionLanguage, "fr");
 	assert.equal(plain.subtitleLanguage, "fr");
 
-	const mapped = api.normalizeTool({
+	const mapped = normalizer.normalizeTool({
 		name: "localized-map",
 		title: { fr: "Titre" },
 		description: { en: "English description", fr: "Description française" },
@@ -212,17 +212,17 @@ test("normalizeTool preserves Toolhub record language for rendered text fields",
 });
 
 test("normalizeTool derives status from the tool's own deprecated/experimental flags", () => {
-	const dep = api.normalizeTool({ name: "dep", deprecated: true });
+	const dep = normalizer.normalizeTool({ name: "dep", deprecated: true });
 	assert.deepEqual(dep.status, { level: "red", label: "Deprecated" });
 	// annotation-sourced deprecation flows through the same path
-	const annDep = api.normalizeTool({ name: "anndep", annotations: { deprecated: true } });
+	const annDep = normalizer.normalizeTool({ name: "anndep", annotations: { deprecated: true } });
 	assert.equal(annDep.status.level, "red");
-	const exp = api.normalizeTool({ name: "exp", experimental: true });
+	const exp = normalizer.normalizeTool({ name: "exp", experimental: true });
 	assert.deepEqual(exp.status, { level: "yellow", label: "Experimental" });
 });
 
 test("normalizeTool covers author and annotation fallbacks", () => {
-	const stringAuthor = api.normalizeTool({
+	const stringAuthor = normalizer.normalizeTool({
 		name: "string-author",
 		description: "",
 		author: "Ada Lovelace",
@@ -242,7 +242,7 @@ test("normalizeTool covers author and annotation fallbacks", () => {
 	assert.equal(stringAuthor.modified, "2026-04-01T00:00:00Z");
 	assert.equal(stringAuthor.origin, "manual");
 
-	const mixedAuthors = api.normalizeTool({
+	const mixedAuthors = normalizer.normalizeTool({
 		name: "mixed-authors",
 		author: ["Grace Hopper", { name: "Katherine Johnson" }],
 		created_by: { username: "fallback" },
@@ -252,10 +252,17 @@ test("normalizeTool covers author and annotation fallbacks", () => {
 	assert.equal(mixedAuthors.maintainer, "Grace Hopper");
 	assert.deepEqual(mixedAuthors.keywords, []);
 
-	const creator = api.normalizeTool({ name: "creator-author", author: "", created_by: { username: "creator" } });
+	const creator = normalizer.normalizeTool({
+		name: "creator-author",
+		author: "",
+		created_by: { username: "creator" }
+	});
 	assert.equal(creator.maintainer, "creator");
-	assert.deepEqual(api.normalizeTool({ name: "object-author", author: { name: "Object Author" } }).authors, []);
-	assert.equal(api.normalizeTool({ name: "anonymous" }).maintainer, "Unknown");
+	assert.deepEqual(
+		normalizer.normalizeTool({ name: "object-author", author: { name: "Object Author" } }).authors,
+		[]
+	);
+	assert.equal(normalizer.normalizeTool({ name: "anonymous" }).maintainer, "Unknown");
 });
 
 test("normalizeList normalizes embedded tools and title defaults", () => {

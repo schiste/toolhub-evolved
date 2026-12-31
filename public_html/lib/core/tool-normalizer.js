@@ -212,12 +212,18 @@ export function isNewTool(name) {
 	return Boolean(toolDraftRow(toolNewMap(), name));
 }
 
+/** @param {Tool} o */
+export function applyToolOverlay(o) {
+	return mergeDrafts(o, toolDraftRow(toolEditsMap(), o.name), toolDraftRow(toolAnnosMap(), o.name));
+}
+
 /**
  * @param {Tool} o
+ * @param {Record<string,unknown> | null} edit
+ * @param {Record<string,unknown> | null} annotation
  * @returns {Tool}
  */
-export function applyToolOverlay(o) {
-	const edit = toolDraftRow(toolEditsMap(), o.name);
+function mergeDrafts(o, edit, annotation) {
 	if (edit) {
 		const e = syncMeta(edit);
 		Object.assign(o, dataPatch(edit));
@@ -232,7 +238,6 @@ export function applyToolOverlay(o) {
 		o.editToolhubCode = e.toolhubCode;
 		o.editViewerOwned = e.viewerOwned;
 	}
-	const annotation = toolDraftRow(toolAnnosMap(), o.name);
 	if (annotation) {
 		const a = syncMeta(annotation);
 		Object.assign(o, dataPatch(annotation));
@@ -258,7 +263,7 @@ export function applyToolOverlay(o) {
  * @param {Record<string,unknown>} rec
  * @returns {Tool}
  */
-export function localToolBase(name, rec) {
+function localRecord(name, rec) {
 	const o = {
 		...baseTool({ name, origin: toolText(rec.origin) || "api" }),
 		maintainer: USER.name,
@@ -275,7 +280,12 @@ export function localToolBase(name, rec) {
 	};
 	o.status = statusOf(o);
 	INDEX[name] = o;
-	return applyToolOverlay(o);
+	return o;
+}
+
+/** @param {string} name @param {Record<string,unknown>} rec */
+function localToolBase(name, rec) {
+	return applyToolOverlay(localRecord(name, rec));
 }
 
 // Net-new submission from this browser's overlay cache.
@@ -522,16 +532,65 @@ function baseTool(t) {
 }
 
 /** @param {unknown} row @returns {Tool} */
-export function readTool(row) {
+function readBase(row) {
 	if (!namedTool(row)) throw new TypeError("Invalid tool identity");
-	return applyToolOverlay(baseTool(row));
+	return baseTool(row);
+}
+
+/** @param {Tool} tool */
+function indexTool(tool) {
+	INDEX[tool.name] = tool;
+	return tool;
+}
+
+/** @param {unknown} row @returns {Tool} */
+export function readTool(row) {
+	return applyToolOverlay(readBase(row));
 }
 
 /** @param {unknown} row @returns {Tool} */
 export function normalizeTool(row) {
-	const o = readTool(row);
-	INDEX[o.name] = o;
-	return o;
+	return indexTool(readTool(row));
+}
+
+/**
+ * Create after the last await and discard at the end of one synchronous
+ * pass. Empty pages read nothing. Copy only matching drafts so nested data
+ * stays independent when one tool occurs in multiple lists.
+ */
+export function toolBatch() {
+	/** @type {Record<string,unknown> | undefined} */
+	let edits;
+	/** @type {Record<string,unknown> | undefined} */
+	let annotations;
+	/** @param {Tool} tool */
+	function overlay(tool) {
+		edits ??= toolEditsMap();
+		annotations ??= toolAnnosMap();
+		const edit = toolDraftRow(edits, tool.name);
+		const annotation = toolDraftRow(annotations, tool.name);
+		return mergeDrafts(tool, edit && structuredClone(edit), annotation && structuredClone(annotation));
+	}
+	/** @param {unknown} row */
+	const read = (row) => overlay(readBase(row));
+	/** @param {unknown} row */
+	const normalize = (row) => indexTool(read(row));
+	/** @param {string} name @param {Record<string,unknown>} rec */
+	const local = (name, rec) => overlay(localRecord(name, rec));
+	return {
+		normalizeTool: normalize,
+		readTool: read,
+		/** @param {Record<string,unknown>} list */
+		normalizeList: (list) => buildList(list, normalize),
+		localToolBase: local,
+		newTools() {
+			const tools = [];
+			for (const [name, rec] of Object.entries(toolNewMap())) {
+				if (isJsonRecord(rec)) tools.push(local(name, rec));
+			}
+			return tools;
+		}
+	};
 }
 
 /** @param {Record<string,unknown>} list @param {number} toolCount */
@@ -551,8 +610,13 @@ export function listOverview(list) {
 
 /** @param {Record<string,unknown>} list @returns {ToolList} */
 export function normalizeList(list) {
+	return toolBatch().normalizeList(list);
+}
+
+/** @param {Record<string,unknown>} list @param {(row:unknown) => Tool} normalize @returns {ToolList} */
+function buildList(list, normalize) {
 	const tools = isJsonArray(list.tools)
-		? list.tools.filter((tool) => namedTool(tool)).map((tool) => normalizeTool(tool))
+		? list.tools.filter((tool) => namedTool(tool)).map((tool) => normalize(tool))
 		: [];
 	return { ...listMetadata(list, tools.length), tools, featured: Boolean(list.featured) };
 }
