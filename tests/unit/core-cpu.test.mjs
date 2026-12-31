@@ -146,21 +146,21 @@ test("after a changed title, deferred endorsements still apply all rows without 
 	assert.equal(same.mock.calls.length + later.mock.calls.length, 0);
 });
 
-const edits = "thdemo:toolEdits";
-const annotations = "thdemo:toolAnnos";
+const draftEditKey = "thdemo:toolEdits";
+const draftAnnotationKey = "thdemo:toolAnnos";
 function draftCounts() {
 	const reads = recordReads();
-	return () => [reads(edits), reads(annotations)];
+	return () => [reads(draftEditKey), reads(draftAnnotationKey)];
 }
 
 test("list drafts respect precedence and own keys, and duplicate tools keep independent nested values", () => {
 	const name = "__proto__";
 	localStorage.setItem(
-		edits,
+		draftEditKey,
 		JSON.stringify({ [name]: { title: "Edit", keywords: ["tag"], validationErrors: [{ code: 1 }] } })
 	);
 	localStorage.setItem(
-		annotations,
+		draftAnnotationKey,
 		JSON.stringify({ [name]: { title: "Annotation", deprecated: true, sponsor: [{ name: "One" }] } })
 	);
 	const counts = draftCounts();
@@ -191,11 +191,11 @@ test("home lists and recent tools share a snapshot, search and profile batches t
 	const home = await homeSnapshot();
 	assert.equal(home.recentTools.length, 144);
 	assert.deepEqual(counts(), [1, 1]);
-	localStorage.setItem(edits, JSON.stringify({ 0: { title: "Search" } }));
+	localStorage.setItem(draftEditKey, JSON.stringify({ 0: { title: "Search" } }));
 	const search = await searchToolCards(new URLSearchParams());
 	assert.equal(search.results[0].title, "Search");
 	assert.deepEqual(counts(), [2, 2]);
-	localStorage.setItem(edits, JSON.stringify({ 0: { title: "Profile" } }));
+	localStorage.setItem(draftEditKey, JSON.stringify({ 0: { title: "Profile" } }));
 	assert.equal(toolsForPerson({ tools: rows })[0].title, "Profile");
 	assert.deepEqual(counts(), [3, 3]);
 });
@@ -204,7 +204,7 @@ test("page mappers read the current drafts after each network boundary", async (
 	let page = 0;
 	vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
 		page++;
-		localStorage.setItem(edits, JSON.stringify({ entry: { title: String(page) } }));
+		localStorage.setItem(draftEditKey, JSON.stringify({ entry: { title: String(page) } }));
 		return {
 			ok: true,
 			json: async () => ({ next: page === 1 ? "next" : null, results: [{ name: "entry" }, { name: "entry" }] })
@@ -228,7 +228,7 @@ test("a retired canonical batch reads overlays without repopulating the index", 
 	const counts = draftCounts();
 	const pending = cachedCanonicalTools({ names: ["old"] });
 	clearApiCache();
-	localStorage.setItem(edits, JSON.stringify({ old: { title: "Edited" } }));
+	localStorage.setItem(draftEditKey, JSON.stringify({ old: { title: "Edited" } }));
 	const tools = await pending;
 	assert.deepEqual(
 		tools.map((tool) => tool.title),
@@ -242,13 +242,13 @@ test("local and new tools share drafts lazily and skip malformed entries", () =>
 	const reads = recordReads();
 	const batch = toolBatch();
 	assert.deepEqual(batch.normalizeList({ tools: [null, 3] }).tools, []);
-	assert.equal(reads(edits) + reads(annotations), 0);
+	assert.equal(reads(draftEditKey) + reads(draftAnnotationKey), 0);
 	localStorage.setItem(
 		"thdemo:toolNew",
 		JSON.stringify({ a: { title: "A" }, bad: null, wrong: [], b: { title: "B" } })
 	);
-	localStorage.setItem(edits, JSON.stringify({ a: { title: "Edited" } }));
-	localStorage.setItem(annotations, JSON.stringify({ b: { title: "Annotated" } }));
+	localStorage.setItem(draftEditKey, JSON.stringify({ a: { title: "Edited" } }));
+	localStorage.setItem(draftAnnotationKey, JSON.stringify({ b: { title: "Annotated" } }));
 	assert.equal(batch.localToolBase("a", { title: "Local" }).title, "Edited");
 	const created = batch.newTools();
 	assert.deepEqual(
@@ -257,7 +257,7 @@ test("local and new tools share drafts lazily and skip malformed entries", () =>
 	);
 	assert.equal(INDEX.a, created[0]);
 	assert.equal(INDEX.b, created[1]);
-	assert.deepEqual([reads(edits), reads(annotations), reads("thdemo:toolNew")], [1, 1, 1]);
+	assert.deepEqual([reads(draftEditKey), reads(draftAnnotationKey), reads("thdemo:toolNew")], [1, 1, 1]);
 });
 
 test("reordered endorsements with equivalent numeric IDs refresh the rows silently", async () => {

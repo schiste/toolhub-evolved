@@ -560,15 +560,15 @@ export function normalizeTool(row) {
  */
 export function toolBatch() {
 	/** @type {Record<string,unknown> | undefined} */
-	let edits;
+	let draftEdits;
 	/** @type {Record<string,unknown> | undefined} */
-	let annotations;
+	let draftAnnotations;
 	/** @param {Tool} tool */
 	function overlay(tool) {
-		edits ??= toolEditsMap();
-		annotations ??= toolAnnosMap();
-		const edit = toolDraftRow(edits, tool.name);
-		const annotation = toolDraftRow(annotations, tool.name);
+		draftEdits ??= toolEditsMap();
+		draftAnnotations ??= toolAnnosMap();
+		const edit = toolDraftRow(draftEdits, tool.name);
+		const annotation = toolDraftRow(draftAnnotations, tool.name);
 		return mergeDrafts(tool, edit && structuredClone(edit), annotation && structuredClone(annotation));
 	}
 	/** @param {unknown} row */
