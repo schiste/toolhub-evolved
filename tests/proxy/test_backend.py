@@ -2614,6 +2614,7 @@ def test_tool_summaries_endpoint_reuses_materialized_read_model(client, monkeypa
     assert calls == ["cached-tool"]  # the extra reads reuse the materialized row
     assert first_data["results"] == {}
     assert first_data["cacheMeta"]["cached-tool"]["status"] == "pending"
+    assert first.cache_control.max_age == 0
     assert second_data["cacheMeta"]["cached-tool"]["status"] == "hit"
     assert second_data["results"]["cached-tool"]["health"]["score"] == 77
     assert third.get_json()["cacheMeta"]["cached-tool"]["status"] == "hit"
@@ -2641,7 +2642,9 @@ def test_tool_summaries_endpoint_serves_stale_rows_and_queues_refresh(client, mo
     queued = []
     monkeypatch.setattr(tool_summaries, "queue_refresh", lambda names, _builder: queued.extend(names))
 
-    data = client.get("/v1/tools/summaries/?name=stale-tool").get_json()
+    response = client.get("/v1/tools/summaries/?name=stale-tool")
+    assert response.cache_control.max_age == 0
+    data = response.get_json()
 
     assert data["results"]["stale-tool"]["health"]["score"] == 42
     assert data["cacheMeta"]["stale-tool"]["status"] == "stale"

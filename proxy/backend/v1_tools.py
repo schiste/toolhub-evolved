@@ -320,6 +320,7 @@ def v1_tool_summaries() -> Response:
     if view not in tool_summaries.VIEWS:
         return common.deny(common.HTTP_BAD_REQUEST, "unknown summary view")
     read = tool_summaries.summaries_for(names, common.build_local_tool_summary, view=view)
+    incomplete = any(meta["status"] in {"pending", "stale"} for meta in read.cache_meta.values())
     return common.public_json_response(
         {
             "count": len(read.results),
@@ -335,7 +336,8 @@ def v1_tool_summaries() -> Response:
                     "and refreshed asynchronously."
                 ),
             },
-        }
+        },
+        max_age=0 if incomplete else common.PUBLIC_JSON_CACHE_SECONDS,
     )
 
 

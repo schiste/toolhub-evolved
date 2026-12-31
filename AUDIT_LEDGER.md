@@ -1444,3 +1444,39 @@ No change to paced revision, identity, gadget or registry requests, validated re
 - Above 100 cards, local pages limit mounted cards to 48. A 101-item test verifies 48, 48 and 5, focus, fresh account reads per page and signed-out behavior. Native controls keep server paging independent. The collection is still fetched and ranked in full and browser find covers the current page. These are operation counts, not field latency measurements.
 - Verification passed 1,852 JS tests, 46 build tests, 42 source and 16 packed Chromium tests, type checks, lint, dependency audit and bundle budgets. Reviewed draft ownership, stale renders and navigation. No public contract changes.
 - Graph review caught Python future imports linked to an unrelated JS test constant at tests/unit/core-cpu.test.mjs:150. Use specific draft names in the fixture and snapshot to prevent false cross-language references.
+
+## Audit #15 — Cache invalidation, stampedes and memory bounds
+
+### Phase A — Public server caches
+
+- proxy/backend/v1_facets.py:40,59–92 retains separate overlapping value prefixes by limit, returns mutable rows directly and duplicates simultaneous reads. Eleven fields times the sum of 1 through 500 can retain 1,377,750 row dictionaries per worker. Use one bounded prefix per canonical field, copy results and coordinate fills with monotonic expiry. Keep exact matches outside this cache.
+- proxy/backend/home_payload.py:194–230 locks individual memory accesses only. Simultaneous cold reads duplicate work and delayed builders can republish after invalidation. Serialize fills and invalidation for the single public key.
+- proxy/backend/graph_payload.py:540–543,575–620 coalesces stale background work only. Serialize cold work per normalized variant, preserve independent variants and cap the memory tier with least recently used eviction. Keep immutable bytes and independent decoded mappings.
+- proxy/backend/v1_tools.py:322–339 caches pending and stale summaries as fresh for five minutes. Revalidate incomplete reads immediately and retain normal validators and freshness for hits.
+- proxy/backend/v1_common.py:710–735 and api_cache.py:432–490 invalidate individual official reads but omit the dependent landing page. Invalidate composed reads after tool and list changes. Account-independent public catalog data uses a single upstream per deployment. Do not mix private responses into these caches.
+- Exclude fixed registries, bounded regex compilation, explicitly stale local replica reads in proxy/app.py:298–306 and immutable editions. The prewarm job is a single guarded writer in jobs.yaml:445–451 with expiry sweeps in proxy/cache_invalidation.py. No request-time upstream fallback.
+
+### Phase A — Browser findings pending detailed inventory
+
+- public_html/lib/core/store.js:29,366–400, serversync.js:199–257 and tool-normalizer.js:216–218,547–573 share browser data across identities. A mocked account switch exposed an old draft to a guest and merged favorites into a different account write. Isolate active state, quarantine unattributed data and guard late completions without discarding unsent edits.
+
+#### Browser inventory from local simulations and source review
+
+Paths are relative to public_html/lib/core unless specified. The browser probes used synthetic identities, deferred requests and mock storage.
+
+- store.js:29,366–400,492–507,626–641, session.js:69–96, serversync.js:186–257 and api.js:1053–1059. An omitted or failed collection can inherit previous data. A failed PUT followed by a pull can lose local work. Isolate by verified identity and reconcile only acknowledged versions against a valid baseline.
+- home-data.js:12–60,93–105, tool-search.js:75–80, list-catalog.js:22–24, author-index.js:37–42 and api.js:520,648–672,824–837,935–954. Old responses can restore account metadata or overwrite a fresh edit in the tool index. Check session and revision before publishing. Retire normalized snapshots in similarity.js:7–13,121–139 and graph.js:285–319.
+- signals.js:95–166,258–290 and api.js:771–816. A late crawl overwrites a newer membership snapshot and a truncated collection can appear complete. Guard publication and reject incomplete totals.
+- signals.js:345–426,455–523,610–665 and store.js:82–96. Card data extends the life of old full summaries. Older batches and delayed saves can replace newer seeds. A 501-name input launched 21 batches. Keep shape-specific deadlines and bound concurrency.
+- api.js:272–280,351–456,479–551,648–663,973–1013 and api-cache-policy.js:28–65,158–163. A 503 or no-store response can be reused. A 404 leaves old data behind. Hydration can evict the newest entry and a second tab can restore invalidated rows. Validate items separately, respect response directives and check revisions before saving.
+- store.js:34–49,101–144,157–188,214–239,312–323. Apply byte and item limits on read as well as write. Preserve locale, theme and unsent user records.
+- public_html/views/home.js:120–129,283–301,315–381,756–765 and views/account-settings.js:515–535. Personal cards contain draft overlays, survive deletion and can restore removed titles. A 30-second hit also misses favorite and summary changes. Persist only base data, discard obsolete caches and guard deferred work.
+- public_html/views/router.js:188–221 retains failed stylesheet promises. Retry on revisit. views/home.js:67–92,133–139 caches labels before main.js:543–570 installs translations. Resolve labels when rendering.
+- public_html/lib/organisms/source-analysis.js:60–61,556–594,646–652,679–697,776–790. A report map survives detach and replacing recent rows loses an active card. Scope reports to the current mount.
+
+### Phases B–D — Public server caches
+
+- The public, graph and facet checks flagged seven, three and four sites respectively before repair. Clean integrated checks took 0.21, 0.15 and 0.18 seconds. Tests include negative controls, expiry, failure recovery, independent keys, stale refresh, ten concurrent readers, mutable result isolation and delayed publication.
+- Graph cold reads, builds and writes each fell from ten to one in the ten-thread fixture. Per-worker locks cover 40 normalized variants and the memory tier retains eight. Facet reads now fetch up to 500 ranked values on a cold lookup. A sweep of limits 1 through 500 retained 500 rows per field instead of 125,250, with 5,500 across all eleven fields. Coverage has its own lock. Explicit refreshes and unrelated fields remain independent.
+- Concurrent landing page requests share one build per worker. Each read checks one small database revision before reusing bytes. List replacement, recent changes and official invalidation retire the composition in the same transaction. A late builder can write only its previous revision. A stale copy remains usable on build failure only within that revision. Pending and stale summary responses now request immediate revalidation. No API payload, route or database schema changes.
+- Verification passed 625 selected Python tests (25 existing skips), 311 tooling tests, five type-check groups, lint, formatting, duplicate detection and all 29 Python checks. Final targeted runs passed 51 facet and home cases and 33 home and policy cases, with full line and branch coverage of the final home modules. These runs overlap. Review covered same-key waits, lock ordering, late writes and failure propagation. Concurrent tests used SQLite and mocks. Different processes may still each fill a cold key. Facets are public snapshots with a 15-minute refresh limit. No live database or production timing claims.
