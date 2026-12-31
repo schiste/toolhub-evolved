@@ -4,6 +4,7 @@
 import json
 import sys
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -2594,3 +2595,79 @@ def test_toml_scanners_still_check_nested_values():
     source_analyzer._scan_pipfile(findings, source_analyzer.SourceFile("Pipfile", "packages = 42"))
     source_analyzer._scan_cargo_lock(findings, source_analyzer.SourceFile("Cargo.lock", "package = false"))
     assert findings == {}
+
+
+def test_manifest_index_keeps_first_substrings_and_original_line_boundaries():
+    content = (
+        "fallback\r\n"
+        "she sells shells\v"
+        "aababab\u2028"
+        "Upper\x85"
+        "lower\r"
+        + "x" * source_analyzer.MAX_LINE_CHARS + "beyond\n"
+        "he came later\n"
+    )
+    needles = [
+        "he", "she", "shell", "shells", "ell", "he", "aba", "bab", "ababa", "ababab",
+        "Upper", "upper", "lower", "beyond", "rl", "missing", "", "Upper\x85lower",
+    ]
+    expected = {name: source_analyzer._line_for_text(content, name) for name in needles}
+    assert source_analyzer._lines_for_texts(content, iter(needles)) == expected
+    assert expected["he"] == (2, "she sells shells")
+    assert expected["beyond"] == (6, "x" * source_analyzer.MAX_LINE_CHARS)
+    assert source_analyzer._lines_for_texts("", ["a", "b"]) == {"a": (1, ""), "b": (1, "")}
+    assert source_analyzer._lines_for_texts(content, []) == {}
+
+
+def test_package_lock_reads_lines_once_for_a_thousand_overlapping_anchors():
+    class CountingText(str):
+        splits = 0
+
+        def splitlines(self, *args, **kwargs):
+            self.splits += 1
+            return super().splitlines(*args, **kwargs)
+
+    packages = {f"node_modules/lib{i}": {"version": "1.0.0"} for i in reversed(range(1000))}
+    content = CountingText(json.dumps({"packages": packages}, indent=2))
+    findings = {}
+    source_analyzer._scan_package_lock(findings, source_analyzer.SourceFile("package-lock.json", content))
+    assert content.splits == 1
+    assert len(findings) == len(packages)
+    assert list(findings)[0] == ("dependencies", "npm:lib999")
+    # lib9 is a substring of lib999. The old search found the earlier line.
+    for name in ("lib9", "lib99", "lib999"):
+        evidence = findings["dependencies", f"npm:{name}"].evidence[0]
+        assert evidence["line"] == 3
+        assert evidence["excerpt"] == '"node_modules/lib999": {'
+
+
+def test_scope_scan_filters_first_then_matches_once_in_vocabulary_order(monkeypatch):
+    pattern = mock.Mock(wraps=source_analyzer._OAUTH_SCOPE_RE)
+    monkeypatch.setattr(source_analyzer, "_OAUTH_SCOPE_RE", pattern)
+    findings = {}
+    source_analyzer._scan_oauth_scopes(findings, "src/app.py", 1, "privateinfo delete")
+    line = "scopes: UPLOADFILE editpage EditPage basic sendemail foo_email édelete blockusers2"
+    source_analyzer._scan_oauth_scopes(findings, "src/app.py", 2, line)
+    pattern.findall.assert_called_once_with(line.lower())
+    assert [key for _, key in findings] == ["basic", "editpage", "sendemail", "uploadfile"]
+    assert all(len(item.evidence) == 1 and item.evidence[0]["line"] == 2 for item in findings.values())
+
+
+def test_project_requirements_keep_order_and_ignore_malformed_optional_groups():
+    content = (
+        '[project]\n'
+        'dependencies = ["requests>=2", "mwclient"]\n'
+        '[project.optional-dependencies]\n'
+        'bad = "ignored"\n'
+        'extra = ["requests==3", "pytest"]\n'
+    )
+    findings = {}
+    source_analyzer._scan_pyproject_toml(findings, source_analyzer.SourceFile("pyproject.toml", content))
+    assert [name for kind, name in findings if kind == "dependencies"] == [
+        "pypi:requests", "pypi:mwclient", "pypi:pytest"
+    ]
+    repeated = findings["dependencies", "pypi:requests"]
+    assert repeated.category == "runtime"
+    assert repeated.version_specs == {">=2", "==3"}
+    assert [row["line"] for row in repeated.evidence] == [2, 2]
+    assert findings["dependencies", "pypi:pytest"].category == "optional"

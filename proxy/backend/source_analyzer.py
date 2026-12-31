@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# cspell:ignore onwiki
+# cspell:ignore onwiki Corasick
 """Static source-code signals for Toolhub metadata suggestions.
 
 The analyzer is intentionally deterministic: every suggestion is backed by
@@ -13,7 +13,7 @@ import hashlib
 import re
 import sys
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import NotRequired, TypedDict, TypeVar
 
@@ -512,10 +512,85 @@ def _evidence(path: str, line_number: int, line: str, matched: str) -> _Evidence
 
 
 def _line_for_text(content: str, needle: str) -> tuple[int, str]:
-    for line_number, line in enumerate(content.splitlines() or [""], start=1):
+    lines = content.splitlines() or [""]
+    for line_number, line in enumerate(lines, start=1):
         if needle in line:
             return line_number, line[:MAX_LINE_CHARS]
-    return 1, (content.splitlines() or [""])[0][:MAX_LINE_CHARS]
+    return 1, lines[0][:MAX_LINE_CHARS]
+
+
+def _prefix_tree(anchors: Iterable[str]) -> tuple[list[dict[str, int]], dict[str, int]]:
+    """Assign a state to each distinct prefix, with zero for the empty prefix."""
+    edges: list[dict[str, int]] = [{}]
+    terminals: dict[str, int] = {}
+    for needle in anchors:
+        state = 0
+        for char in needle:
+            if char not in edges[state]:
+                edges[state][char] = len(edges)
+                edges.append({})
+            state = edges[state][char]
+        terminals[needle] = state
+    return edges, terminals
+
+
+def _first_lines(edges: list[dict[str, int]], lines: list[str]) -> list[int]:
+    """Visit prefix states line by line and propagate visits to shorter suffixes."""
+    suffix = [0] * len(edges)
+
+    def advance(state: int, char: str) -> int:
+        while state and char not in edges[state]:
+            state = suffix[state]
+        return edges[state].get(char, 0)
+
+    # Breadth first, so every shorter suffix already has a link.
+    order = list(edges[0].values())
+    for state in order:
+        for char, child in edges[state].items():
+            suffix[child] = advance(suffix[state], char)
+            order.append(child)
+
+    missing = len(lines)
+    first = [missing] * len(edges)
+    for index, line in enumerate(lines):
+        state = 0
+        for char in line:
+            state = advance(state, char)
+            if first[state] == missing:
+                first[state] = index
+    for state in reversed(order):
+        parent = suffix[state]
+        first[parent] = min(first[parent], first[state])
+
+    return first
+
+
+def _lines_for_texts(content: str, needles: Iterable[str]) -> dict[str, tuple[int, str]]:
+    """Locate a batch of literal manifest anchors, including overlapping substrings.
+
+    A prefix tree with suffix links (Aho-Corasick) reads the lines once. Record
+    only the earliest visit to each state, then propagate visits to its suffixes.
+    Even many overlapping matches on a long line need no list of occurrences.
+    """
+    anchors = dict.fromkeys(needles)
+    if not anchors:
+        return {}
+    if len(anchors) == 1:
+        anchor = next(iter(anchors))
+        return {anchor: _line_for_text(content, anchor)}
+
+    lines = content.splitlines() or [""]
+    if len(lines) == 1:
+        return dict.fromkeys(anchors, (1, lines[0][:MAX_LINE_CHARS]))
+
+    edges, terminals = _prefix_tree(anchors)
+    first = _first_lines(edges, lines)
+    missing = len(lines)
+    result = {}
+    for needle, state in terminals.items():
+        index = first[state] if state and first[state] != missing else 0
+        result[needle] = (index + 1, lines[index][:MAX_LINE_CHARS])
+    return result
 
 
 def _normalize_source_files(files: object, *, max_file_bytes: int = MAX_FILE_BYTES) -> list[SourceFile]:
@@ -725,11 +800,14 @@ def _scan_mapping_dependencies(  # noqa: PLR0913 - manifest source, ecosystem, a
 ) -> None:
     if not isinstance(mapping, dict):
         return
-    for name, spec in mapping.items():
-        clean_name = _clean_dependency_name(name)
-        if clean_name is None:
-            continue
-        line_number, line = _line_for_text(content, str(name))
+    entries = [
+        (str(name), clean, spec)
+        for name, spec in mapping.items()
+        if (clean := _clean_dependency_name(name)) is not None
+    ]
+    lines = _lines_for_texts(content, (raw for raw, _, _ in entries))
+    for raw, clean_name, spec in entries:
+        line_number, line = lines[raw]
         _put_dependency(
             findings,
             ecosystem=ecosystem,
@@ -839,37 +917,32 @@ def _scan_pyproject_toml(findings: dict[tuple[str, str], Finding], source_file: 
         return
     project = data.get("project")
     if isinstance(project, dict):
-        for requirement in project.get("dependencies") or []:
-            name = _requirement_name(str(requirement))
-            if name:
-                line_number, line = _line_for_text(source_file.content, name)
-                _put_dependency(
-                    findings,
-                    ecosystem="pypi",
-                    name=name,
-                    category="runtime",
-                    confidence=0.92,
-                    reason="Declared Python project dependency.",
-                    evidence=_evidence(source_file.path, line_number, line, name),
-                    version=_requirement_version(str(requirement)),
-                )
+        requirements = [(str(item), "runtime") for item in project.get("dependencies") or []]
         optional = project.get("optional-dependencies")
         if isinstance(optional, dict):
-            for requirements in optional.values():
-                for requirement in requirements if isinstance(requirements, list) else []:
-                    name = _requirement_name(str(requirement))
-                    if name:
-                        line_number, line = _line_for_text(source_file.content, name)
-                        _put_dependency(
-                            findings,
-                            ecosystem="pypi",
-                            name=name,
-                            category="optional",
-                            confidence=0.82,
-                            reason="Declared Python optional dependency.",
-                            evidence=_evidence(source_file.path, line_number, line, name),
-                            version=_requirement_version(str(requirement)),
-                        )
+            for group in optional.values():
+                if isinstance(group, list):
+                    requirements.extend((str(item), "optional") for item in group)
+        entries = [
+            (name, requirement, category)
+            for requirement, category in requirements
+            if (name := _requirement_name(requirement))
+        ]
+        lines = _lines_for_texts(source_file.content, (name for name, _, _ in entries))
+        for name, requirement, category in entries:
+            line_number, line = lines[name]
+            _put_dependency(
+                findings,
+                ecosystem="pypi",
+                name=name,
+                category=category,
+                confidence=0.92 if category == "runtime" else 0.82,
+                reason="Declared Python project dependency."
+                if category == "runtime"
+                else "Declared Python optional dependency.",
+                evidence=_evidence(source_file.path, line_number, line, name),
+                version=_requirement_version(requirement),
+            )
         _put_runtime(
             findings,
             runtime="python",
@@ -1048,12 +1121,16 @@ def _scan_package_lock(findings: dict[tuple[str, str], Finding], source_file: So
         return
     packages = data.get("packages")
     if isinstance(packages, dict):
-        for package_path in packages:
-            if not str(package_path).startswith("node_modules/"):
-                continue
-            name = str(package_path).removeprefix("node_modules/")
+        paths = [
+            path
+            for path in packages
+            if path.startswith("node_modules/") and _clean_dependency_name(path.removeprefix("node_modules/"))
+        ]
+        lines = _lines_for_texts(source_file.content, paths)
+        for package_path in paths:
+            name = package_path.removeprefix("node_modules/")
             entry = packages.get(package_path)
-            line_number, line = _line_for_text(source_file.content, str(package_path))
+            line_number, line = lines[package_path]
             _put_dependency(
                 findings,
                 ecosystem="npm",
@@ -1103,6 +1180,17 @@ def _scan_pipfile_lock(findings: dict[tuple[str, str], Finding], source_file: So
     )
 
 
+def _lock_entries(packages: object) -> list[tuple[str, object]]:
+    """Collect valid package names with their original version records, in order."""
+    if not isinstance(packages, list):
+        return []
+    return [
+        (name, package)
+        for package in packages
+        if isinstance(package, dict) and (name := _clean_dependency_name(package.get("name")))
+    ]
+
+
 def _scan_toml_lock_packages(
     findings: dict[tuple[str, str], Finding],
     source_file: SourceFile,
@@ -1115,14 +1203,10 @@ def _scan_toml_lock_packages(
         data = tomllib.loads(source_file.content)
     except tomllib.TOMLDecodeError:
         return
-    packages = data.get("package")
-    for package in packages if isinstance(packages, list) else []:
-        if not isinstance(package, dict):
-            continue
-        name = _clean_dependency_name(package.get("name"))
-        if name is None:
-            continue
-        line_number, line = _line_for_text(source_file.content, str(name))
+    entries = _lock_entries(data.get("package"))
+    lines = _lines_for_texts(source_file.content, (name for name, _ in entries))
+    for name, package in entries:
+        line_number, line = lines[name]
         _put_dependency(
             findings,
             ecosystem=ecosystem,
@@ -1148,25 +1232,24 @@ def _scan_composer_lock(findings: dict[tuple[str, str], Finding], source_file: S
     data = json_boundary.optional_object(source_file.content)
     if data is None:
         return
-    for section, category, confidence in (("packages", "locked", 0.86), ("packages-dev", "development", 0.72)):
-        packages = data.get(section)
-        for package in packages if isinstance(packages, list) else []:
-            if not isinstance(package, dict):
-                continue
-            name = _clean_dependency_name(package.get("name"))
-            if name is None:
-                continue
-            line_number, line = _line_for_text(source_file.content, str(name))
-            _put_dependency(
-                findings,
-                ecosystem="composer",
-                name=name,
-                category=category,
-                confidence=confidence,
-                reason="Locked Composer dependency.",
-                evidence=_evidence(source_file.path, line_number, line, name),
-                version=_mapping_version_spec(package),
-            )
+    entries = [
+        (name, package, category, confidence)
+        for section, category, confidence in (("packages", "locked", 0.86), ("packages-dev", "development", 0.72))
+        for name, package in _lock_entries(data.get(section))
+    ]
+    lines = _lines_for_texts(source_file.content, (name for name, _, _, _ in entries))
+    for name, package, category, confidence in entries:
+        line_number, line = lines[name]
+        _put_dependency(
+            findings,
+            ecosystem="composer",
+            name=name,
+            category=category,
+            confidence=confidence,
+            reason="Locked Composer dependency.",
+            evidence=_evidence(source_file.path, line_number, line, name),
+            version=_mapping_version_spec(package),
+        )
 
 
 def _scan_cargo_lock(findings: dict[tuple[str, str], Finding], source_file: SourceFile) -> None:
@@ -1781,12 +1864,15 @@ def _scan_gadget_declaration(
         )
 
 
+_OAUTH_SCOPE_RE = re.compile(r"\b(?:" + "|".join(map(re.escape, KNOWN_OAUTH_SCOPES)) + r")\b")
+
+
 def _scan_oauth_scopes(findings: dict[tuple[str, str], Finding], path: str, line_number: int, line: str) -> None:
     if not SCOPE_LINE_RE.search(line):
         return
-    lower = line.lower()
+    present = set(_OAUTH_SCOPE_RE.findall(line.lower()))
     for scope, (label, confidence) in KNOWN_OAUTH_SCOPES.items():
-        if re.search(rf"\b{re.escape(scope)}\b", lower):
+        if scope in present:
             _put(
                 findings,
                 kind="oauthScopes",
