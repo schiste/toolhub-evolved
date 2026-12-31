@@ -44,12 +44,16 @@
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Account and people reads under proxy/backend","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:hpvk6vdpvjfr2755tosx2shi4a","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Backend modules at ab76c8e","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:csi7m3pv3zow37gyzvfvojg3oe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser I/O at ab76c8e","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:z6lcxovpdsci6dh2azeaeupsni","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase A — Browser library under public_html/lib","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:aepnvr3xenkgfekw3c67p6kbj4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Browser under public_html","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:prxxglofdbdd4m3uh5egc5gmgq","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase A — Browser views under public_html/views","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:dndq5oze4zbay43z5m64cwgfju","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Catalog request paths under proxy/backend","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:xwjifpbqvrqyhdevcfrcvwnlkq","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Job entry points at ab76c8e","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:psc7nmccegva2dnvhyiqjjfdye","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and target interfaces at 6f50bc4","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:2i5hjmyzdobrwcfs34wej34niy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest and transition design at c338a25","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:iufekrt7tncfym65nqdqiarlsu","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Manifest at 7d2305c","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:qdw45uqtyzenblx5rweq6xjtqm","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase A — Request and job services under proxy/backend","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:yqbr3xe5l6lmeb5br6gof4ukoq","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phase A — Worker entry points under proxy","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:yetu7vxbikskxbvvev4ptwrec4","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — Worker history, digest, graph and migration reads at 9ad6b6e","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:6zt6kr5vplppn7dt6p3ghkcwwa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase A — findings and transaction design at 84f714a","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:4zd3rznx2pn5uqipggkapgpxia","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phase B and C progress · Python constants","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cqvjplnx27dmscnaeu6esflwuu","file":"AUDIT_LEDGER.md"}
@@ -72,6 +76,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Catalog, people and refresh reads","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:4e43eh42p6phwphfgm5r4adl2i","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Job queries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ol37davcvjhrx4mm5qx2qvdt3u","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Python resource owners","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:wgzruizhtmet43mi2it7ctm72m","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Phases B–D — Ranking, lookups and cached response work","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:5apjfdxz3duahhadwhhbhauyoe","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — Route lifetimes","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:turnuhd2qwjv4iftvkgsrdae6i","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — backend admission and settlement","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:tppomeyx5f3ktg5kr2trl3sbzy","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Phases B–D — browser actions and stale responses","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:i3baqy7pefgige4vl2zremyoxe","file":"AUDIT_LEDGER.md"}
@@ -100,6 +105,7 @@
 {"module":"AUDIT_LEDGER","symbol":"Wave 2 · #5 · Type safety and boundary validation","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:epl4yrlar2udtnphqgpxtbylue","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 2 — Trust and architectural boundaries","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:fucxorgmkndhpuzycjnwon7zza","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 3 — Domain correctness and concurrency","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:cva56h36vmylzbaswskjjdjjwe","file":"AUDIT_LEDGER.md"}
+{"module":"AUDIT_LEDGER","symbol":"Wave 4 — #10 CPU hot spots and render thrashing","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:lzuv7behevwz2shh4eyqpot6wa","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 4 — #3 Data fetching and sequential I/O","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:otlq7yzk6oqhptspwdccljrkrm","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 4 — #6 Over-fetching and payload size","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:ixiz6p72nagdjo6uv5u7tigssi","file":"AUDIT_LEDGER.md"}
 {"module":"AUDIT_LEDGER","symbol":"Wave 4 — Latency, CPU and memory","kind":"doc_section","node_id":"doc_section:schiste/toolhub-evolved:vg7rld2roxnmp4jc2mulrwgd3a","file":"AUDIT_LEDGER.md"}
