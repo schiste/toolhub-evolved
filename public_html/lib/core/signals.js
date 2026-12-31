@@ -5,8 +5,15 @@
 import { reportFailure, runTask } from "./failures.js";
 import { isJsonArray, isJsonRecord, parseJson } from "./json.js";
 import { backendGetJson, paginate } from "./api.js";
-import { toolSummaryCacheRead, toolSummaryCacheWrite } from "./store.js";
-import { memoizeAsync, hasValue } from "./util.js";
+import { onCacheReset } from "./cache-lifetime.js";
+import { saveDeviceValue } from "./device-storage.js";
+import {
+	toolSummaryCacheRead,
+	toolSummaryCacheWrite,
+	TOOL_SUMMARY_CACHE_KEY,
+	TOOL_SUMMARY_CACHE_TTL_MS
+} from "./store.js";
+import { hasValue } from "./util.js";
 
 /* ---- Listing completeness --------------------------------------------------
    What fraction of the toolinfo a maintainer could fill is actually filled.
@@ -48,15 +55,27 @@ const LIST_MEMBERSHIPS_FRESH_MS = 15 * 60 * 1000;
 const LIST_MEMBERSHIPS_STALE_MS = 24 * 60 * 60 * 1000;
 const LIST_MEMBERSHIPS_MAX_CHARS = 450000;
 
-/**
- * @returns {{ map: Map<string, Array<{ id: string, title: string }>>, ageMs: number } | null}
- */
+/** @typedef {Map<string, Array<{ id: string, title: string }>>} Memberships */
+/** @typedef {{ map: Memberships, ts: number }} MembershipSnapshot */
+/** @type {MembershipSnapshot | null | undefined} */
+let memberships;
+/** @type {{ts:number, result:Promise<Memberships>} | undefined} */
+let membershipRequest;
+let membershipGeneration = 0;
+
+/** @param {number} ts @param {number} now @param {number} ttl */
+function withinAge(ts, now, ttl) {
+	return ts <= now && now - ts <= ttl;
+}
+
+/** @returns {MembershipSnapshot | null} */
 function readMembershipCache() {
 	try {
-		const raw = parseJson(localStorage.getItem(LIST_MEMBERSHIPS_CACHE_KEY) || "null");
+		const text = localStorage.getItem(LIST_MEMBERSHIPS_CACHE_KEY);
+		if (!text || text.length > LIST_MEMBERSHIPS_MAX_CHARS) return null;
+		const raw = parseJson(text);
 		if (!isJsonRecord(raw) || typeof raw.ts !== "number" || !isJsonArray(raw.entries)) return null;
-		const ageMs = Date.now() - raw.ts;
-		if (ageMs < 0 || ageMs > LIST_MEMBERSHIPS_STALE_MS) return null;
+		if (!withinAge(raw.ts, Date.now(), LIST_MEMBERSHIPS_STALE_MS)) return null;
 		const map = new Map();
 		for (const entry of raw.entries) {
 			if (!isJsonArray(entry) || typeof entry[0] !== "string" || !isJsonArray(entry[1])) continue;
@@ -73,19 +92,28 @@ function readMembershipCache() {
 			}
 			map.set(entry[0], lists);
 		}
-		return { map, ageMs };
+		return { map, ts: raw.ts };
 	} catch {
 		reportFailure("membership-cache-read");
 		return null;
 	}
 }
 
-/** @param {Map<string, Array<{ id: string, title: string }>>} map */
-function writeMembershipCache(map) {
+function currentMemberships() {
+	if (memberships === undefined) memberships = readMembershipCache();
+	if (memberships && !withinAge(memberships.ts, Date.now(), LIST_MEMBERSHIPS_STALE_MS)) memberships = null;
+	return memberships;
+}
+
+/** @param {Memberships} map @param {number} ts */
+function publishMemberships(map, ts) {
+	memberships = { map, ts };
 	try {
-		const payload = JSON.stringify({ ts: Date.now(), entries: [...map.entries()] });
+		const payload = JSON.stringify({ ts, entries: [...map] });
 		if (payload.length <= LIST_MEMBERSHIPS_MAX_CHARS) {
-			localStorage.setItem(LIST_MEMBERSHIPS_CACHE_KEY, payload);
+			saveDeviceValue(LIST_MEMBERSHIPS_CACHE_KEY, payload);
+		} else {
+			localStorage.removeItem(LIST_MEMBERSHIPS_CACHE_KEY);
 		}
 	} catch {
 		reportFailure("membership-cache-write");
@@ -108,27 +136,16 @@ async function buildMemberships() {
 	}
 	return map;
 }
-// Returns Map<toolName, [{id,title}]>; memoized for the session. A stale
-// browser map is returned immediately while a background rebuild updates the
-// next page load, keeping derived badges non-blocking after deploys.
-/** @type {Map<string, Array<{ id: string, title: string }>> | null} */
-let resolvedMemberships = null;
-/** @param {Map<string, Array<{ id: string, title: string }>>} map */
-function rememberMemberships(map) {
-	resolvedMemberships = map;
-	return map;
-}
 /**
- * Prime the membership map from a payload the server already composed.
- *
- * The landing page used to derive this itself by crawling every page of
- * /api/lists/ — two requests that also gated the most-listed ordering.
  * @param {unknown} endorsements
- * @returns {void}
+ * @param {number} [ts] Time of the source response, including a cached home snapshot.
  */
-export function seedListMemberships(endorsements) {
+export function seedListMemberships(endorsements, ts = Date.now()) {
+	if (!isJsonRecord(endorsements) || !withinAge(ts, Date.now(), LIST_MEMBERSHIPS_STALE_MS)) return;
+	const cached = currentMemberships();
+	if (cached && ts < cached.ts) return;
 	const map = new Map();
-	for (const [name, lists] of Object.entries(isJsonRecord(endorsements) ? endorsements : {})) {
+	for (const [name, lists] of Object.entries(endorsements)) {
 		if (
 			name &&
 			isJsonArray(lists) &&
@@ -143,27 +160,35 @@ export function seedListMemberships(endorsements) {
 		}
 	}
 	if (map.size === 0) return;
-	writeMembershipCache(map);
-	// listMemberships() is memoized for the session, so the seed has to be what
-	// that memo resolves to — otherwise the deferred crawl still runs.
-	rememberMemberships(map);
+	if (membershipRequest && ts >= membershipRequest.ts) membershipRequest = undefined;
+	publishMemberships(map, ts);
 }
-export const listMemberships = memoizeAsync(async () => {
-	if (resolvedMemberships) return resolvedMemberships;
-	const cached = readMembershipCache();
-	if (cached) {
-		if (cached.ageMs > LIST_MEMBERSHIPS_FRESH_MS) {
-			runTask("membership-refresh", buildMemberships().then(writeMembershipCache), false);
-		}
-		return rememberMemberships(cached.map);
+
+// Reuse a single crawl. A newer seed or reset revokes its right to publish.
+// A failed crawl is retryable and does not replace a usable stale result.
+export function listMemberships() {
+	const cached = currentMemberships();
+	if (cached && withinAge(cached.ts, Date.now(), LIST_MEMBERSHIPS_FRESH_MS)) return Promise.resolve(cached.map);
+	if (!membershipRequest) {
+		const ts = Date.now();
+		const generation = membershipGeneration;
+		const request = buildMemberships()
+			.then((map) => {
+				if (membershipRequest?.result === request) publishMemberships(map, ts);
+			})
+			.catch(() => {
+				if (membershipRequest?.result === request) {
+					reportFailure(cached ? "membership-refresh" : "membership-read");
+				}
+			})
+			.then(() => {
+				if (membershipRequest?.result === request) membershipRequest = undefined;
+				return generation === membershipGeneration ? (currentMemberships()?.map ?? new Map()) : new Map();
+			});
+		membershipRequest = { ts, result: request };
 	}
-	const map = await buildMemberships().catch(() => {
-		reportFailure("membership-read");
-		return new Map();
-	});
-	if (map.size > 0) writeMembershipCache(map);
-	return rememberMemberships(map);
-});
+	return cached ? Promise.resolve(cached.map) : membershipRequest.result;
+}
 /**
  * @param {string} name
  * @param {Map<string, Array<{ id: string, title: string }>> | null} map
@@ -203,7 +228,7 @@ export function getUserContext() {
 export function setUserContext(ctx) {
 	try {
 		if (ctx && (ctx.wiki || ctx.role)) {
-			localStorage.setItem(CONTEXT_KEY, JSON.stringify({ wiki: ctx.wiki || "", role: ctx.role || "" }));
+			saveDeviceValue(CONTEXT_KEY, JSON.stringify({ wiki: ctx.wiki || "", role: ctx.role || "" }));
 		} else {
 			localStorage.removeItem(CONTEXT_KEY);
 		}
@@ -250,26 +275,31 @@ export function rankFitsFirst(tools, ctx = getUserContext()) {
 	for (const tool of rest) matches.push(tool);
 	return matches;
 }
-// Attach `.endorsement` to each tool from the (memoized) membership map.
+// Attach `.endorsement` to each tool from the current membership map.
 /**
  * @param {Tool[]} tools
  * @param {{ defer?: boolean }} [opts]
  */
 export async function attachEndorsements(tools, opts = {}) {
+	const generation = membershipGeneration;
 	if (opts.defer) {
-		const initial = resolvedMemberships || readMembershipCache()?.map || new Map();
+		const initial = currentMemberships()?.map ?? new Map();
 		for (const tool of tools) tool.endorsement = endorsementOf(tool.name, initial);
 		// A cold membership cache must never hold up a route. listMemberships()
 		// deduplicates the crawl; repaint only if a badge visible on this route
 		// actually changed. Unconditional events made each repaint request another
 		// repaint even though the memoized membership map was already current.
+		const ready = listMemberships();
 		runTask(
 			"endorsement-refresh",
-			listMemberships().then((fresh) => {
+			(membershipRequest?.result ?? ready).then(() => {
+				if (generation !== membershipGeneration) return;
+				const fresh = currentMemberships()?.map ?? new Map();
+				if (fresh === initial) return;
 				let changed = false;
 				for (const tool of tools) {
 					const after = endorsementOf(tool.name, fresh);
-					if (!changed && initial !== fresh) {
+					if (!changed) {
 						const before = initial.get(tool.name) || [];
 						changed =
 							before.length !== after.count ||
@@ -287,7 +317,9 @@ export async function attachEndorsements(tools, opts = {}) {
 		);
 		return tools;
 	}
-	const lm = await listMemberships();
+	await listMemberships();
+	if (generation !== membershipGeneration) return tools;
+	const lm = currentMemberships()?.map ?? null;
 	for (const t of tools) t.endorsement = endorsementOf(t.name, lm);
 	return tools;
 }
@@ -315,84 +347,100 @@ export const SUMMARY_VIEW_FULL = "full";
 export const EVOLVED_SUMMARY_CACHE_MAX = 250;
 const EVOLVED_SUMMARY_MISSING_MAX = 500;
 const EVOLVED_SUMMARY_PENDING_MAX = 500;
-/** @type {Map<string, { summary: Record<string,unknown>, ts: number, view: string }>} */
+const EVOLVED_SUMMARY_VISIBLE_MAX = 50;
+const EVOLVED_SUMMARY_CONCURRENCY = 3;
+/** @typedef {{summary: Record<string, unknown>, ts: number}} DatedSummary */
+/** @typedef {DatedSummary & {view:string, full?:DatedSummary}} SummaryEntry */
+/** @type {Map<string, SummaryEntry>} */
 const evolvedSummaryCache = new Map();
-/* Names the backend has no materialized summary for yet, with the time we last
-   asked. Without this, "not in the response" reads as "still stale" and every
-   render asks again — and because each answer that carries any new summary
-   emits a refresh event, and that event re-renders the whole route, the route's
-   own requests are re-issued too. That is a feedback loop with no damping: it
-   was re-requesting /v1/me/tools/ about 1.5 times a second, which is what
-   saturated the webservice. Backing off makes the loop terminate. */
 /** @type {Map<string, number>} */
 const evolvedSummaryMissing = new Map();
-/** @type {Map<string, Promise<void>>} */
-const evolvedSummaryInflight = new Map();
-/**
- * Store a summary without ever trading a full record for a card projection.
- *
- * Both shapes are built from the same materialized row, so a card answer
- * carries nothing the full one lacks — but overwriting with it makes the entry
- * unusable for the detail view, which re-fetches, which the next card render
- * downgrades again. Every writer goes through here so that cannot be
- * reintroduced one caller at a time.
- * @param {string} name
- * @param {Record<string,unknown>} summary
- * @param {string} view
- * @param {number} ts
- * @returns {boolean} whether the stored payload actually changed
- */
-function storeEvolvedSummary(name, summary, view, ts) {
-	const previous = evolvedSummaryCache.get(name);
-	const keepFuller = previous?.view === SUMMARY_VIEW_FULL && view === SUMMARY_VIEW_CARD;
-	const next = {
-		summary: keepFuller ? previous.summary : summary,
-		ts,
-		view: keepFuller ? SUMMARY_VIEW_FULL : view
-	};
-	evolvedSummaryCache.delete(name);
-	evolvedSummaryCache.set(name, next);
-	while (evolvedSummaryCache.size > EVOLVED_SUMMARY_CACHE_MAX) {
-		const oldest = evolvedSummaryCache.keys().next().value;
-		if (oldest === undefined) break;
-		evolvedSummaryCache.delete(oldest);
+let evolvedSummaryHydrated = false;
+let summaryGeneration = 0;
+
+/** @param {string} name @param {number} now */
+function currentSummary(name, now) {
+	const entry = evolvedSummaryCache.get(name);
+	if (!entry) return;
+	if (!withinAge(entry.ts, now, TOOL_SUMMARY_CACHE_TTL_MS)) {
+		evolvedSummaryCache.delete(name);
+		return;
 	}
-	return !keepFuller && (!previous || !sameSummary(previous.summary, summary));
+	if (entry.full && !withinAge(entry.full.ts, now, TOOL_SUMMARY_CACHE_TTL_MS)) delete entry.full;
+	return entry;
 }
 
-let evolvedSummaryHydrated = false;
-/**
- * Pull summaries stored by an earlier page load into the in-memory map, so the
- * first render of a route can already carry health scores. Called at the point
- * of use rather than on import: a route that shows no tool cards should not pay
- * for the parse.
- * @returns {void}
- */
+/** @param {SummaryEntry | undefined} entry @param {string} view */
+function summaryForView(entry, view) {
+	return entry?.view === SUMMARY_VIEW_CARD && view === SUMMARY_VIEW_FULL ? entry.full : entry;
+}
+
+// A fresh card must not re-date a previous full record, or lose its breakdown.
+// Keep the full projection with its own deadline until a newer full arrives.
+/** @param {string} name @param {SummaryEntry} next @param {boolean} [keepCard] */
+function storeEvolvedSummary(name, next, keepCard = false) {
+	const previous = currentSummary(name, Date.now());
+	const before = summaryForView(previous, next.view);
+	if (before && before.ts > next.ts) return false;
+	if (next.view === SUMMARY_VIEW_CARD) {
+		const full = summaryForView(previous, SUMMARY_VIEW_FULL);
+		if (full) next.full = { summary: full.summary, ts: full.ts };
+	} else if (previous && (previous.ts > next.ts || keepCard)) {
+		previous.full = { summary: next.summary, ts: next.ts };
+		return !before || !sameSummary(before.summary, next.summary);
+	}
+	evolvedSummaryCache.delete(name);
+	evolvedSummaryCache.set(name, next);
+	if (evolvedSummaryCache.size > EVOLVED_SUMMARY_CACHE_MAX) {
+		let oldest = Infinity;
+		let victim = name;
+		for (const [key, entry] of evolvedSummaryCache) {
+			if (entry.ts < oldest) {
+				victim = key;
+				oldest = entry.ts;
+			}
+		}
+		evolvedSummaryCache.delete(victim);
+	}
+	return !before || !sameSummary(before.summary, next.summary);
+}
+
+// Storage selects newest first. Insert oldest first so equal timestamps evict
+// hydrated records before later live seeds. Legacy summaries were always full.
 function hydrateEvolvedSummaries() {
 	if (evolvedSummaryHydrated) return;
 	evolvedSummaryHydrated = true;
-	for (const [name, entry] of Object.entries(toolSummaryCacheRead())) {
-		if (!evolvedSummaryCache.has(name)) {
-			const hydrated = { ...entry, view: entry.view || SUMMARY_VIEW_FULL };
-			evolvedSummaryCache.set(name, hydrated);
-			while (evolvedSummaryCache.size > EVOLVED_SUMMARY_CACHE_MAX) {
-				const oldest = evolvedSummaryCache.keys().next().value;
-				if (oldest === undefined) break;
-				evolvedSummaryCache.delete(oldest);
-			}
+	const now = Date.now();
+	const entries = Object.entries(toolSummaryCacheRead()).sort(([, a], [, b]) => a.ts - b.ts);
+	for (const [name, entry] of entries) {
+		const view = entry.view ?? SUMMARY_VIEW_FULL;
+		if (!name || (view !== SUMMARY_VIEW_CARD && view !== SUMMARY_VIEW_FULL)) continue;
+		/** @type {SummaryEntry} */
+		const stored = { summary: entry.summary, ts: entry.ts, view };
+		const full = "full" in entry ? entry.full : null;
+		if (
+			view === SUMMARY_VIEW_CARD &&
+			isJsonRecord(full) &&
+			isJsonRecord(full.summary) &&
+			typeof full.ts === "number" &&
+			full.ts <= stored.ts &&
+			withinAge(full.ts, now, TOOL_SUMMARY_CACHE_TTL_MS)
+		) {
+			stored.full = { summary: full.summary, ts: full.ts };
 		}
+		evolvedSummaryCache.set(name, stored);
 	}
 }
-let evolvedSummaryPersistScheduled = false;
-/** @returns {void} */
+
+/** @type {(() => void) | undefined} */
+let cancelSummarySave;
 function persistEvolvedSummaries() {
-	if (evolvedSummaryPersistScheduled) return;
-	evolvedSummaryPersistScheduled = true;
-	scheduleIdle(() => {
-		evolvedSummaryPersistScheduled = false;
+	cancelSummarySave ??= scheduleIdle(() => {
+		cancelSummarySave = undefined;
 		toolSummaryCacheWrite(Object.fromEntries(evolvedSummaryCache));
 	});
 }
+
 /**
  * @param {unknown} a
  * @param {unknown} b
@@ -405,39 +453,49 @@ function sameSummary(a, b) {
 		return false;
 	}
 }
+// One queue across routes, including work promoted from idle to immediate.
+// Only the job still owning a (view, name) pair may publish a result.
+/** @typedef {{name:string, key:string, view:string, ts:number, state:"idle"|"ready"|"active", keepCard?:boolean, emitWhen?:()=>boolean, done:Promise<void>, finish:()=>void}} SummaryJob */
+/** @type {Map<string, SummaryJob>} */
+const summaryJobs = new Map();
+/** @type {Set<AbortController>} */
+const activeSummaryBatches = new Set();
+/** @type {(() => void) | undefined} */
+let cancelSummaryDrain;
+
 /**
- * Prime summaries from a payload the server already composed, so the landing
- * page does not need the second round trip that used to follow the tool list.
  * @param {unknown} summaries
- * @returns {void}
+ * @param {number} [ts] Time of the source response, including a cached home snapshot.
  */
-export function seedEvolvedSummaries(summaries) {
-	if (!isJsonRecord(summaries)) return;
-	const ts = Date.now();
+export function seedEvolvedSummaries(summaries, ts = Date.now()) {
+	if (!isJsonRecord(summaries) || !withinAge(ts, Date.now(), TOOL_SUMMARY_CACHE_TTL_MS)) return;
+	hydrateEvolvedSummaries();
 	let seeded = false;
 	for (const [name, summary] of Object.entries(summaries)) {
 		if (!name || !isJsonRecord(summary)) continue;
-		evolvedSummaryMissing.delete(name);
-		storeEvolvedSummary(name, summary, SUMMARY_VIEW_CARD, ts);
+		const existing = currentSummary(name, Date.now());
+		if (existing && existing.ts > ts) continue;
+		const key = `${SUMMARY_VIEW_CARD}:${name}`;
+		const card = summaryJobs.get(key);
+		if (card && card.ts <= ts) finishSummaryJob(card);
+		// If both responses share a clock tick, the later seed still owns
+		// the card. The pending detail request can fill in its own shape.
+		const full = summaryJobs.get(`${SUMMARY_VIEW_FULL}:${name}`);
+		if (full?.state === "active" && full.ts <= ts) full.keepCard = true;
+		evolvedSummaryMissing.delete(key);
+		storeEvolvedSummary(name, { summary, ts, view: SUMMARY_VIEW_CARD });
 		seeded = true;
 	}
-	// Keep what the landing page composed, so the next route reuses it instead
-	// of asking for the same summaries again.
 	if (seeded) persistEvolvedSummaries();
 }
-/** Names awaiting a background refresh, keyed by the view they were asked for.
- * @type {Map<string, Set<string>>} */
-const evolvedSummaryPending = new Map();
-let evolvedSummaryScheduled = false;
 
-/** @param {string} name @param {number} at */
-function rememberMissingSummary(name, at) {
-	evolvedSummaryMissing.delete(name);
-	evolvedSummaryMissing.set(name, at);
-	while (evolvedSummaryMissing.size > EVOLVED_SUMMARY_MISSING_MAX) {
+/** @param {string} key @param {number} at */
+function rememberMissingSummary(key, at) {
+	evolvedSummaryMissing.delete(key);
+	evolvedSummaryMissing.set(key, at);
+	if (evolvedSummaryMissing.size > EVOLVED_SUMMARY_MISSING_MAX) {
 		const oldest = evolvedSummaryMissing.keys().next().value;
-		if (oldest === undefined) break;
-		evolvedSummaryMissing.delete(oldest);
+		if (oldest !== undefined) evolvedSummaryMissing.delete(oldest);
 	}
 }
 
@@ -447,148 +505,167 @@ function emitEvolvedSummaryRefresh(names) {
 	document.dispatchEvent(new CustomEvent("toolhub:evolved-summaries-refresh", { detail: { names } }));
 }
 
-/**
- * @param {string[]} names
- * @param {{ emit?: boolean, emitWhen?: () => boolean, view?: string }} [opts]
- * @returns {Promise<void>}
- */
-function refreshEvolvedSummaries(names, opts = {}) {
-	/** @type {Array<Promise<void>>} */
-	const pending = [];
-	/** @type {string[]} */
-	const queued = [];
-	const view = opts.view === SUMMARY_VIEW_FULL ? SUMMARY_VIEW_FULL : SUMMARY_VIEW_CARD;
-	for (const name of new Set(names)) {
-		if (!name) continue;
-		const inflight = evolvedSummaryInflight.get(`${view}:${name}`);
-		if (inflight) pending.push(inflight);
-		else queued.push(name);
-	}
-	for (let offset = 0; offset < queued.length; offset += EVOLVED_SUMMARY_BATCH_SIZE) {
-		pending.push(refreshEvolvedSummaryBatch(queued.slice(offset, offset + EVOLVED_SUMMARY_BATCH_SIZE), view, opts));
-	}
-	return Promise.allSettled(pending).then((results) => {
-		if (results.some((result) => result.status === "rejected")) reportFailure("summary-refresh");
-	});
-}
-
-/**
- * @param {string[]} batch
- * @param {string} view
- * @param {{ emit?: boolean, emitWhen?: () => boolean }} opts
- * @returns {Promise<void>}
- */
-function refreshEvolvedSummaryBatch(batch, view, opts) {
-	const params = new URLSearchParams({ names: batch.join(","), view });
-	const request = backendGetJson(`/v1/tools/summaries/?${params.toString()}`)
-		.then((data) => {
-			// An unavailable response tells us nothing about missing names.
-			if (!isJsonRecord(data?.results)) throw new TypeError("Unavailable summary batch");
-			const results = data.results;
-			const updated = [];
-			let stored = false;
-			for (const name of batch) {
-				const summary = results[name];
-				if (!isJsonRecord(summary)) {
-					// Not materialized yet. Remember that, so the next render does
-					// not ask again immediately — see evolvedSummaryMissing.
-					rememberMissingSummary(name, Date.now());
-					continue;
-				}
-				evolvedSummaryMissing.delete(name);
-				const contentChanged = storeEvolvedSummary(name, summary, view, Date.now());
-				stored = true;
-				// Now that summaries survive the page, most refreshes confirm the
-				// score already on screen. Emitting for those would repaint the
-				// whole route to draw the same number, so only report changes.
-				// A view change is not a content change: the two shapes come from
-				// the same row, and whoever asked for the new shape is attaching
-				// it directly rather than waiting for this event.
-				if (contentChanged) updated.push(name);
-			}
-			if (stored) persistEvolvedSummaries();
-			// Decided at resolution time, not call time: a caller that waited for
-			// this and gave up needs the late answer to repaint, while one that
-			// got it before rendering does not.
-			const shouldEmit = opts.emitWhen ? opts.emitWhen() : opts.emit !== false;
-			if (shouldEmit && updated.length > 0) emitEvolvedSummaryRefresh(updated);
-		})
-		.finally(() => {
-			for (const name of batch) {
-				const key = `${view}:${name}`;
-				if (evolvedSummaryInflight.get(key) === request) evolvedSummaryInflight.delete(key);
-			}
-		});
-	for (const name of batch) evolvedSummaryInflight.set(`${view}:${name}`, request);
-	return request;
-}
-
 /** @param {() => void} callback */
 function scheduleIdle(callback) {
-	if (typeof requestIdleCallback === "function") {
-		requestIdleCallback(callback, { timeout: EVOLVED_SUMMARY_IDLE_TIMEOUT_MS });
-	} else {
-		setTimeout(callback, EVOLVED_SUMMARY_IDLE_FALLBACK_MS);
+	const generation = summaryGeneration;
+	function run() {
+		if (generation === summaryGeneration) callback();
 	}
+	if (typeof requestIdleCallback === "function") {
+		const handle = requestIdleCallback(run, { timeout: EVOLVED_SUMMARY_IDLE_TIMEOUT_MS });
+		return () => {
+			if (typeof cancelIdleCallback === "function") cancelIdleCallback(handle);
+		};
+	}
+	const handle = setTimeout(run, EVOLVED_SUMMARY_IDLE_FALLBACK_MS);
+	return () => clearTimeout(handle);
 }
 
-function drainScheduledEvolvedSummaries() {
-	evolvedSummaryScheduled = false;
-	// Queued per view. A single queue silently served every request as a card
-	// read, so a caller waiting for the fuller shape never got it, treated the
-	// card-shaped answer as unusable, and re-queued the same names on the next
-	// render — a request loop that never converged.
-	for (const [view, queued] of evolvedSummaryPending) {
-		if (queued.size === 0) continue;
-		const batch = [...queued].slice(0, EVOLVED_SUMMARY_BATCH_SIZE);
-		for (const name of batch) queued.delete(name);
-		if (queued.size === 0) evolvedSummaryPending.delete(view);
+/** @param {SummaryJob} job */
+function finishSummaryJob(job) {
+	if (summaryJobs.get(job.key) !== job) return;
+	summaryJobs.delete(job.key);
+	job.finish();
+}
+
+// Prefer visible work over older idle work when the queue is full.
+function reserveSummarySlot() {
+	if (summaryJobs.size < EVOLVED_SUMMARY_PENDING_MAX) return true;
+	for (const job of summaryJobs.values()) {
+		if (job.state !== "idle") continue;
+		finishSummaryJob(job);
+		return true;
+	}
+	return false;
+}
+
+/**
+ * @param {string[]} names
+ * @param {string} view
+ * @param {boolean} idle
+ * @param {(() => boolean) | undefined} emitWhen
+ */
+function refreshEvolvedSummaries(names, view, idle, emitWhen) {
+	const pending = [];
+	for (const name of names) {
+		const key = `${view}:${name}`;
+		let job = summaryJobs.get(key);
+		if (!job) {
+			if (!reserveSummarySlot()) continue;
+			/** @type {()=>void} */
+			let finish = () => undefined;
+			/** @type {Promise<void>} */
+			const done = new Promise((resolve) => {
+				finish = resolve;
+			});
+			job = { key, name, view, ts: Date.now(), state: "idle", done, finish };
+			summaryJobs.set(key, job);
+		}
+		if (!idle && job.state === "idle") job.state = "ready";
+		job.emitWhen ??= emitWhen;
+		pending.push(job.done);
+	}
+	if (idle) {
+		cancelSummaryDrain ??= scheduleIdle(() => {
+			cancelSummaryDrain = undefined;
+			for (const job of summaryJobs.values()) if (job.state === "idle") job.state = "ready";
+			drainSummaryJobs();
+		});
+	} else {
+		drainSummaryJobs();
+	}
+	return Promise.all(pending);
+}
+
+function drainSummaryJobs() {
+	while (activeSummaryBatches.size < EVOLVED_SUMMARY_CONCURRENCY) {
+		/** @type {SummaryJob[]} */
+		const batch = [];
+		for (const job of summaryJobs.values()) {
+			if (job.state !== "ready" || (batch[0] && batch[0].view !== job.view)) continue;
+			job.state = "active";
+			job.ts = Date.now();
+			batch.push(job);
+			if (batch.length === EVOLVED_SUMMARY_BATCH_SIZE) break;
+		}
+		if (!batch[0]) break;
+		const controller = new AbortController();
+		activeSummaryBatches.add(controller);
 		runTask(
-			"summary-drain",
-			refreshEvolvedSummaries(batch, { view }).finally(() => {
-				if (pendingSummaryCount() > 0) scheduleEvolvedSummaryRefresh([]);
+			"summary-refresh",
+			refreshEvolvedSummaryBatch(batch, batch[0].view, controller.signal).finally(() => {
+				for (const job of batch) finishSummaryJob(job);
+				if (activeSummaryBatches.delete(controller)) drainSummaryJobs();
 			}),
 			false
 		);
 	}
 }
 
-function pendingSummaryCount() {
-	let total = 0;
-	for (const queued of evolvedSummaryPending.values()) total += queued.size;
-	return total;
-}
-
-function trimPendingSummaryQueues() {
-	let overflow = pendingSummaryCount() - EVOLVED_SUMMARY_PENDING_MAX;
-	if (overflow <= 0) return;
-	for (const [view, queued] of evolvedSummaryPending) {
-		while (overflow > 0 && queued.size > 0) {
-			const oldest = queued.values().next().value;
-			if (oldest === undefined) break;
-			queued.delete(oldest);
-			overflow -= 1;
+/** @param {SummaryJob[]} batch @param {string} view @param {AbortSignal} signal */
+async function refreshEvolvedSummaryBatch(batch, view, signal) {
+	const params = new URLSearchParams({ names: batch.map((job) => job.name).join(","), view });
+	let data;
+	try {
+		data = await backendGetJson(`/v1/tools/summaries/?${params.toString()}`, signal);
+	} catch (error) {
+		if (signal.aborted) return;
+		throw error;
+	}
+	if (signal.aborted) return;
+	if (!isJsonRecord(data?.results)) throw new TypeError("Unavailable summary batch");
+	const updated = [];
+	let stored = false;
+	for (const job of batch) {
+		if (summaryJobs.get(job.key) !== job) continue;
+		const { name, ts } = job;
+		const summary = data.results[name];
+		if (!isJsonRecord(summary)) {
+			// Only a successful batch can confirm a missing name. Do not retry
+			// it on every refresh event while the backend is still building it.
+			if (!Object.hasOwn(data.results, name)) rememberMissingSummary(job.key, Date.now());
+			continue;
 		}
-		if (queued.size === 0) evolvedSummaryPending.delete(view);
-		if (overflow <= 0) break;
+		evolvedSummaryMissing.delete(job.key);
+		const changed = storeEvolvedSummary(name, { summary, ts, view }, job.keepCard);
+		stored = true;
+		if (changed && job.emitWhen?.()) updated.push(name);
+	}
+	if (stored) persistEvolvedSummaries();
+	if (updated.length > 0) emitEvolvedSummaryRefresh(updated);
+}
+
+/** @param {{listsOnly?:boolean}} [options] */
+export function resetSignalCaches({ listsOnly = false } = {}) {
+	membershipGeneration++;
+	memberships = null;
+	membershipRequest = undefined;
+	clearSignalStorage(LIST_MEMBERSHIPS_CACHE_KEY);
+	if (listsOnly) return;
+	summaryGeneration++;
+	cancelSummaryDrain?.();
+	cancelSummarySave?.();
+	cancelSummaryDrain = undefined;
+	cancelSummarySave = undefined;
+	for (const request of activeSummaryBatches) request.abort();
+	activeSummaryBatches.clear();
+	for (const job of summaryJobs.values()) finishSummaryJob(job);
+	evolvedSummaryCache.clear();
+	evolvedSummaryMissing.clear();
+	evolvedSummaryHydrated = true;
+	clearSignalStorage(TOOL_SUMMARY_CACHE_KEY);
+}
+
+/** @param {string} key */
+function clearSignalStorage(key) {
+	try {
+		localStorage.removeItem(key);
+	} catch {
+		reportFailure("cache-clear");
 	}
 }
 
-/**
- * @param {string[]} names
- * @param {string} [view]
- */
-function scheduleEvolvedSummaryRefresh(names, view = SUMMARY_VIEW_CARD) {
-	const queued = evolvedSummaryPending.get(view) || new Set();
-	evolvedSummaryPending.set(view, queued);
-	for (const name of names) {
-		if (name) queued.add(name);
-	}
-	trimPendingSummaryQueues();
-	if (evolvedSummaryScheduled || pendingSummaryCount() === 0) return;
-	evolvedSummaryScheduled = true;
-	scheduleIdle(drainScheduledEvolvedSummaries);
-}
+onCacheReset((kind) => resetSignalCaches({ listsOnly: kind === "list" }));
 
 /**
  * Attach local Evolved health/maintainer summaries for visible tool cards.
@@ -608,38 +685,38 @@ function scheduleEvolvedSummaryRefresh(names, view = SUMMARY_VIEW_CARD) {
  * @returns {Promise<T[]>}
  */
 export async function attachEvolvedSummaries(tools, opts = {}) {
-	const names = [...new Set(tools.map((tool) => tool.name).filter(Boolean))].slice(0, 50);
-	if (names.length === 0) return tools;
-	// Before deciding what is stale, recover what an earlier page load stored:
-	// these attach synchronously below and so land in the first paint.
-	hydrateEvolvedSummaries();
-	const now = Date.now();
-	const wantFull = opts.view === SUMMARY_VIEW_FULL;
-	const stale = [];
+	/** @type {Set<string>} */
+	const names = new Set();
 	for (const tool of tools) {
-		const cached = evolvedSummaryCache.get(tool.name);
-		// A card-shaped summary is missing the maintainer record, so showing it
-		// on the detail page would render an incomplete page as if it were done.
-		const usable = cached && (!wantFull || cached.view === SUMMARY_VIEW_FULL);
-		if (usable) tool.evolvedSummary = cached.summary;
-		if (usable && now - cached.ts <= EVOLVED_SUMMARY_TTL_MS) continue;
-		if (cached && !usable) {
-			// Re-ask for the fuller shape rather than waiting out the backoff,
-			// which only tracks names the backend has nothing at all for.
-			stale.push(tool.name);
-			continue;
-		}
-		// A name the backend has already told us it has not materialized is not
-		// worth re-asking on every render; wait out the backoff first.
-		const askedAt = evolvedSummaryMissing.get(tool.name);
-		if (askedAt !== undefined && now - askedAt <= EVOLVED_SUMMARY_MISSING_BACKOFF_MS) continue;
-		stale.push(tool.name);
+		if (tool.name) names.add(tool.name);
+		if (names.size === EVOLVED_SUMMARY_VISIBLE_MAX) break;
 	}
+	if (names.size === 0) return tools;
+	hydrateEvolvedSummaries();
+	const view = opts.view === SUMMARY_VIEW_FULL ? SUMMARY_VIEW_FULL : SUMMARY_VIEW_CARD;
+	const generation = summaryGeneration;
+	function attach() {
+		const now = Date.now();
+		for (const tool of tools) {
+			const cached = summaryForView(currentSummary(tool.name, now), view);
+			if (cached) tool.evolvedSummary = cached.summary;
+			else delete tool.evolvedSummary;
+		}
+	}
+	attach();
+	const now = Date.now();
+	const stale = [];
+	for (const name of names) {
+		const cached = summaryForView(currentSummary(name, now), view);
+		if (cached && withinAge(cached.ts, now, EVOLVED_SUMMARY_TTL_MS)) continue;
+		const askedAt = evolvedSummaryMissing.get(`${view}:${name}`);
+		if (askedAt !== undefined && withinAge(askedAt, now, EVOLVED_SUMMARY_MISSING_BACKOFF_MS)) continue;
+		stale.push(name);
+	}
+	if (stale.length === 0) return tools;
 	if (opts.graceMs !== undefined) {
-		// Nothing stale resolves immediately, so a fully cached route pays no
-		// grace period at all.
 		let late = false;
-		const pending = refreshEvolvedSummaries(stale, { emitWhen: () => late, view: opts.view });
+		const pending = refreshEvolvedSummaries(stale, view, false, () => late);
 		/** @type {ReturnType<typeof setTimeout> | undefined} */
 		let timer;
 		await Promise.race([
@@ -648,27 +725,17 @@ export async function attachEvolvedSummaries(tools, opts = {}) {
 				timer = setTimeout(resolve, opts.graceMs);
 			})
 		]);
-		// Past this point the answer is too late for the first paint, so let it
-		// repaint instead of arriving silently.
 		late = true;
-		for (const tool of tools) {
-			const cached = evolvedSummaryCache.get(tool.name);
-			if (cached && (!wantFull || cached.view === SUMMARY_VIEW_FULL)) {
-				tool.evolvedSummary = cached.summary;
-			}
-		}
 	} else if (opts.waitForFresh) {
-		await refreshEvolvedSummaries(stale, { emit: false, view: opts.view });
-		for (const tool of tools) {
-			const cached = evolvedSummaryCache.get(tool.name);
-			if (cached && (!wantFull || cached.view === SUMMARY_VIEW_FULL)) {
-				tool.evolvedSummary = cached.summary;
-			}
-		}
-	} else if (opts.defer === false) {
-		runTask("summary-refresh", refreshEvolvedSummaries(stale, { view: opts.view }), false);
+		await refreshEvolvedSummaries(stale, view, false, undefined);
 	} else {
-		scheduleEvolvedSummaryRefresh(stale, opts.view);
+		runTask(
+			"summary-refresh",
+			refreshEvolvedSummaries(stale, view, opts.defer !== false, () => true),
+			false
+		);
+		return tools;
 	}
+	if (generation === summaryGeneration) attach();
 	return tools;
 }

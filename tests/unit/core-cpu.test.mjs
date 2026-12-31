@@ -9,13 +9,16 @@ import { rankFitsFirst, setUserContext } from "../../public_html/lib/core/signal
 import { loadAllTools, nearestNeighbors } from "../../public_html/lib/core/similarity.js";
 import { normalizeTool, toolBatch } from "../../public_html/lib/core/tool-normalizer.js";
 import { searchToolCards } from "../../public_html/lib/core/tool-search.js";
+import { setServerUser } from "../../public_html/lib/core/session.js";
 import { installStorage } from "./_storage-setup.mjs";
 
 beforeEach(() => {
 	installStorage();
+	setServerUser("Tester");
 	clearApiCache();
 });
 afterEach(() => {
+	setServerUser(null);
 	vi.restoreAllMocks();
 });
 
@@ -130,13 +133,14 @@ test("after a changed title, deferred endorsements still apply all rows without 
 		await import("../../public_html/lib/core/signals.js");
 	const shared = [{ id: 1, title: "Shared" }];
 	const last = [{ id: 3, title: "Last" }];
-	seedListMemberships({ a: shared, b: [{ id: 2, title: "Changed" }], c: last });
-	await listMemberships();
 	seedListMemberships({ a: shared, b: [{ id: "2", title: "Initial" }] });
+	await listMemberships();
 	const tools = ["a", "b", "c"].map((name) => ({ name }));
 	const same = vi.spyOn(shared, "map");
 	const later = vi.spyOn(last, "map");
-	const events = await deferredEvents(attachEndorsements, tools);
+	const pending = deferredEvents(attachEndorsements, tools);
+	seedListMemberships({ a: shared, b: [{ id: 2, title: "Changed" }], c: last });
+	const events = await pending;
 	assert.deepEqual(
 		events.mock.calls.map(([event]) => event.type),
 		["toolhub:endorsements-refresh"]
@@ -146,8 +150,9 @@ test("after a changed title, deferred endorsements still apply all rows without 
 	assert.equal(same.mock.calls.length + later.mock.calls.length, 0);
 });
 
-const draftEditKey = "thdemo:toolEdits";
-const draftAnnotationKey = "thdemo:toolAnnos";
+const draftRecord = (value) => JSON.stringify({ value });
+const draftEditKey = "thdemo:v2:Tester:toolEdits";
+const draftAnnotationKey = "thdemo:v2:Tester:toolAnnos";
 function draftCounts() {
 	const reads = recordReads();
 	return () => [reads(draftEditKey), reads(draftAnnotationKey)];
@@ -157,11 +162,11 @@ test("list drafts respect precedence and own keys, and duplicate tools keep inde
 	const name = "__proto__";
 	localStorage.setItem(
 		draftEditKey,
-		JSON.stringify({ [name]: { title: "Edit", keywords: ["tag"], validationErrors: [{ code: 1 }] } })
+		draftRecord({ [name]: { title: "Edit", keywords: ["tag"], validationErrors: [{ code: 1 }] } })
 	);
 	localStorage.setItem(
 		draftAnnotationKey,
-		JSON.stringify({ [name]: { title: "Annotation", deprecated: true, sponsor: [{ name: "One" }] } })
+		draftRecord({ [name]: { title: "Annotation", deprecated: true, sponsor: [{ name: "One" }] } })
 	);
 	const counts = draftCounts();
 	const [first, second, other] = normalizeList({ tools: [null, { name }, { name }, { name: "constructor" }] }).tools;
@@ -176,7 +181,8 @@ test("list drafts respect precedence and own keys, and duplicate tools keep inde
 	assert.equal(second.editValidationErrors[0].code, 1);
 	assert.equal(INDEX[name], second);
 	assert.deepEqual(counts(), [1, 1]);
-	localStorage.clear();
+	localStorage.removeItem(draftEditKey);
+	localStorage.removeItem(draftAnnotationKey);
 	assert.equal(normalizeTool({ name }).edited, undefined);
 	assert.deepEqual(counts(), [2, 2]);
 });
@@ -191,11 +197,11 @@ test("home lists and recent tools share a snapshot, search and profile batches t
 	const home = await homeSnapshot();
 	assert.equal(home.recentTools.length, 144);
 	assert.deepEqual(counts(), [1, 1]);
-	localStorage.setItem(draftEditKey, JSON.stringify({ 0: { title: "Search" } }));
+	localStorage.setItem(draftEditKey, draftRecord({ 0: { title: "Search" } }));
 	const search = await searchToolCards(new URLSearchParams());
 	assert.equal(search.results[0].title, "Search");
 	assert.deepEqual(counts(), [2, 2]);
-	localStorage.setItem(draftEditKey, JSON.stringify({ 0: { title: "Profile" } }));
+	localStorage.setItem(draftEditKey, draftRecord({ 0: { title: "Profile" } }));
 	assert.equal(toolsForPerson({ tools: rows })[0].title, "Profile");
 	assert.deepEqual(counts(), [3, 3]);
 });
@@ -204,7 +210,7 @@ test("page mappers read the current drafts after each network boundary", async (
 	let page = 0;
 	vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
 		page++;
-		localStorage.setItem(draftEditKey, JSON.stringify({ entry: { title: String(page) } }));
+		localStorage.setItem(draftEditKey, draftRecord({ entry: { title: String(page) } }));
 		return {
 			ok: true,
 			json: async () => ({ next: page === 1 ? "next" : null, results: [{ name: "entry" }, { name: "entry" }] })
@@ -228,7 +234,7 @@ test("a retired canonical batch reads overlays without repopulating the index", 
 	const counts = draftCounts();
 	const pending = cachedCanonicalTools({ names: ["old"] });
 	clearApiCache();
-	localStorage.setItem(draftEditKey, JSON.stringify({ old: { title: "Edited" } }));
+	localStorage.setItem(draftEditKey, draftRecord({ old: { title: "Edited" } }));
 	const tools = await pending;
 	assert.deepEqual(
 		tools.map((tool) => tool.title),
@@ -244,11 +250,11 @@ test("local and new tools share drafts lazily and skip malformed entries", () =>
 	assert.deepEqual(batch.normalizeList({ tools: [null, 3] }).tools, []);
 	assert.equal(reads(draftEditKey) + reads(draftAnnotationKey), 0);
 	localStorage.setItem(
-		"thdemo:toolNew",
-		JSON.stringify({ a: { title: "A" }, bad: null, wrong: [], b: { title: "B" } })
+		"thdemo:v2:Tester:toolNew",
+		draftRecord({ a: { title: "A" }, bad: null, wrong: [], b: { title: "B" } })
 	);
-	localStorage.setItem(draftEditKey, JSON.stringify({ a: { title: "Edited" } }));
-	localStorage.setItem(draftAnnotationKey, JSON.stringify({ b: { title: "Annotated" } }));
+	localStorage.setItem(draftEditKey, draftRecord({ a: { title: "Edited" } }));
+	localStorage.setItem(draftAnnotationKey, draftRecord({ b: { title: "Annotated" } }));
 	assert.equal(batch.localToolBase("a", { title: "Local" }).title, "Edited");
 	const created = batch.newTools();
 	assert.deepEqual(
@@ -257,7 +263,7 @@ test("local and new tools share drafts lazily and skip malformed entries", () =>
 	);
 	assert.equal(INDEX.a, created[0]);
 	assert.equal(INDEX.b, created[1]);
-	assert.deepEqual([reads(draftEditKey), reads(draftAnnotationKey), reads("thdemo:toolNew")], [1, 1, 1]);
+	assert.deepEqual([reads(draftEditKey), reads(draftAnnotationKey), reads("thdemo:v2:Tester:toolNew")], [1, 1, 1]);
 });
 
 test("reordered endorsements with equivalent numeric IDs refresh the rows silently", async () => {
@@ -268,16 +274,17 @@ test("reordered endorsements with equivalent numeric IDs refresh the rows silent
 		{ id: 1, title: "One" },
 		{ id: 2, title: "Two" }
 	];
-	seedListMemberships({ tool: list });
-	await listMemberships();
 	seedListMemberships({
 		tool: [
 			{ id: "2", title: "Two" },
 			{ id: "1", title: "One" }
 		]
 	});
+	await listMemberships();
 	const tools = [{ name: "tool" }, { name: "missing" }];
-	const events = await deferredEvents(attachEndorsements, tools);
+	const pending = deferredEvents(attachEndorsements, tools);
+	seedListMemberships({ tool: list });
+	const events = await pending;
 	assert.equal(tools[0].endorsement.lists, list);
 	assert.equal(events.mock.calls.length, 0);
 });
