@@ -42,6 +42,7 @@ test("firstUrl treats empty string as no url", () => {
 });
 
 test("isNewTool reflects the demo new-tool overlay", () => {
+	session.setServerUser("Ada Lovelace");
 	demoStore.set(DEMO_KEYS.toolNew, { IN: { title: "t" } });
 	assert.equal(api.isNewTool("IN"), true);
 	assert.equal(api.isNewTool("nope"), false);
@@ -963,6 +964,7 @@ test("normalizeTool normalizes a heterogeneous author array via normalizeAuthorO
 
 // ----------------------------------------------------------------- overlays
 test("applyToolOverlay merges edits, then annotations, and recomputes status", () => {
+	session.setServerUser("Ada Lovelace");
 	demoStore.set(DEMO_KEYS.toolEdits, { T: { description: "edited", deprecated: true } });
 	demoStore.set(DEMO_KEYS.toolAnnos, { T2: { subtitle: "anno" } });
 
@@ -983,6 +985,7 @@ test("applyToolOverlay merges edits, then annotations, and recomputes status", (
 });
 
 test("applyToolOverlay cannot replace canonical Toolhub identity fields", () => {
+	session.setServerUser("Ada Lovelace");
 	demoStore.set(DEMO_KEYS.toolEdits, {
 		Live: { name: "local-shadow", origin: "api", description: "edited", deprecated: false }
 	});
@@ -1043,6 +1046,7 @@ test("newToolBase keeps multi-skill metadata available to the tool page", () => 
 });
 
 test("normalizeTool applies the overlay even if legacy feature mode is disabled", () => {
+	session.setServerUser("Ada Lovelace");
 	demoStore.set(DEMO_KEYS.toolEdits, { OV: { description: "overlaid" } });
 	session.applyExp(false);
 	const compatOff = normalizer.normalizeTool({ name: "OV", description: "orig" });
@@ -1119,8 +1123,9 @@ test("getTool uses signed-in local newToolBase only after upstream 404", async (
 });
 
 test("getTool ignores newToolBase when not signed in (uses the live API path)", async () => {
-	session.applyExp(false); // signedIn() === false
+	session.setServerUser("Ada Lovelace");
 	demoStore.set(DEMO_KEYS.toolNew, { NewishOnly: { title: "t", description: "d", url: "u" } });
+	session.setServerUser(null);
 	globalThis.fetch = async () => ({ ok: true, json: async () => ({ name: "NewishOnly" }) });
 	const t = await api.getTool("NewishOnly");
 	// apiGet path => normalizeTool default origin "crawler"; newToolBase would give "api".
@@ -1399,6 +1404,7 @@ test("backend error body and message preserve non-object JSON", () => {
 });
 
 test("overlays cannot replace typed data with malformed values or inject inherited fields", () => {
+	session.setServerUser("Ada Lovelace");
 	demoStore.set(DEMO_KEYS.toolEdits, {
 		draft: {
 			description: "edited",
@@ -1519,9 +1525,9 @@ test("overlay failure stays local, reports only a label and does not break the n
 		globalThis.fetch = async () => {
 			throw new Error("private response");
 		};
-		await api.backendPutJson("/v1/overlay/private", {}, "secret");
+		assert.equal(await api.backendPutJson("/v1/overlay/private", {}, "secret"), false);
 		globalThis.fetch = async () => ({ status: 204, ok: true });
-		await api.backendPutJson("/v1/overlay/private", {}, "secret");
+		assert.equal(await api.backendPutJson("/v1/overlay/private", {}, "secret"), true);
 		assert.deepEqual(failures, [{ operation: "overlay-write", visible: true }]);
 	} finally {
 		window.removeEventListener("toolhub:operation-failed", onFailure);
@@ -1886,7 +1892,10 @@ for (const idle of [true, false]) {
 				callbacks[2]();
 			}
 			await vi.advanceTimersByTimeAsync(500);
-			assert.equal(writes.mock.calls.length, 2);
+			assert.deepEqual(
+				writes.mock.calls.map(([key]) => key),
+				["toolhub-api-cache:v1", "toolhub-api-cache:v1", "toolhub-api-revision:v1"]
+			);
 		} finally {
 			writes.mockRestore();
 			vi.unstubAllGlobals();

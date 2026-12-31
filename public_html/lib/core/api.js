@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { onCacheReset, resetCaches, cacheRevision } from "./cache-lifetime.js";
 import { reportFailure, runTask } from "./failures.js";
 import { BackendError, WriteTimeoutError } from "./backend-errors.js";
 export { backendErrorMessage, backendErrorExplanation } from "./backend-errors.js";
@@ -27,7 +28,14 @@ import {
 } from "./api-cache-policy.js";
 import { markFrontendTiming, markFrontendTimingOnce } from "./diagnostics.js";
 import { signedIn } from "./session.js";
-import { publicApiCacheClear, publicApiCacheLoad, publicApiCacheSave, recentOwnerCacheDelete } from "./store.js";
+import {
+	advancePublicRevision,
+	publicCacheRevision,
+	publicApiCacheClear,
+	publicApiCacheLoad,
+	publicApiCacheSave,
+	recentOwnerCacheDelete
+} from "./store.js";
 
 export { INDEX, isNewTool, normalizeList } from "./tool-normalizer.js";
 
@@ -255,6 +263,7 @@ const activeRefreshes = new Set();
 // A tool read can outlive its shared fetch while waiting for a projection.
 let toolGeneration = 0;
 let apiCacheLoaded = false;
+let diskRevision = "";
 /** @type {{idle: boolean, handle: number} | null} */
 let apiPersistence = null;
 
@@ -294,6 +303,7 @@ function sleep(ms) {
 function invalidateApiCacheWhere(predicate) {
 	retireShellReads(predicate);
 	loadPersistentApiCache();
+	diskRevision = advancePublicRevision();
 	let removed = 0;
 	for (const url of apiCache.keys()) {
 		if (predicate(url)) {
@@ -310,7 +320,8 @@ function invalidateApiCacheWhere(predicate) {
 			apiServerStaleFollowups.delete(url);
 		}
 	}
-	if (removed > 0) persistApiCache();
+	cancelApiPersistence();
+	writeApiCacheToStorage();
 	// Dispatch is synchronous. Do not cancel new reads started by event listeners.
 	const cancelling = [...activeRefreshes];
 	for (const url of cancelling) {
@@ -349,15 +360,23 @@ function scheduleServerStaleFollowup(url) {
 	apiServerStaleFollowups.set(url, timer);
 }
 function loadPersistentApiCache() {
-	if (apiCacheLoaded) return;
+	const revision = publicCacheRevision();
+	if (apiCacheLoaded && revision === diskRevision) return;
+	if (apiCacheLoaded) discardApiState();
+	diskRevision = revision;
 	apiCacheLoaded = true;
 	try {
 		const now = Date.now();
-		for (const [url, entry] of publicApiCacheLoad(API_PERSISTENT_MAX_AGE_MS)) {
-			const policy = apiCachePolicy(url);
-			if (now - entry.ts > policy.freshMs + policy.staleIfErrorMs) continue;
-			if (!validReply(entry.data, url)) continue;
-			setBoundedCacheEntry(apiCache, url, { data: entry.data, ts: entry.ts });
+		for (const [url, entry] of publicApiCacheLoad(API_PERSISTENT_MAX_AGE_MS).sort((a, b) => a[1].ts - b[1].ts)) {
+			if (!url.startsWith(`${API_BASE}/`)) continue;
+			try {
+				const policy = apiCachePolicy(url);
+				if (now - entry.ts > policy.freshMs + policy.staleIfErrorMs) continue;
+				if (!validReply(entry.data, url)) continue;
+				setBoundedCacheEntry(apiCache, url, { data: entry.data, ts: entry.ts });
+			} catch {
+				reportFailure("cache-entry");
+			}
 		}
 	} catch {
 		reportFailure("cache-load");
@@ -382,7 +401,8 @@ function serializeApiCache() {
 		.sort((a, b) => b[1].ts - a[1].ts)
 		.slice(0, API_STORAGE_MAX_ENTRIES);
 	const parts = [];
-	let total = 0;
+	const prefix = `{"schemaVersion":1,"revision":${JSON.stringify(diskRevision)},"entries":[`;
+	let total = prefix.length + 2;
 	for (const [url, entry] of fresh) {
 		let dataJson;
 		try {
@@ -396,7 +416,7 @@ function serializeApiCache() {
 		parts.push(part);
 		total += part.length + 1; // + the joining comma
 	}
-	return `{"entries":[${parts.join(",")}]}`;
+	return `${prefix}${parts.join(",")}]}`;
 }
 function cancelApiPersistence() {
 	const pending = apiPersistence;
@@ -407,7 +427,11 @@ function cancelApiPersistence() {
 }
 function writeApiCacheToStorage() {
 	try {
-		publicApiCacheSave(serializeApiCache());
+		if (publicCacheRevision() !== diskRevision) return;
+		if (!publicApiCacheSave(serializeApiCache())) {
+			publicApiCacheClear();
+			reportFailure("cache-persist");
+		}
 	} catch {
 		reportFailure("cache-persist");
 	}
@@ -544,6 +568,14 @@ function apiFetch(url, options = {}) {
 			return data;
 		})
 		.catch((error) => {
+			if (
+				apiInflight.get(url) === p &&
+				error instanceof ApiError &&
+				[404, 410, 401, 403].includes(error.status)
+			) {
+				apiCache.delete(url);
+				persistApiCache();
+			}
 			if (options.background && apiInflight.get(url) === p) emitApiCacheRefresh(url, "error", error);
 			throw error;
 		})
@@ -647,6 +679,17 @@ export function apiGetResponse(url, init = {}, format, requester) {
 }
 export function clearApiCache() {
 	cancelApiPersistence();
+	resetCaches("all");
+}
+onCacheReset((kind) => {
+	backendGetCache.clear();
+	backendGetInflight.clear();
+	if (kind === "list" || kind === "tool") return;
+	diskRevision = publicCacheRevision();
+	discardApiState();
+});
+function discardApiState() {
+	cancelApiPersistence();
 	retireShellReads(() => true);
 	toolGeneration++;
 	for (const name of Object.keys(INDEX)) delete INDEX[name];
@@ -657,7 +700,6 @@ export function clearApiCache() {
 	for (const timer of apiServerStaleFollowups.values()) clearTimeout(timer);
 	apiServerStaleFollowups.clear();
 	apiCacheLoaded = false;
-	publicApiCacheClear();
 	// Dispatch is synchronous. Do not cancel new reads started by event listeners.
 	const cancelling = [...activeRefreshes];
 	for (const url of cancelling) emitApiCacheRefresh(url, "cancelled");
@@ -666,6 +708,7 @@ export function clearApiCache() {
 export function invalidateToolApiCache(toolName) {
 	const name = cleanCacheId(toolName);
 	if (!name) return 0;
+	resetCaches("tool");
 	toolGeneration++;
 	delete INDEX[name];
 	recentOwnerCacheDelete(name);
@@ -675,9 +718,11 @@ export function invalidateToolApiCache(toolName) {
 export function invalidateListApiCache(listId) {
 	const ident = cleanCacheId(listId);
 	if (!ident) return 0;
+	resetCaches("list");
 	return invalidateApiCacheWhere((url) => matchesListCache(url, new Set([ident])));
 }
 function invalidateListCollectionApiCache() {
+	resetCaches("list");
 	return invalidateApiCacheWhere(
 		(url) => apiPath(url) === LIST_COLLECTION_PATH || apiPath(url) === RECENT_COLLECTION_PATH
 	);
@@ -755,15 +800,32 @@ export async function paginate(
 	params = {},
 	{ pageSize = 100, maxPages = 10, requireComplete = false, map, createMapper } = {}
 ) {
-	/** @param {number} page */
-	const fetchPage = (page) =>
-		apiGet(path, {
+	const generation = cacheRevision();
+	const fetchPage = async (/** @type {number} */ page) => {
+		const query = {
 			...params,
 			page_size: String(pageSize),
 			page: String(page)
-		});
+		};
+		if (!requireComplete) return apiGet(path, query);
+		const url = `${API_BASE + path}?${new URLSearchParams(query)}`;
+		loadPersistentApiCache();
+		const entry = apiCache.get(url);
+		const data = entry && Date.now() - entry.ts < apiCachePolicy(url).freshMs ? entry.data : await apiFetch(url);
+		const saved = apiCache.get(url);
+		if (
+			generation !== cacheRevision() ||
+			!saved ||
+			Date.now() - saved.ts >= apiCachePolicy(url).freshMs ||
+			!Array.isArray(data.results)
+		) {
+			throw new Error("Missing fresh collection page");
+		}
+		return data;
+	};
 	/** @param {unknown[]} results @param {Array<Record<string,unknown>|T>} into */
 	const collect = (results, into) => {
+		if (generation !== cacheRevision()) throw new DOMException("Retired page", "AbortError");
 		const transform = createMapper?.() ?? map;
 		for (const r of results) if (isJsonRecord(r)) into.push(transform ? transform(r) : r);
 	};
@@ -784,18 +846,42 @@ export async function paginate(
 		pageFailure(error);
 		return out;
 	}
+	if (requireComplete && first.next && maxPages <= 1) throw new Error("Collection exceeds page limit");
 	const firstResults = first.results || [];
+	if (
+		requireComplete &&
+		!first.next &&
+		first.count !== undefined &&
+		first.count !== null &&
+		Number(first.count) !== firstResults.length
+	) {
+		throw new Error("Incomplete collection");
+	}
+	if (requireComplete && first.next && firstResults.length === 0) throw new Error("Empty collection page");
 	collect(firstResults, out);
 	if (!first.next || firstResults.length === 0) return out;
 
 	const count = Number(first.count);
 	if (Number.isFinite(count) && count > 0) {
 		const lastPage = Math.min(maxPages, Math.ceil(count / pageSize));
+		if (requireComplete && count > maxPages * pageSize) throw new Error("Collection exceeds page limit");
 		const rest = [];
 		for (let page = 2; page <= lastPage; page++) rest.push(page);
 		const pages = await Promise.all(rest.map((page) => fetchPage(page).catch(pageFailure)));
 		for (const data of pages) {
+			if (
+				requireComplete &&
+				data &&
+				data.count !== undefined &&
+				data.count !== null &&
+				Number(data.count) !== count
+			) {
+				throw new Error("Collection changed");
+			}
 			if (data) collect(data.results || [], out);
+		}
+		if (requireComplete && (out.length !== count || pages.at(-1)?.next || pages.length === 0)) {
+			throw new Error("Incomplete collection");
 		}
 		return out;
 	}
@@ -812,6 +898,9 @@ export async function paginate(
 		}
 		const results = data.results || [];
 		collect(results, out);
+		if (requireComplete && data.next && (page === maxPages || results.length === 0)) {
+			throw new Error("Collection exceeds page limit");
+		}
 		if (!data.next || results.length === 0) break;
 	}
 	return out;
@@ -973,9 +1062,10 @@ export function backendErrorBody(error) {
 export async function backendGetJson(path, signal) {
 	signal?.throwIfAborted();
 	const freshMs = backendGetFreshMs(path);
+	let storable = false;
 	if (freshMs > 0) {
 		const cached = backendGetCache.get(path);
-		if (cached && Date.now() - cached.ts < freshMs) {
+		if (cached && Date.now() >= cached.ts && Date.now() - cached.ts < freshMs) {
 			retireShellReads((key) => key === path);
 			return cached.data;
 		}
@@ -991,6 +1081,9 @@ export async function backendGetJson(path, signal) {
 				discardResponseBody(res);
 				return null;
 			}
+			storable = !/(?:^|[,\s])(?:no-store|private|no-cache|max-age=0)\b/i.test(
+				responseHeader(res, "Cache-Control")
+			);
 			const value = await readResponseBody(res, requestSignal);
 			if (value === null) return null;
 			if (!isJsonRecord(value) || (path.startsWith("/v1/canonical/tools/") && !isJsonArray(value.results))) {
@@ -1000,7 +1093,7 @@ export async function backendGetJson(path, signal) {
 		}
 	)
 		.then((data) => {
-			if (backendGetInflight.get(path) === request) {
+			if (backendGetInflight.get(path) === request && storable && data !== null) {
 				setBoundedCacheEntry(backendGetCache, path, { data, ts: Date.now() });
 			}
 			return data;
@@ -1048,13 +1141,22 @@ export async function backendWriteJson(method, path, body, csrf) {
  * @param {string} path
  * @param {unknown} body
  * @param {string} csrf
- * @returns {Promise<void>} resolves either way — overlay write-through pushes never throw
+ * @returns {Promise<boolean>} true only for a confirmed overlay write
  */
 export async function backendPutJson(path, body, csrf) {
 	try {
-		await backendWriteJson("PUT", path, body, csrf);
+		const reply = await backendWriteJson("PUT", path, body, csrf);
+		if (reply === null || (isJsonRecord(reply) && reply.ok === true)) return true;
+		reportFailure("overlay-write", true);
+		return false;
 	} catch {
 		// Keep the queued writes moving; this change remains local.
 		reportFailure("overlay-write", true);
+		return false;
 	}
+}
+
+/** @param {string} path */
+export function backendReadTime(path) {
+	return backendGetCache.get(path)?.ts ?? Date.now();
 }
