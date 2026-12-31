@@ -73,7 +73,6 @@
 {"module":"public_html.views.search","symbol":"resolveSort","kind":"function","node_id":"function:schiste/toolhub-evolved:iyk4bjgegummfwkee2ilml4ji4","file":"public_html/views/search.js"}
 {"module":"public_html.views.search","symbol":"resolveSort","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nicy6nxhfcdmh4pq72irr5cx5u","file":"public_html/views/search.js"}
 {"module":"public_html.views.search","symbol":"results.map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:jk6j54xbahaul5zalai5ljbeui","file":"public_html/views/search.js"}
-{"module":"public_html.views.search","symbol":"results.sort","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:egzwhbczqsdyp7eb6e2pt3uxte","file":"public_html/views/search.js"}
 {"module":"public_html.views.search","symbol":"searchPeoplePreview","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:bsm7hs5u5frcrhzl7buavbfv54","file":"public_html/views/search.js"}
 {"module":"public_html.views.search","symbol":"searchPeoplePreview","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ttyz7w53n2bd6smdfoqcbszfda","file":"public_html/views/search.js"}
 {"module":"public_html.views.search","symbol":"searchSkillsPreview","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:mkmz5vci5nq6qz2oqb5h3ekoqu","file":"public_html/views/search.js"}
