@@ -532,7 +532,7 @@ function baseTool(t) {
 }
 
 /** @param {unknown} row @returns {Tool} */
-function readBase(row) {
+export function readBase(row) {
 	if (!namedTool(row)) throw new TypeError("Invalid tool identity");
 	return baseTool(row);
 }

@@ -3,10 +3,17 @@ import { routeSignal } from "./route-signal.js";
 import { reportFailure, runTask } from "../lib/core/failures.js";
 import { isJsonRecord } from "../lib/core/json.js";
 import { $, $$, $input, dirAttrs, esc, textAttrs } from "../lib/core/dom.js";
-import { ownToolsForHome, featuredLists, homeSnapshot, homeSections, homeReplica } from "../lib/core/home-data.js";
+import {
+	homeContext,
+	cachedOwnTools,
+	ownToolsForHome,
+	featuredLists,
+	homeSnapshot,
+	homeSections,
+	homeReplica
+} from "../lib/core/home-data.js";
 import { t, tWithElements, updatedTimeTag } from "../lib/core/i18n.js";
 import { cachedCanonicalTools, getToolsByName } from "../lib/core/api.js";
-import { toolBatch } from "../lib/core/tool-normalizer.js";
 import {
 	attachEndorsements,
 	attachEvolvedSummaries,
@@ -19,8 +26,8 @@ import {
 	wikiMatches
 } from "../lib/core/signals.js";
 import { navigateTo, NEEDS, PERSONAS, toolHref } from "../lib/core/routing.js";
-import { serverUserName, signedIn } from "../lib/core/session.js";
-import { favNames, personalToolsCacheGet, personalToolsCacheSet } from "../lib/core/store.js";
+import { signedIn } from "../lib/core/session.js";
+import { favNames } from "../lib/core/store.js";
 import { avatar } from "../lib/atoms/avatar.js";
 import { button } from "../lib/atoms/button.js";
 import { icon } from "../lib/atoms/icon.js";
@@ -63,29 +70,18 @@ function bindIntentListeners(intentForm, closeMenus, signal) {
 }
 
 /** @typedef {[string, string]} IntentOption */
-/** @type {IntentOption[]} */
-const WIKI_OPTIONS = [
-	// Stryker disable next-line StringLiteral: projectItems() overrides the label for the value="" row with "any project", so this "Any wiki" string is never rendered — equivalent.
-	["", "Any wiki"],
-	["wikidata.org", t("home.wikiWikidata", "Wikidata")],
-	["commons.wikimedia.org", t("home.wikiCommons", "Commons")],
-	["en.wikipedia.org", t("home.wikiEnglishWikipedia", "English Wikipedia")],
-	["*.wikipedia.org", t("home.wikiAnyWikipedia", "Any Wikipedia")],
-	["*.wikisource.org", t("home.wikiAnyWikisource", "Any Wikisource")],
-	["meta.wikimedia.org", t("home.wikiMetaWiki", "Meta-Wiki")]
-];
-/** @typedef {{label: string, anyLabel: string, param: string, options: IntentOption[]}} IntentAxis */
+/** @typedef {{label: () => string, anyLabel: () => string, param: string, options: IntentOption[]}} IntentAxis */
 /** @type {{audiences: IntentAxis, tasks: IntentAxis}} */
 const INTENT_AXES = {
 	audiences: {
-		label: t("home.madeFor", "made for"),
-		anyLabel: t("home.anyone", "anyone"),
+		label: () => t("home.madeFor", "made for"),
+		anyLabel: () => t("home.anyone", "anyone"),
 		param: "audiences__term",
 		options: PERSONAS.map(([, label, term]) => [term, label.toLowerCase()])
 	},
 	tasks: {
-		label: t("home.to", "to"),
-		anyLabel: t("home.doAnything", "do anything"),
+		label: () => t("home.to", "to"),
+		anyLabel: () => t("home.doAnything", "do anything"),
 		param: "tasks__term",
 		options: NEEDS.map(([, label, term]) => [term, label.toLowerCase()])
 	}
@@ -95,43 +91,12 @@ const INTENT_AXES = {
 /** @import {PersonalTools} from "../lib/core/home-data.js" */
 /** @typedef {PersonalTools | {status: "loading"}} PersonalSection */
 /** @typedef {{ favorites: PersonalTools, ownTools: PersonalTools }} PersonalHomeModel */
-/** @typedef {{ model: PersonalHomeModel, refresh?: Promise<PersonalHomeModel> }} PersonalHomeResult */
 /** @typedef {{ lists: ToolList[], featuredRanked: Tool[], mostListedRanked: Tool[], recentTools: Tool[], personal?: {favorites: PersonalSection, ownTools: PersonalSection}, cacheFallback?: boolean, replica?: unknown }} HomeModel */
 /** @typedef {Tool & { endorsement?: { count?: number } }} HomeTool */
 
-// Account resolution is substantially more expensive than the public catalog
-// reads. Keep one request per signed-in user in flight and reuse its result for
-// a short window so cache-refresh repaints cannot re-run the resolver.
-const PERSONAL_HOME_TTL_MS = 30_000;
-const PERSONAL_HOME_CACHE_MAX = 4;
-/** @type {Map<string, { model: PersonalHomeModel, expiresAt: number }>} */
-const personalHomeCache = new Map();
-/** @type {Map<string, Promise<PersonalHomeModel>>} */
-const personalHomeRequests = new Map();
-const PERSONAL_TOOLS_CACHE_TTL_MS = 5 * 60 * 1000;
-
-/**
- * Read the account-scoped browser cache. The username is part of the cache
- * record rather than an implicit global, so switching accounts cannot reuse a
- * previous user's associations.
- * @param {string} username
- * @returns {{ tools: Tool[], updatedAt: number } | null}
- */
-function readPersonalToolsCache(username) {
-	const cached = personalToolsCacheGet(username);
-	if (!cached) return null;
-	const batch = toolBatch();
-	return { tools: cached.tools.map((tool) => batch.normalizeTool(tool)), updatedAt: cached.updatedAt };
-}
-
-/** @param {string} username @param {Tool[]} tools */
-function writePersonalToolsCache(username, tools) {
-	personalToolsCacheSet(username, tools);
-}
-
 /** @returns {IntentOption[]} */
 function intentAxisItems() {
-	return Object.entries(INTENT_AXES).map(([value, cfg]) => [value, cfg.label]);
+	return Object.entries(INTENT_AXES).map(([value, cfg]) => [value, cfg.label()]);
 }
 /** @param {string} axis */
 function intentAxis(axis) {
@@ -140,12 +105,21 @@ function intentAxis(axis) {
 /** @param {string} axis @returns {IntentOption[]} */
 function intentTermItems(axis) {
 	const cfg = intentAxis(axis);
-	return [["", cfg.anyLabel], ...cfg.options];
+	return [["", cfg.anyLabel()], ...cfg.options];
 }
 /** @returns {IntentOption[]} */
 function projectItems() {
-	return WIKI_OPTIONS.map(([value, label]) => [value, value ? label : t("home.anyProject", "any project")]);
+	return [
+		["", t("home.anyProject", "any project")],
+		["wikidata.org", t("home.wikiWikidata", "Wikidata")],
+		["commons.wikimedia.org", t("home.wikiCommons", "Commons")],
+		["en.wikipedia.org", t("home.wikiEnglishWikipedia", "English Wikipedia")],
+		["*.wikipedia.org", t("home.wikiAnyWikipedia", "Any Wikipedia")],
+		["*.wikisource.org", t("home.wikiAnyWikisource", "Any Wikisource")],
+		["meta.wikimedia.org", t("home.wikiMetaWiki", "Meta-Wiki")]
+	];
 }
+
 /**
  * @param {IntentOption[]} items
  * @param {string} value
@@ -278,10 +252,11 @@ function listsGridHTML(lists, empty) {
 /**
  * Resolve favorite names from the local-first canonical cache, then fill gaps
  * from the last published local catalog generation. The order follows the user's saved order.
+ * @param {string[]} names
+ * @param {() => boolean} current
  * @returns {Promise<PersonalTools>}
  */
-async function favoriteToolsForHome() {
-	const names = favNames();
+async function favoriteToolsForHome(names, current) {
 	if (names.length === 0) return { status: "ready", tools: [] };
 	/** @type {Tool[]} */
 	let cached = [];
@@ -291,6 +266,7 @@ async function favoriteToolsForHome() {
 	} catch {
 		cacheFailed = true;
 	}
+	if (!current()) return unavailableTools();
 	const found = new Set(cached.map((tool) => tool.name));
 	const missing = names.filter((name) => !found.has(name));
 	/** @type {Tool[]} */
@@ -304,82 +280,6 @@ async function favoriteToolsForHome() {
 /** @returns {PersonalTools} */
 function unavailableTools() {
 	return { status: "failed" };
-}
-
-/** @param {PersonalTools} next @param {PersonalTools | undefined} previous */
-function preserveUsableTools(next, previous) {
-	return next.status === "failed" && previous?.status === "ready" && previous.tools.length > 0 ? previous : next;
-}
-
-/** @param {string} key @returns {Promise<PersonalHomeModel>} */
-async function resolvePersonalHomeModel(key) {
-	/** @type {[PersonalTools, PersonalTools]} */
-	const [favorites, ownTools] = await Promise.all([
-		favoriteToolsForHome().catch(unavailableTools),
-		ownToolsForHome().catch(unavailableTools)
-	]);
-	if (ownTools.status === "ready") writePersonalToolsCache(key, ownTools.tools);
-	return attachAndCachePersonalHome(key, favorites, ownTools);
-}
-
-/**
- * Attach signals to the combined tool set and cache the resulting model. Shared
- * by the fresh-fetch and cached-tools paths, which differ only in where
- * `ownTools` came from.
- * @param {string} key
- * @param {PersonalTools} favorites
- * @param {PersonalTools} ownTools
- * @returns {Promise<PersonalHomeModel>}
- */
-async function attachAndCachePersonalHome(key, favorites, ownTools) {
-	// Merge before caching so that a later repaint also retains usable results.
-	const previous = personalHomeCache.get(key)?.model;
-	const model = {
-		favorites: preserveUsableTools(favorites, previous?.favorites),
-		ownTools: preserveUsableTools(ownTools, previous?.ownTools)
-	};
-	const allTools = [model.favorites, model.ownTools].flatMap((section) =>
-		section.status === "ready" ? section.tools : []
-	);
-	await Promise.all([
-		attachEndorsements(allTools, { defer: true }),
-		attachEvolvedSummaries(allTools, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
-	]);
-	personalHomeCache.delete(key);
-	personalHomeCache.set(key, { model, expiresAt: Date.now() + PERSONAL_HOME_TTL_MS });
-	while (personalHomeCache.size > PERSONAL_HOME_CACHE_MAX) {
-		const oldest = personalHomeCache.keys().next().value;
-		if (oldest === undefined) break;
-		personalHomeCache.delete(oldest);
-	}
-	return model;
-}
-
-/** @param {string} key @returns {Promise<PersonalHomeModel>} */
-function startPersonalHomeRequest(key) {
-	const pending = personalHomeRequests.get(key);
-	if (pending) return pending;
-	const request = resolvePersonalHomeModel(key).finally(() => {
-		personalHomeRequests.delete(key);
-	});
-	personalHomeRequests.set(key, request);
-	return request;
-}
-
-/** @returns {Promise<PersonalHomeResult>} */
-async function personalHomeModel() {
-	const key = serverUserName() || "signed-in";
-	const cached = personalHomeCache.get(key);
-	if (cached && cached.expiresAt > Date.now()) return { model: cached.model };
-	const stored = readPersonalToolsCache(key);
-	if (!stored) return { model: await startPersonalHomeRequest(key) };
-
-	const favorites = await favoriteToolsForHome().catch(unavailableTools);
-	const model = await attachAndCachePersonalHome(key, favorites, { status: "ready", tools: stored.tools });
-	if (Date.now() - stored.updatedAt > PERSONAL_TOOLS_CACHE_TTL_MS) {
-		return { model, refresh: startPersonalHomeRequest(key) };
-	}
-	return { model };
 }
 
 /**
@@ -495,14 +395,15 @@ async function enrichHomeTools(featured) {
  * @returns {Promise<HomeModel | null>}
  */
 async function composedHomeModel() {
+	const { current } = homeContext();
 	const data = await homeSnapshot();
-	if (!data) return null;
+	if (!current() || !data) return null;
 	const { lists, recentTools } = data;
 	const featured = dedupeTools(lists.flatMap((l) => l.tools));
 	if (featured.length === 0 && recentTools.length === 0) return null;
 	// Seed first so only missing summaries need a request.
-	seedEvolvedSummaries(data.summaries || {});
-	seedListMemberships(data.endorsements || {});
+	seedEvolvedSummaries(data.summaries || {}, data.updatedAt);
+	seedListMemberships(data.endorsements || {}, data.updatedAt);
 	const grids = await enrichHomeTools(featured);
 	return {
 		lists,
@@ -563,28 +464,57 @@ function homeViewContext() {
 	return { initialState, authenticated: signedIn() };
 }
 
-/** @param {(model: PersonalHomeModel)=>void} update */
-async function loadPersonalHome(update) {
-	const result = await personalHomeModel().catch(() => {
-		reportFailure("personal-home");
-		return null;
-	});
-	if (!result) {
-		update({ favorites: unavailableTools(), ownTools: unavailableTools() });
-		return;
+/**
+ * Rebuild the personal sections on each paint. Only the account lookup is
+ * cached. A change to the ordered favorites during a read supersedes it.
+ * @param {(model: PersonalHomeModel)=>void} update
+ * @param {() => boolean} current
+ */
+async function loadPersonalHome(update, current) {
+	if (!current()) return;
+	const cached = cachedOwnTools();
+	/** @param {Promise<PersonalTools>} own
+	 * @param {boolean} refresh
+	 * @param {PersonalTools} [selected]
+	 * @returns {Promise<void>}
+	 */
+	async function paint(own, refresh, selected) {
+		if (!current()) return;
+		const names = favNames();
+		const stillSelected = () => {
+			if (!current()) return false;
+			const latest = favNames();
+			return latest.length === names.length && names.every((name, i) => latest[i] === name);
+		};
+		const [favorites, ownTools] = await Promise.all([
+			selected ?? favoriteToolsForHome(names, stillSelected).catch(unavailableTools),
+			own.catch(unavailableTools)
+		]);
+		if (!stillSelected()) return paint(own, refresh);
+		const tools = [favorites, ownTools].flatMap((section) => (section.status === "ready" ? section.tools : []));
+		await Promise.all([
+			attachEndorsements(tools, { defer: true }),
+			attachEvolvedSummaries(tools, { graceMs: EVOLVED_SUMMARY_GRACE_MS })
+		]);
+		if (!stillSelected()) return paint(own, refresh);
+		update({ favorites, ownTools });
+		if (!refresh || !current()) return;
+		// Another mount may have refreshed while favorites were resolving.
+		const latest = cachedOwnTools();
+		const fresh = latest && !latest.refresh ? latest.section : await ownToolsForHome().catch(unavailableTools);
+		if (fresh.status === "failed" && stillSelected()) return;
+		return paint(
+			fresh.status === "ready" ? Promise.resolve(fresh) : own,
+			false,
+			stillSelected() ? favorites : undefined
+		);
 	}
-	update(result.model);
-	if (result.refresh) {
-		const refreshed = await result.refresh.catch(() => {
-			reportFailure("personal-home-refresh");
-			return null;
-		});
-		if (refreshed) update(refreshed);
-	}
+	return paint(cached ? Promise.resolve(cached.section) : ownToolsForHome(), Boolean(cached?.refresh));
 }
 
 export async function viewHome() {
 	const { initialState, authenticated } = homeViewContext();
+	const context = homeContext();
 	// Signed-out home is composed in one request; filtered and personal views
 	// retain their parallel local queries and deferred enrichment.
 	const composed =
@@ -594,6 +524,7 @@ export async function viewHome() {
 					reportFailure("composed-home");
 					return null;
 				});
+	if (!context.current()) throw new DOMException("Catalog changed", "AbortError");
 	const [home, initialModel] = composed
 		? [{ replica: composed.replica }, composed]
 		: await Promise.all([
@@ -753,15 +684,15 @@ export async function viewHome() {
 				homeMain.innerHTML = `<p class="empty">${t("home.refreshError", "Unable to refresh tools right now.")}</p>`;
 				homeRecent.innerHTML = `<li class="recent__empty">${t("home.recentRefreshError", "Unable to refresh recently updated tools.")}</li>`;
 			};
-			const current = () => !signal.aborted && homeMain.isConnected && homeRecent.isConnected;
+			const current = () =>
+				context.current() && !signal.aborted && homeMain.isConnected && homeRecent.isConnected;
 			if (authenticated) {
 				runTask(
 					"personal-home",
 					loadPersonalHome((personal) => {
-						if (!current()) return;
 						initialModel.personal = personal;
 						renderHomeModel(initialModel);
-					})
+					}, current)
 				);
 			}
 			const refreshHome = async () => {
