@@ -1386,7 +1386,9 @@ test("mount edit: requests /search/tools/ with q + page_size 8", async () => {
 	document.querySelector("#le-q").value = "maps";
 	document.querySelector("[data-le-search]").dispatchEvent(new MouseEvent("click", { bubbles: true }));
 	await tick();
-	assert.deepEqual(h.apiGet.mock.calls.at(-1), ["/search/tools/", { q: "maps", page_size: "8" }]);
+	const [path, params] = h.apiGet.mock.calls.at(-1);
+	assert.equal(path, "/search/tools/");
+	assert.deepEqual(Object.fromEntries(params), { q: "maps", page_size: "8", include_facets: "false", view: "card" });
 });
 
 test("mount edit: shows the Searching… placeholder synchronously", () => {
@@ -1505,4 +1507,31 @@ test.each(["save", "retry"])("list %s invalidates official reads without deletin
 		assert.equal(h.demoListSave.mock.calls.length, 0);
 		assert.equal(h.clearApiCache.mock.calls.length, result.result === "official" ? 1 : 0);
 	}
+});
+
+test("list overview and localized picker rows leave the detail index alone", async () => {
+	const { INDEX } = await import("../../public_html/lib/core/api.js");
+	const { publicLists, searchListCandidates } = await import("../../public_html/lib/core/list-catalog.js");
+	const { demoStore, DEMO_KEYS } = await import("../../public_html/lib/core/store.js");
+	const tool = { name: "picker", title: { fr: "Carte" }, evidence: "large".repeat(3000) };
+	h.apiGet
+		.mockResolvedValueOnce({
+			results: [
+				{ id: 7, title: "Tools", tools: [tool, tool, null, {}, { name: "" }, "raw"] },
+				{ id: "none", title: "Empty" }
+			]
+		})
+		.mockResolvedValue({ results: [tool] });
+	const lists = await publicLists();
+	assert.deepEqual(lists, [
+		{ id: 7, title: "Tools", description: "", toolCount: 2 },
+		{ id: "none", title: "Empty", description: "", toolCount: 0 }
+	]);
+	const rows = await searchListCandidates("map");
+	assert.deepEqual(rows, [{ name: "picker", title: "Carte", titleLanguage: "fr" }]);
+	assert.ok(new TextEncoder().encode(JSON.stringify({ lists, rows })).length < 256);
+	demoStore.set(DEMO_KEYS.toolEdits, { picker: { title: "Local edit" } });
+	demoStore.set(DEMO_KEYS.toolAnnos, { picker: { titleLanguage: "de" } });
+	assert.deepEqual(await searchListCandidates("map"), [{ name: "picker", title: "Local edit", titleLanguage: "de" }]);
+	assert.equal(Object.hasOwn(INDEX, "picker"), false);
 });

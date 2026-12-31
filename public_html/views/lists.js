@@ -562,7 +562,7 @@ function bindListCandidateSearch(work, resultsEl) {
 			resultsEl.innerHTML =
 				rows.length > 0
 					? rows
-							.map((/** @type {Tool} */ t) => {
+							.map((t) => {
 								const inList = work.tools.includes(t.name);
 								return `<button class="le__result${inList ? " is-in" : ""}" type="button" data-add="${esc(t.name)}" ${inList ? "disabled" : ""}>
 						${inList ? icon("check") : icon("add")} <span${textAttrs(t.title, t.titleLanguage)}>${esc(t.title)}</span></button>`;

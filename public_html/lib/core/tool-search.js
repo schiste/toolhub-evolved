@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { cardSearchParams } from "./card-search.js";
 import { reportFailure } from "./failures.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
 import { apiCached, apiGet, backendGetJson, normalizeTool } from "./api.js";
@@ -71,10 +72,7 @@ export function requestSearchFacets(api) {
 
 /** @param {URLSearchParams} filters */
 export async function searchToolCards(filters) {
-	const api = new URLSearchParams(filters);
-	api.set("include_facets", "false");
-	api.set("view", "card");
-	const liveData = await apiGet("/search/tools/", api);
+	const liveData = await apiGet("/search/tools/", cardSearchParams(filters));
 	return {
 		data: { count: liveData.count },
 		results: (liveData.results || []).map((tool) => normalizeTool(tool)),

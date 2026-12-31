@@ -413,10 +413,31 @@ function namedTool(row) {
 	return isJsonRecord(row) && typeof row.name === "string" && row.name.length > 0;
 }
 
+/** @param {Record<string,unknown>&{name:string}} row */
+function toolTitle(row) {
+	const field = localizedText(row.title, row._language);
+	return { name: row.name, title: field.value || row.name, titleLanguage: field.value ? field.lang : null };
+}
+
+/** Keep picker labels consistent with local edits without adding full tools to INDEX.
+ * @param {unknown} row
+ */
+export function toolCandidate(row) {
+	if (!namedTool(row)) throw new TypeError("Invalid tool identity");
+	const label = toolTitle(row);
+	for (const map of [toolEditsMap(), toolAnnosMap()]) {
+		const draft = toolDraftRow(map, row.name);
+		if (!draft) continue;
+		const { title, titleLanguage } = dataPatch(draft);
+		if (title !== undefined) label.title = title;
+		if (titleLanguage !== undefined) label.titleLanguage = titleLanguage;
+	}
+	return label;
+}
+
 /** @param {Record<string,unknown>&{name:string}} t @returns {Tool} */
 function baseTool(t) {
 	const ann = isJsonRecord(t.annotations) ? t.annotations : {};
-	const titleField = localizedText(t.title, t._language);
 	const descriptionField = localizedText(t.description, t._language);
 	const subtitleField = localizedText(pick(t.subtitle, ann.subtitle, null), t._language);
 	const authorObjs = (isJsonArray(t.author) ? t.author : [t.author])
@@ -435,9 +456,7 @@ function baseTool(t) {
 	const privacyPolicyUrls = urls(t.privacy_policy_url, ann.privacy_policy_url);
 	const lifecycle = typeof t._lifecycle === "string" ? t._lifecycle : "";
 	return {
-		name: t.name,
-		title: titleField.value || t.name,
-		titleLanguage: titleField.value ? titleField.lang : null,
+		...toolTitle(t),
 		description: descriptionField.value || "",
 		descriptionLanguage: descriptionField.value ? descriptionField.lang : null,
 		url: toolText(pick(t.url, ann.url, "")) ?? "",
@@ -515,22 +534,27 @@ export function normalizeTool(row) {
 	return o;
 }
 
-/**
- * @param {Record<string,unknown>} l
- * @returns {ToolList}
- */
-export function normalizeList(l) {
-	const tools = isJsonArray(l.tools)
-		? l.tools.filter((item) => namedTool(item)).map((item) => normalizeTool(item))
-		: [];
+/** @param {Record<string,unknown>} list @param {number} toolCount */
+function listMetadata(list, toolCount) {
 	return {
-		id: typeof l.id === "number" ? l.id : (toolText(l.id) ?? ""),
-		title: toolText(l.title) || t("api.untitledList", "Untitled list"),
-		description: toolText(l.description) || "",
-		toolCount: tools.length,
-		tools,
-		featured: Boolean(l.featured)
+		id: typeof list.id === "number" ? list.id : (toolText(list.id) ?? ""),
+		title: toolText(list.title) || t("api.untitledList", "Untitled list"),
+		description: toolText(list.description) || "",
+		toolCount
 	};
+}
+
+/** @param {Record<string,unknown>} list */
+export function listOverview(list) {
+	return listMetadata(list, isJsonArray(list.tools) ? list.tools.filter((tool) => namedTool(tool)).length : 0);
+}
+
+/** @param {Record<string,unknown>} list @returns {ToolList} */
+export function normalizeList(list) {
+	const tools = isJsonArray(list.tools)
+		? list.tools.filter((tool) => namedTool(tool)).map((tool) => normalizeTool(tool))
+		: [];
+	return { ...listMetadata(list, tools.length), tools, featured: Boolean(list.featured) };
 }
 
 /**
