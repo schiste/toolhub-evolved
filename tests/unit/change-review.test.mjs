@@ -125,3 +125,23 @@ test("a mismatched review invalidates the first confirmation without hiding the 
 	form.querySelector("[data-change-review-edit]").click();
 	assert.equal(form.querySelector("[data-change-review]").hidden, true);
 });
+
+test("ordered edits preserve duplicates and order without scanning the opposite array", () => {
+	let scans = 0;
+	class Values extends Array {
+		includes(...args) {
+			scans++;
+			return super.includes(...args);
+		}
+	}
+	const values = Values.from({ length: 256 }, (_, index) => String(index));
+	const before = values.concat("removed", "first", "removed");
+	const after = Values.from(values).reverse().concat("added", "second", "added");
+	const edit = (next) => fieldChange({ key: "tools", label: "Tools", type: "ordered-list", before, after: next });
+	const change = edit(after);
+	assert.deepEqual([...change.added], ["added", "second", "added"]);
+	assert.deepEqual([...change.removed], ["removed", "first", "removed"]);
+	assert.equal(change.reordered, false);
+	assert.equal(edit(Values.from(before).reverse()).reordered, true);
+	assert.equal(scans, 0);
+});

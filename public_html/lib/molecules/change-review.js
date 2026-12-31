@@ -88,8 +88,10 @@ export function fieldChange(descriptor) {
 	/** @type {FieldChange} */
 	const change = { key: descriptor.key, label: descriptor.label, type, before, after };
 	if (Array.isArray(before) && Array.isArray(after)) {
-		change.added = after.filter((item) => !before.includes(item));
-		change.removed = before.filter((item) => !after.includes(item));
+		const previous = new Set(before);
+		const next = new Set(after);
+		change.added = after.filter((item) => !previous.has(item));
+		change.removed = before.filter((item) => !next.has(item));
 		change.reordered = type === "ordered-list" && change.added.length === 0 && change.removed.length === 0;
 	}
 	return change;

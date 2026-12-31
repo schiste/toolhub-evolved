@@ -234,3 +234,36 @@ test("reinstalling the palette leaves only the current click listener", () => {
 	click($("#command-palette-trigger"));
 	assert.equal(beforeOpen.mock.calls.length, 1);
 });
+
+test("repeated navigation updates only the old and new options and keeps the count and focus", () => {
+	initCommandPalette();
+	openCommandPalette();
+	const input = $("#command-input");
+	const status = $("#command-status").firstChild;
+	const options = [...document.querySelectorAll("[data-command-index]")];
+	const writes = options.map((option) => vi.spyOn(option, "setAttribute"));
+	const last = options.length - 1;
+	assert.ok(last > 1);
+	for (const [direction, index] of [
+		["ArrowUp", last],
+		["ArrowDown", 0],
+		["End", last],
+		["End", last],
+		["Home", 0]
+	]) {
+		key(input, direction);
+		assert.equal(document.activeElement, input);
+		assert.ok($("#command-status").firstChild === status);
+		assert.equal(input.getAttribute("aria-activedescendant"), options[index].id);
+		for (const [i, option] of options.entries()) {
+			assert.ok($(`#${option.id}`) === option);
+			assert.equal(option.classList.contains("is-active"), i === index);
+			assert.equal(option.getAttribute("aria-selected"), String(i === index));
+		}
+	}
+	assert.equal(writes.flatMap((spy) => spy.mock.calls).filter(([attr]) => attr === "aria-selected").length, 8);
+	input.value = "api";
+	input.dispatchEvent(new Event("input", { bubbles: true }));
+	assert.equal(options[0].isConnected, false);
+	assert.equal(input.getAttribute("aria-activedescendant"), "command-option-0");
+});

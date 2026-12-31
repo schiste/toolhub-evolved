@@ -301,6 +301,12 @@ function setPageInert(on) {
 	});
 }
 
+/** @param {HTMLElement | null} button @param {boolean} selected */
+function selectOption(button, selected) {
+	button?.classList.toggle("is-active", selected);
+	button?.setAttribute("aria-selected", String(selected));
+}
+
 /** @param {CommandItem} item @param {number} index */
 function renderOption(item, index) {
 	const row = document.createElement("li");
@@ -308,10 +314,9 @@ function renderOption(item, index) {
 	const button = document.createElement("button");
 	button.type = "button";
 	button.className = "command-palette__item";
-	button.classList.toggle("is-active", index === activeIndex);
 	button.id = optionId(index);
 	button.setAttribute("role", "option");
-	button.setAttribute("aria-selected", String(index === activeIndex));
+	selectOption(button, index === activeIndex);
 	button.tabIndex = -1;
 	button.dataset.commandIndex = String(index);
 	const glyph = document.createElement("span");
@@ -366,8 +371,13 @@ function render() {
  */
 function setActiveIndex(next) {
 	if (currentItems.length === 0) return;
-	activeIndex = (next + currentItems.length) % currentItems.length;
-	render();
+	const index = (next + currentItems.length) % currentItems.length;
+	if (index === activeIndex) return;
+	selectOption($(`#${optionId(activeIndex)}`), false);
+	activeIndex = index;
+	const id = optionId(activeIndex);
+	selectOption($(`#${id}`), true);
+	input()?.setAttribute("aria-activedescendant", id);
 }
 
 /** @param {CommandItem} item */
