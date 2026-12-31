@@ -1,0 +1,11 @@
+{"module":"tools.check-control-cpu","symbol":"VisitorKeys","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:tw3h42lax33rsjhzajjigjz3qi","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"checkCall","kind":"function","node_id":"function:schiste/toolhub-evolved:sma7hspvj2izub2zwstj5apjaa","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"controlCpuViolations","kind":"function","node_id":"function:schiste/toolhub-evolved:iy22jz5ziqtdynkmf7vka6lubm","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"nameOf","kind":"function","node_id":"function:schiste/toolhub-evolved:oixp427prcraztu5yjjdpvbc4e","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"nameOf","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:sf4ytvcbl4ban3mws2izfdrjke","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fmls6xpm34fwubslafopkwtiym","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qkccfpf2imcuk6eleczug7sgua","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"pathToFileURL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:m5f3a2to2snpry3ovcpm7fwnmm","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"paths","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:yvwykmln7sewoiwqx6lrtnoqce","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zxjerjlxu3rdejlwhheefqqmse","file":"tools/check-control-cpu.mjs"}
+{"module":"tools.check-control-cpu","symbol":"visit","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:fczeyf4q2zgktzy4kjecwkqhwi","file":"tools/check-control-cpu.mjs"}

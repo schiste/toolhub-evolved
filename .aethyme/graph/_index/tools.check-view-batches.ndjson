@@ -1,0 +1,17 @@
+{"module":"tools.check-view-batches","symbol":"Map","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:rbj4gxemmt4omamhogs7ksjriy","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"Set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:z5a7hmoco3hpcr5lzirvkmudvu","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"VisitorKeys","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:wtjlvfrjjoo2333xd2wwkocdxe","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"imports.set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:f5r5lf6todlniuksueh3lnzgbm","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"iterations","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:gkjjy42itw6cznnp2mxqao2s7y","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"owners","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:tokoryoxuv24c76j4ndeqyjbqi","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"owners.has","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:6wfxt5lxl5xla64o6ylq5qfzuu","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:h3aqjwwkf2fxue5azifzb54qmm","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"parse","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:kjeg2ut4qttueh52hglwgj5gc4","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"pathToFileURL","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qxkdtaklbu3edmpcy4u6dg6loi","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"readFileSync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:z3xahz3kivc3psrgfsrl3xznpu","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"repeatedHelpers","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:tohwn7ctoit3wwkzcyfc77weua","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"repeatedHelpers.has","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nrtyrfj24gqawa7pcoltd6pkxm","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"singles","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:rh72hqwp3ukafcgp72rhdc4vly","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"viewBatchViolations","kind":"function","node_id":"function:schiste/toolhub-evolved:pyx3yxgmhuhfxmowdurb7nlaym","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"views","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:4r3og7d6cj7c2dicr3hypj6uwq","file":"tools/check-view-batches.mjs"}
+{"module":"tools.check-view-batches","symbol":"visit","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:qkh6uzoqcnzr75cvc5w3cnki7a","file":"tools/check-view-batches.mjs"}
