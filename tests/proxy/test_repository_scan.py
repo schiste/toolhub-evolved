@@ -486,6 +486,38 @@ def test_the_limit_still_applies_when_a_null_checked_at_is_present():
     assert len(repository_scan.candidate_tools(2)) == 2
 
 
+def test_retention_comparisons_scale_with_queue_height():
+    """Force every overflow to displace an entry without depending on wall time."""
+    comparisons = 0
+
+    class CountedName(str):
+        def __lt__(self, other):
+            nonlocal comparisons
+            comparisons += 1
+            return super().__lt__(other)
+
+        def __gt__(self, other):
+            nonlocal comparisons
+            comparisons += 1
+            return super().__gt__(other)
+
+    total, depth = 512, 64
+    order = (True, datetime(2025, 1, 1))
+    bucket = []
+    for index in range(total):
+        name = CountedName(str(50000 - index))
+        repository_scan._retain_earliest(bucket, (order, name, {}), depth)
+        assert len(bucket) == min(index + 1, depth)
+    assert 0 < comparisons < 2 * total * depth.bit_length()
+
+
+def test_equal_rank_never_compares_record_dictionaries():
+    bucket = []
+    for index in range(3):
+        repository_scan._retain_earliest(bucket, ((False, datetime.min), "same", {"id": index}), 2)
+    assert len(bucket) == 2
+
+
 def _seed_origin(root: Path) -> Path:
     """Build a repository whose analyzable content is a tiny fraction of its bytes."""
     origin = root / "origin"
@@ -626,6 +658,43 @@ def _analyzed_report(session, name):
     session.add(report)
     session.flush()
     return report.id
+
+
+def test_bounded_batch_and_both_lanes_keep_the_earliest_records():
+    # Catalog rows arrive in name order. The newest rows enter first and
+    # must lose to checked-at ties, null checks and finally a missing state.
+    with db.session_scope() as s:
+        for prefix, checked in (
+            ("a", datetime(2025, 1, 2)),
+            ("b", datetime(2025, 1, 1)),
+            ("c", datetime(2025, 1, 1)),
+            ("d", datetime(2025, 1, 1)),
+            ("y", None),
+        ):
+            for lane in ("backlog", "refresh"):
+                name = f"{prefix}-{lane}"
+                _cached_tool(s, name)
+                s.add(
+                    RepositoryAnalysisState(
+                        tool_name=name,
+                        status="analyzed" if lane == "refresh" else "pending",
+                        report_id=_analyzed_report(s, name) if lane == "refresh" else None,
+                        checked_at=checked,
+                    )
+                )
+        _cached_tool(s, "z-unseen")
+
+    def expected(*names):
+        return [(name, {"name": name, "repository": f"https://github.com/example/{name}"}) for name in names]
+
+    assert repository_scan.candidate_tools(4) == expected("z-unseen", "y-backlog", "y-refresh", "b-backlog")
+    assert repository_scan.partition_candidates(3) == (
+        expected("z-unseen", "y-backlog", "b-backlog"),
+        expected("y-refresh", "b-refresh", "c-refresh"),
+    )
+    assert repository_scan.candidate_tools(0) == expected("z-unseen")
+    assert repository_scan.partition_candidates(0) == ([], [])
+    assert repository_scan.partition_candidates(-1) == ([], [])
 
 
 def test_partition_splits_backlog_from_refresh_and_drops_settled_work():

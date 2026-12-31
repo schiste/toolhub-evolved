@@ -12,6 +12,7 @@ them one shared rate made the cheap lane crowd out the expensive one.
 from __future__ import annotations
 
 import argparse
+import heapq
 import json
 import re
 import shutil
@@ -1228,24 +1229,40 @@ def _scan_order(state: RepositoryAnalysisState | None) -> tuple[bool, datetime]:
     return (True, state.checked_at or EARLIEST_CHECK)
 
 
+@dataclass(slots=True, eq=False)
+class _ScanCandidate:
+    """Reverse the rank so Python 3.11's min-heap exposes the latest tool."""
+
+    order: tuple[bool, datetime]
+    name: str
+    record: dict[str, object]
+
+    def __lt__(self, other: _ScanCandidate) -> bool:
+        return (self.order, self.name) > (other.order, other.name)
+
+
 def _retain_earliest(
-    bucket: list[tuple[tuple[bool, datetime], str, dict[str, object]]],
+    bucket: list[_ScanCandidate],
     entry: tuple[tuple[bool, datetime], str, dict[str, object]],
     limit: int,
 ) -> None:
-    """Keep only the earliest ``limit`` entries without sorting the whole catalog."""
+    """Retain the earliest tools in O(log limit) time per candidate."""
     if limit <= 0:
         return
-    bucket.append(entry)
-    if len(bucket) <= limit:
-        return
-    worst = max(range(len(bucket)), key=lambda index: (*bucket[index][0], bucket[index][1]))
-    bucket.pop(worst)
+    candidate = _ScanCandidate(*entry)
+    if len(bucket) < limit:
+        heapq.heappush(bucket, candidate)
+    else:
+        heapq.heappushpop(bucket, candidate)
+
+
+def _earliest_first(bucket: list[_ScanCandidate]) -> list[tuple[str, dict[str, object]]]:
+    return [(tool.name, tool.record) for tool in sorted(bucket, reverse=True)]
 
 
 def candidate_tools(limit: int, tool_name: str | None = None) -> list[tuple[str, dict[str, object]]]:
     bounded = max(1, int(limit or 1))
-    candidates: list[tuple[tuple[bool, datetime], str, dict[str, object]]] = []
+    candidates: list[_ScanCandidate] = []
     with db.session_scope() as s:
         statement = (
             select(CanonicalToolCache, RepositoryAnalysisState)
@@ -1260,7 +1277,7 @@ def candidate_tools(limit: int, tool_name: str | None = None) -> list[tuple[str,
             if not _raw_tool_repository(record):
                 continue
             _retain_earliest(candidates, (_scan_order(state), row.tool_name, record), bounded)
-    return [(name, record) for _, name, record in sorted(candidates, key=lambda item: (*item[0], item[1]))]
+    return _earliest_first(candidates)
 
 
 def authorship_backlog(limit: int) -> list[tuple[str, dict[str, object]]]:
@@ -1424,8 +1441,8 @@ def partition_candidates(depth: int = QUEUE_DEPTH) -> tuple[list[tuple[str, dict
     """
     now = utcnow()
     bounded = max(0, int(depth))
-    backlog: list[tuple[tuple[bool, datetime], str, dict[str, object]]] = []
-    refresh: list[tuple[tuple[bool, datetime], str, dict[str, object]]] = []
+    backlog: list[_ScanCandidate] = []
+    refresh: list[_ScanCandidate] = []
     with db.session_scope() as s:
         statement = (
             select(CanonicalToolCache, RepositoryAnalysisState)
@@ -1446,10 +1463,7 @@ def partition_candidates(depth: int = QUEUE_DEPTH) -> tuple[list[tuple[str, dict
             if state is not None and state.next_attempt_at is not None and state.next_attempt_at > now:
                 continue
             _retain_earliest(backlog, (_scan_order(state), row.tool_name, record), bounded)
-    return tuple(
-        [(name, record) for _, name, record in sorted(bucket, key=lambda entry: (*entry[0], entry[1]))]
-        for bucket in (backlog, refresh)
-    )
+    return _earliest_first(backlog), _earliest_first(refresh)
 
 
 @dataclass
