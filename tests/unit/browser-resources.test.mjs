@@ -7,6 +7,8 @@ it.each([
 	"source.pipe(dest);",
 	"function initCommandPalette() {}",
 	"function initLazyHealthPopovers() {}",
+	"function initLazyHealthPopovers() { document.addEventListener('toggle', open); }",
+	"function initLazyHealthPopovers() { if (started) return; started=true; document.addEventListener('toggle', open); whenIdle(fetchAll); }",
 	"class McpClient {}",
 	"INDEX[name]=value"
 ])("requires cleanup for %s", (source) => {

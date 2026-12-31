@@ -39,8 +39,14 @@ export function resourceViolations(file, source) {
 			if (node.id?.name === "initCommandPalette" && (!body.includes("signal") || !body.includes(".abort("))) {
 				fail("release old palette listeners");
 			}
-			if (node.id?.name === "initLazyHealthPopovers" && !body.includes("cancelPending")) {
-				fail("cancel stale idle work");
+			if (node.id?.name === "initLazyHealthPopovers") {
+				const delegated =
+					/if\s*\(started\b/.test(body) &&
+					/started\s*=\s*true/.test(body) &&
+					/addEventListener\(\s*["']toggle["']/.test(body);
+				if (!delegated || /\b(?:whenIdle|requestIdleCallback|setTimeout)\s*\(/.test(body)) {
+					fail("register one health toggle listener without scheduling route-wide work");
+				}
 			}
 		}
 		if (node.type === "ClassDeclaration" && node.id?.name === "McpClient") {
