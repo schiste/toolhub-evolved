@@ -1,0 +1,2 @@
+{"module":"public_html.lib.core.device-storage","symbol":"localStorage.setItem","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:td735nfa6b4dmpw523t4nkhona","file":"public_html/lib/core/device-storage.js"}
+{"module":"public_html.lib.core.device-storage","symbol":"saveDeviceValue","kind":"function","node_id":"function:schiste/toolhub-evolved:uydk7ew53zrkbkbbbwssyvmx7m","file":"public_html/lib/core/device-storage.js"}

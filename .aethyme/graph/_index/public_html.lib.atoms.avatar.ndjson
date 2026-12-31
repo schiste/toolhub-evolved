@@ -39,6 +39,7 @@
 {"module":"public_html.lib.atoms.avatar","symbol":"isDirectImageUrl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:td2wyqxoxczdicbikfnsvs3gsi","file":"public_html/lib/atoms/avatar.js"}
 {"module":"public_html.lib.atoms.avatar","symbol":"isHttpUrl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7ebcfnrckc3uris4drmfnsffxm","file":"public_html/lib/atoms/avatar.js"}
 {"module":"public_html.lib.atoms.avatar","symbol":"isHttpUrl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:svlbnzgcgy22qtlegejudyqrym","file":"public_html/lib/atoms/avatar.js"}
+{"module":"public_html.lib.atoms.avatar","symbol":"onCacheReset","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ivyd7cdz2qrcwc4nlvgmbqf44u","file":"public_html/lib/atoms/avatar.js"}
 {"module":"public_html.lib.atoms.avatar","symbol":"safeHttpUrl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ldklzmx6vgamvb2baa7tkvn75a","file":"public_html/lib/atoms/avatar.js"}
 {"module":"public_html.lib.atoms.avatar","symbol":"safeHttpUrl","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:oqgu3typ5git53haypqf24jr3a","file":"public_html/lib/atoms/avatar.js"}
 {"module":"public_html.lib.atoms.avatar","symbol":"toolIcon","kind":"function","node_id":"function:schiste/toolhub-evolved:bwmtjbaegewdua5dnmp4cahv74","file":"public_html/lib/atoms/avatar.js"}

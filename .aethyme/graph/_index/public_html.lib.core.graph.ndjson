@@ -25,6 +25,7 @@
 {"module":"public_html.lib.core.graph","symbol":"byName.set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:t7mpcpbotqmt2dyoq7mpf6kuti","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"capCommunities","kind":"function","node_id":"function:schiste/toolhub-evolved:mpmyedgmcv7c2fxliu2cwpy3iy","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"capCommunities","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:nf6igqexiuh4mci7q7uzpq7giy","file":"public_html/lib/core/graph.js"}
+{"module":"public_html.lib.core.graph","symbol":"catalogSnapshot","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:7dai6lmhohoxvdeaqixqskbrpq","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"communityLabel","kind":"function","node_id":"function:schiste/toolhub-evolved:txippuai66jnztr7nfsreoxg7y","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"communityTerms","kind":"function","node_id":"function:schiste/toolhub-evolved:3jlsehx4iuwb46je57dm6hyu6q","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"containsWholeTerm","kind":"function","node_id":"function:schiste/toolhub-evolved:l6msvvfnofktiksuatvecl76la","file":"public_html/lib/core/graph.js"}
@@ -87,7 +88,6 @@
 {"module":"public_html.lib.core.graph","symbol":"labels.set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:xmjfsaocnjngki4zhoncdyo62i","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"listMemberships","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:v7dqarazwdglixhazmnpsdd5ny","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"listMemberships","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:zlrrt5nd5itnvoldetpjfbtvzu","file":"public_html/lib/core/graph.js"}
-{"module":"public_html.lib.core.graph","symbol":"memoizeAsync","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:z7kwa3lv6t22nufyagoeu6gcou","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"nearestNeighbors","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:2twhkhpaqfecbuaapa66aahlaq","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"nearestNeighbors","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vpwsbwzz3jno2ko3gwsat7734e","file":"public_html/lib/core/graph.js"}
 {"module":"public_html.lib.core.graph","symbol":"nodeCommunities.set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ec577latfu7rp3yzrwddjmagnu","file":"public_html/lib/core/graph.js"}
