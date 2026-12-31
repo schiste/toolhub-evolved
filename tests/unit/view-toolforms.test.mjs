@@ -13,7 +13,6 @@ const h = vi.hoisted(() => ({
 	backendGetJson: vi.fn(),
 	clearApiCache: vi.fn(),
 	isNewTool: vi.fn(),
-	newToolBase: vi.fn(),
 	navigateTo: vi.fn(),
 	officialWrite: vi.fn(),
 	officialWriteAvailable: vi.fn(),
@@ -38,8 +37,7 @@ vi.mock("../../public_html/lib/core/api.js", async (orig) => {
 		backendGetJson: h.backendGetJson,
 		clearApiCache: h.clearApiCache,
 		getTool: h.getTool,
-		isNewTool: h.isNewTool,
-		newToolBase: h.newToolBase
+		isNewTool: h.isNewTool
 	};
 });
 vi.mock("../../public_html/lib/core/routing.js", async (orig) => {
@@ -591,11 +589,23 @@ test("toolRegistrationWorkspace with urls + submissions", async () => {
 		{ url: "https://a.example/toolinfo.json" },
 		{ url: "https://b.example/toolinfo.json" }
 	]);
-	h.toolNewMap.mockReturnValue({ "sub-1": {} });
-	h.newToolBase.mockReturnValue(toolFixture("sub-1", { title: "Sub One" }));
+	h.toolNewMap.mockReturnValue({ "sub-1": { title: "Sub One" } });
 	const r = tf.toolRegistrationWorkspace();
 	assert.ok(r.html.includes("add-toolinfo-url-title"));
 	expect("addtools", r.html);
+});
+
+test("local submissions skip invalid records and read each overlay just once per render", () => {
+	h.toolNewMap.mockReturnValue({ z: { title: "Z" }, invalid: null, a: { title: "A" } });
+	h.toolEditsMap.mockReturnValue({ z: { title: "Edited" } });
+	document.body.innerHTML = tf.toolRegistrationWorkspace().html;
+	assert.deepEqual(
+		[...document.querySelectorAll("[data-sub-grid] .tcard__title")].map((button) => button.textContent),
+		["Edited", "A"]
+	);
+	assert.equal(h.toolNewMap.mock.calls.length, 2); // raw count and validated cards
+	assert.equal(h.toolEditsMap.mock.calls.length, 1);
+	assert.equal(h.toolAnnosMap.mock.calls.length, 1);
 });
 
 test("toolRegistrationWorkspace renders URL sync labels, official ids, and last errors", async () => {
@@ -1824,8 +1834,7 @@ test("mount addtools: url-list click outside a remove button is a no-op", () => 
 
 test("mount addtools: ingest success shows summary and refreshes grid", () => {
 	h.ingestToolinfo.mockReturnValue({ added: 2, updated: 1 }); // no `errors` key → exercises `res.errors || []`
-	h.toolNewMap.mockReturnValue({ a: {}, b: {} });
-	h.newToolBase.mockImplementation((n) => toolFixture(n, { title: n.toUpperCase() }));
+	h.toolNewMap.mockReturnValue({ a: { title: "A" }, b: { title: "B" } });
 	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
@@ -1866,7 +1875,6 @@ test("mount addtools: ingest with only per-item errors marks error class", () =>
 test("mount addtools: ingest with adds and per-item errors stays ok class", () => {
 	h.ingestToolinfo.mockReturnValue({ added: 1, updated: 0, errors: ["bad item"] });
 	h.toolNewMap.mockReturnValue({ a: {} });
-	h.newToolBase.mockImplementation((n) => toolFixture(n, { title: n }));
 	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
@@ -2381,7 +2389,6 @@ test("mount addtools: ingest with nothing added/updated and no errors → 'Nothi
 test("mount addtools: ingest joins multiple per-item errors with '; '", () => {
 	h.ingestToolinfo.mockReturnValue({ added: 1, updated: 0, errors: ["bad one", "bad two"] });
 	h.toolNewMap.mockReturnValue({ a: {} });
-	h.newToolBase.mockImplementation((n) => toolFixture(n, { title: n }));
 	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();
@@ -2393,7 +2400,6 @@ test("mount addtools: ingest joins multiple per-item errors with '; '", () => {
 test("mount addtools: ingest updates the count with singular wording for one tool", () => {
 	h.ingestToolinfo.mockReturnValue({ added: 1, updated: 0 });
 	h.toolNewMap.mockReturnValue({ only: {} });
-	h.newToolBase.mockImplementation((n) => toolFixture(n, { title: n }));
 	const r = tf.toolRegistrationWorkspace();
 	document.body.innerHTML = r.html;
 	r.mount();

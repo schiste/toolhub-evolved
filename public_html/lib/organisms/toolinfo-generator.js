@@ -174,9 +174,8 @@ function initialRecord(entry, identity) {
 	});
 }
 
-/** @param {ToolinfoGeneratorEntry} entry @param {GeneratorIdentity} identity */
-function sourceNotice(entry, identity) {
-	const generated = initialRecord(entry, identity);
+/** @param {ToolinfoGeneratorEntry} entry @param {ReturnType<typeof initialRecord>} generated */
+function sourceNotice(entry, generated) {
 	const renamed = entry.toolName && generated.name !== entry.toolName;
 	if (renamed) {
 		return t(
@@ -204,11 +203,10 @@ function sourceNotice(entry, identity) {
 	);
 }
 
-/** @param {ToolinfoGeneratorEntry} entry @param {GeneratorIdentity} identity */
-function formHtml(entry, identity) {
-	const value = initialRecord(entry, identity);
+/** @param {ToolinfoGeneratorEntry} entry @param {ReturnType<typeof initialRecord>} value */
+function formHtml(entry, value) {
 	const authors = value.author.length > 0 ? value.author : [{}];
-	return `<div class="toolinfo-generator__notice" role="note">${esc(sourceNotice(entry, identity))}</div>
+	return `<div class="toolinfo-generator__notice" role="note">${esc(sourceNotice(entry, value))}</div>
 	<form class="toolinfo-generator__form" data-toolinfo-form novalidate>
 		<fieldset><legend>${t("toolinfoGenerator.identityLegend", "Identity and description")}</legend>
 			<div class="toolinfo-generator__grid">
@@ -282,18 +280,48 @@ function formHtml(entry, identity) {
 	</form>`;
 }
 
-/** @param {HTMLFormElement} form @param {ToolinfoGeneratorEntry} entry @param {GeneratorIdentity} identity */
-function collect(form, entry, identity) {
-	/** @param {string} field */
-	const control = (field) =>
-		/** @type {HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement | null} */ (
-			form.querySelector(`[data-toolinfo-field="${field}"]`)
-		);
-	/** @param {string} field */
-	const value = (field) => cleanValue(control(field)?.value);
-	/** @param {string} field */
-	const checked = (field) => Boolean(/** @type {HTMLInputElement | null} */ (control(field))?.checked);
-	const base = initialRecord(entry, identity);
+/** Bind only controls owned by this form or author row. Removed rows
+ * must not be retained by the fixed form controls.
+ * @param {HTMLElement} root
+ */
+function bindFields(root) {
+	/** @type {Map<string, HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>} */
+	const controls = new Map();
+	const selector =
+		root instanceof HTMLFormElement
+			? '[data-toolinfo-field]:not([data-toolinfo-field^="author-"])'
+			: "[data-toolinfo-field]";
+	for (const control of $$(selector, root)) {
+		const name = control.dataset.toolinfoField;
+		if (
+			name &&
+			(control instanceof HTMLInputElement ||
+				control instanceof HTMLTextAreaElement ||
+				control instanceof HTMLSelectElement)
+		) {
+			controls.set(name, control);
+		}
+	}
+	return {
+		/** @param {string} field */
+		value(field) {
+			return cleanValue(controls.get(field)?.value);
+		},
+		/** @param {string} field */
+		checked(field) {
+			const control = controls.get(field);
+			return control instanceof HTMLInputElement && control.checked;
+		}
+	};
+}
+
+/**
+ * @param {ReturnType<typeof initialRecord>} defaults
+ * @param {ReturnType<typeof bindFields>} fields
+ * @param {ReturnType<typeof bindFields>[]} authors
+ */
+function collect(defaults, { value, checked }, authors) {
+	const base = { ...defaults };
 	for (const field of [
 		"_language",
 		"name",
@@ -324,25 +352,13 @@ function collect(form, entry, identity) {
 	}
 	base.experimental = checked("experimental");
 	base.deprecated = checked("deprecated");
-	base.author = $$("[data-toolinfo-author]", form)
+	base.author = authors
 		.map((row) => ({
-			name: cleanValue(
-				/** @type {HTMLInputElement | null} */ (row.querySelector('[data-toolinfo-field="author-name"]'))?.value
-			),
-			wiki_username: cleanValue(
-				/** @type {HTMLInputElement | null} */ (row.querySelector('[data-toolinfo-field="author-wiki"]'))?.value
-			),
-			developer_username: cleanValue(
-				/** @type {HTMLInputElement | null} */ (row.querySelector('[data-toolinfo-field="author-developer"]'))
-					?.value
-			),
-			url: cleanValue(
-				/** @type {HTMLInputElement | null} */ (row.querySelector('[data-toolinfo-field="author-url"]'))?.value
-			),
-			email: cleanValue(
-				/** @type {HTMLInputElement | null} */ (row.querySelector('[data-toolinfo-field="author-email"]'))
-					?.value
-			)
+			name: row.value("author-name"),
+			wiki_username: row.value("author-wiki"),
+			developer_username: row.value("author-developer"),
+			url: row.value("author-url"),
+			email: row.value("author-email")
 		}))
 		.filter((author) => author.name);
 	return base;
@@ -350,30 +366,40 @@ function collect(form, entry, identity) {
 
 /** @param {HTMLElement} root @param {ToolinfoGeneratorEntry} entry @param {GeneratorIdentity} identity */
 function mountForm(root, entry, identity) {
+	const defaults = initialRecord(entry, identity);
+	root.innerHTML = formHtml(entry, defaults);
 	const form = /** @type {HTMLFormElement | null} */ (root.querySelector("[data-toolinfo-form]"));
 	if (!form) return;
+	const fields = bindFields(form);
+	const bindAuthors = () => $$("[data-toolinfo-author]", form).map((row) => bindFields(row));
+	let authors = bindAuthors();
+	const preview = /** @type {HTMLTextAreaElement | null} */ (form.querySelector("[data-toolinfo-preview]"));
+	const validation = form.querySelector("[data-toolinfo-validation]");
+	const actions = /** @type {HTMLButtonElement[]} */ ($$("[data-toolinfo-copy], [data-toolinfo-download]", form));
+	let lastValidation = "";
 	const refresh = () => {
-		const record = collect(form, entry, identity);
+		const record = collect(defaults, fields, authors);
 		const errors = validateToolinfo(record, { projectName: entry.projectName });
-		const preview = /** @type {HTMLTextAreaElement | null} */ (form.querySelector("[data-toolinfo-preview]"));
-		if (preview) preview.value = toolinfoJson(record);
-		const validation = form.querySelector("[data-toolinfo-validation]");
-		if (validation) {
-			validation.innerHTML =
-				errors.length > 0
-					? `<strong>${t("toolinfoGenerator.fixErrors", "Fix these fields before publishing:")}</strong><ul>${errors.map((error) => `<li>${esc(error)}</li>`).join("")}</ul>`
-					: `<span class="sync-badge sync-badge--review-approved">${t("toolinfoGenerator.valid", "Valid for schema 1.2.2")}</span>`;
+		const json = toolinfoJson(record);
+		if (preview && preview.value !== json) preview.value = json;
+		const invalid = errors.length > 0;
+		const message = invalid
+			? `<strong>${t("toolinfoGenerator.fixErrors", "Fix these fields before publishing:")}</strong><ul>${errors.map((error) => `<li>${esc(error)}</li>`).join("")}</ul>`
+			: `<span class="sync-badge sync-badge--review-approved">${t("toolinfoGenerator.valid", "Valid for schema 1.2.2")}</span>`;
+		if (validation && message !== lastValidation) {
+			validation.innerHTML = message;
+			lastValidation = message;
 		}
-		for (const action of $$("[data-toolinfo-copy], [data-toolinfo-download]", form)) {
-			/** @type {HTMLButtonElement} */ (action).disabled = errors.length > 0;
+		for (const action of actions) {
+			if (action.disabled !== invalid) action.disabled = invalid;
 		}
-		return { record, errors };
+		return { json, errors };
 	};
 	form.addEventListener("submit", (event) => event.preventDefault());
 	form.addEventListener("input", refresh);
 	form.querySelector("[data-toolinfo-author-add]")?.addEventListener("click", () => {
-		const authors = form.querySelector("[data-toolinfo-authors]");
-		if (authors) authors.insertAdjacentHTML("beforeend", authorRow());
+		form.querySelector("[data-toolinfo-authors]")?.insertAdjacentHTML("beforeend", authorRow());
+		authors = bindAuthors();
 		refresh();
 	});
 	form.addEventListener("click", (event) => {
@@ -381,23 +407,24 @@ function mountForm(root, entry, identity) {
 		const remove = target.closest("[data-toolinfo-author-remove]");
 		if (!remove) return;
 		remove.closest("[data-toolinfo-author]")?.remove();
+		authors = bindAuthors();
 		refresh();
 	});
 	form.querySelector("[data-toolinfo-copy]")?.addEventListener(
 		"click",
 		actionHandler("copy-toolinfo", async () => {
-			const { record, errors } = refresh();
+			const { json, errors } = refresh();
 			if (errors.length > 0) return;
 			const result = form.querySelector("[data-toolinfo-result]");
 			if (result) result.textContent = "";
-			await navigator.clipboard.writeText(toolinfoJson(record));
+			await navigator.clipboard.writeText(json);
 			if (result) result.textContent = t("toolinfoGenerator.copied", "toolinfo.json copied.");
 		})
 	);
 	form.querySelector("[data-toolinfo-download]")?.addEventListener("click", () => {
-		const { record, errors } = refresh();
+		const { json, errors } = refresh();
 		if (errors.length > 0) return;
-		const url = URL.createObjectURL(new Blob([toolinfoJson(record)], { type: "application/json" }));
+		const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
 		try {
 			const link = document.createElement("a");
 			link.href = url;
@@ -408,7 +435,6 @@ function mountForm(root, entry, identity) {
 		}
 	});
 	form.querySelector("[data-toolinfo-reset]")?.addEventListener("click", () => {
-		root.innerHTML = formHtml(entry, identity);
 		mountForm(root, entry, identity);
 	});
 	refresh();
@@ -453,7 +479,6 @@ export function toolinfoGeneratorWorkspace(entries, identity) {
 				if (!entry) return;
 				choice.value = key;
 				editor.hidden = false;
-				editor.innerHTML = formHtml(entry, identity);
 				mountForm(editor, entry, identity);
 			};
 			choice.addEventListener("change", () => {

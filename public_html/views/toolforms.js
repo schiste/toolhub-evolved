@@ -30,7 +30,8 @@ import {
 	localCurationPatch,
 	toolCoreChangeDescriptors
 } from "../lib/core/toolform-contracts.js";
-import { backendErrorExplanation, backendErrorBody, getTool, isNewTool, newToolBase } from "../lib/core/api.js";
+import { backendErrorExplanation, backendErrorBody, getTool, isNewTool } from "../lib/core/api.js";
+import { toolBatch } from "../lib/core/tool-normalizer.js";
 import { navigateTo, toolHref } from "../lib/core/routing.js";
 import { lifecycleMeta as baseLifecycleMeta, officialWriteAvailable } from "../lib/core/serversync.js";
 import { getSimilarityIndex, nearestNeighbors } from "../lib/core/similarity.js";
@@ -65,8 +66,8 @@ import {
 import { mountChangeReview, shouldProceedWithFieldChanges } from "../lib/molecules/change-review.js";
 import { fieldProvenance, syncState, syncStatusPanel, validationErrorMessages } from "../lib/molecules/sync-status.js";
 import { accountSection } from "../lib/organisms/account-workbench.js";
-import { grid } from "../lib/organisms/grid.js";
-import { toolCard } from "../lib/organisms/tool-card.js";
+import { pagedGrid } from "../lib/organisms/grid.js";
+import { toolGrid } from "../lib/organisms/tool-card.js";
 import { viewNotFound } from "./static-routes.js";
 
 /** @param {string} value @param {boolean} [httpsOnly] */
@@ -1076,12 +1077,14 @@ function addToolUrlRows(discoveryMisses) {
 }
 
 function addToolSubGrid() {
-	const cards = Object.keys(toolNewMap())
-		.map((n) => newToolBase(n))
-		.filter((tool) => tool !== null);
-	return cards.length > 0
-		? grid("grid-tools", cards, (/** @type {Tool} */ t) => toolCard(t))
-		: `<p class="empty">${t("toolforms.noToolsYet", "No tools yet. Submit one above, or ingest toolinfo.")}</p>`;
+	const cards = toolBatch().newTools();
+	return pagedGrid(
+		"submissions",
+		cards,
+		(rows) =>
+			toolGrid(rows) ||
+			`<p class="empty">${t("toolforms.noToolsYet", "No tools yet. Submit one above, or ingest toolinfo.")}</p>`
+	);
 }
 
 /** @param {Array<Record<string, unknown>>} runs */
@@ -1283,6 +1286,7 @@ export function toolRegistrationWorkspace() {
 	const registerBtn = button(t("toolforms.register", "Register"), { variant: "outline", type: "submit" });
 	const control = toolinfoControlWorkspace();
 	const localToolCount = Object.keys(toolNewMap()).length;
+	const submissions = addToolSubGrid();
 	const html = `${accountSection({
 		id: "add-toolinfo-url-title",
 		title: t("toolforms.findOrRegisterToolinfoTitle", "Find or register toolinfo.json"),
@@ -1320,7 +1324,7 @@ export function toolRegistrationWorkspace() {
 					"Local submissions and pasted toolinfo records attached to this account workspace."
 				),
 				body: `<p class="le__count" data-sub-count>${t("toolforms.toolCount", "$1 {{PLURAL:$2|tool|tools}}", fmt(localToolCount), localToolCount)}</p>
-				<div data-sub-grid>${addToolSubGrid()}</div>`
+				<div data-sub-grid>${submissions.html}</div>`
 			})}
 			${accountSection({
 				id: "add-toolinfo-runs-title",
@@ -1332,6 +1336,7 @@ export function toolRegistrationWorkspace() {
 				body: `<div data-crawler-runs>${addToolCrawlerRunRows([])}</div>`
 			})}`;
 	function mount() {
+		submissions.mount?.();
 		const list = /** @type {HTMLElement} */ ($("[data-url-list]"));
 		const box = $("[data-crawler-runs]");
 		const renderUrlList = () => {
@@ -1490,7 +1495,9 @@ export function toolRegistrationWorkspace() {
 			out.textContent =
 				(parts.join(", ") || t("toolforms.nothingIngested", "Nothing ingested")) +
 				(errors.length > 0 ? ` · ${errors.join("; ")}` : "");
-			/** @type {HTMLElement} */ ($("[data-sub-grid]")).innerHTML = addToolSubGrid();
+			const updated = addToolSubGrid();
+			/** @type {HTMLElement} */ ($("[data-sub-grid]")).innerHTML = updated.html;
+			updated.mount?.();
 			const c = $("[data-sub-count]");
 			// Stryker disable next-line ConditionalExpression: the [data-sub-count] element is always present in this view, so the guard is always true — defensive.
 			if (c) {
