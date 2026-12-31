@@ -31,7 +31,7 @@ function activityKey(value) {
 		.trim()
 		.toLocaleLowerCase()
 		.replaceAll(/[^a-z0-9]+/g, "_")
-		.replaceAll(/^_+|_+$/g, "");
+		.replaceAll(/^_|_$/g, "");
 }
 
 /** @param {Record<string,unknown>} row */

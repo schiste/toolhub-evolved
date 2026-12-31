@@ -23,6 +23,16 @@ test("headings render at the matched level, strip trailing hashes, and render in
 	assert.equal(renderMarkdown("#notheading"), "<p>#notheading</p>");
 });
 
+test("headings preserve one character and strip only the final run of hashes", () => {
+	assert.equal(renderMarkdown("#\t\u2003###"), "<h1>#</h1>");
+	assert.equal(renderMarkdown("## A ## \t###\u00A0"), "<h2>A ##</h2>");
+	assert.equal(renderMarkdown("# Title###"), "<h1>Title</h1>");
+	assert.equal(renderMarkdown("# \t\u2028"), "<h1>\t</h1>");
+	assert.equal(renderMarkdown("# "), "<p># </p>");
+	assert.equal(renderMarkdown("# \u2028Title\u2029##"), "<h1>Title</h1>");
+	assert.equal(renderMarkdown("# left\u2028right"), "<p># left\u2028right</p>");
+});
+
 test("paragraphs escape HTML, join wrapped lines, and normalize CRLF", () => {
 	assert.equal(renderMarkdown("Hello world"), "<p>Hello world</p>");
 	assert.equal(renderMarkdown("line1\nline2"), "<p>line1\nline2</p>");
@@ -44,6 +54,15 @@ test("ordered lists match digits and stop at a following block start", () => {
 	assert.equal(renderMarkdown("1. first\n2. second"), "<ol><li>first</li><li>second</li></ol>");
 	assert.equal(renderMarkdown("12. item"), "<ol><li>item</li></ol>");
 	assert.equal(renderMarkdown("1. a\n# H"), "<ol><li>a</li></ol>\n<h1>H</h1>");
+});
+
+test("lists consume marker whitespace and retain empty items and trailing spaces", () => {
+	assert.equal(
+		renderMarkdown("*\t\u2003one  \n- \t\n12.\u00A0\ttwo \n13.\t"),
+		"<ul><li>one  </li><li></li></ul>\n<ol><li>two </li><li></li></ol>"
+	);
+	assert.equal(renderMarkdown("- \u2028item"), "<ul><li>item</li></ul>");
+	assert.equal(renderMarkdown("- a\u2028b\n1. a\u2029b"), "<p>- a\u2028b\n1. a\u2029b</p>");
 });
 
 test("fenced code blocks are literal, indentable, and tolerate a missing closing fence", () => {
@@ -108,6 +127,23 @@ test("explicit links render with attributes and reject unsafe hrefs", () => {
 		renderMarkdown("[`c`](https://e.org)"),
 		'<p><a href="https://e.org" target="_blank" rel="noopener nofollow"></a></p>'
 	);
+});
+
+test("link labels can contain opening brackets and stop at the first closing bracket", () => {
+	assert.equal(
+		renderMarkdown("[plain] [a [**b** & c](\thttps://e.org )"),
+		'<p>[plain] <a href="https://e.org" target="_blank" rel="noopener nofollow">a [<strong>b</strong> &amp; c</a></p>'
+	);
+	assert.equal(
+		renderMarkdown("[]([x](http://e.org))[y]()"),
+		'<p>[](<a href="http://e.org" target="_blank" rel="noopener nofollow">x</a>)[y]()</p>'
+	);
+	assert.equal(
+		renderMarkdown("[a](**open**\n[b](ftp://example.org)"),
+		"<p>[a](<strong>open</strong>\n[b](ftp://example.org)</p>"
+	);
+	const brackets = "[".repeat(4096);
+	assert.equal(renderMarkdown(brackets), `<p>${brackets}</p>`);
 });
 
 test("link hrefs decode HTML entities before re-escaping (no double escaping)", () => {

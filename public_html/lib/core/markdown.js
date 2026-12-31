@@ -3,10 +3,9 @@ import { esc, safeUrl } from "./dom.js";
 
 const LINK_ATTRS = 'target="_blank" rel="noopener nofollow"';
 
-/** @param {unknown} value */
+/** @param {string} value */
 function decodeEscapedUrl(value) {
-	// Stryker disable next-line all — only ever called with non-null string hrefs captured by the link regex; the `?? ""` nullish branch is unreachable.
-	return String(value ?? "")
+	return value
 		.replaceAll("&amp;", "&")
 		.replaceAll("&lt;", "<")
 		.replaceAll("&gt;", ">")
@@ -54,7 +53,7 @@ function trimLinkedPunctuation(value) {
 }
 
 /**
- * @param {string | null | undefined} value
+ * @param {string} value
  * @param {{ allowLinks?: boolean }} [opts]
  */
 function renderInline(value, opts = {}) {
@@ -62,15 +61,13 @@ function renderInline(value, opts = {}) {
 	/** @type {string[]} */
 	// Stryker disable next-line ArrayDeclaration — a seeded element is never indexed (token keys derive from the live array length), so it is unobservable.
 	const tokens = [];
-	// Stryker disable next-line all — renderInline only receives joined strings, so the `?? ""` nullish branch is unreachable.
-	let out = String(value ?? "");
-
-	out = out.replaceAll(/`([^\n`]+)`/g, (_, code) => tokenFor(tokens, `<code>${code}</code>`));
+	let out = value.replaceAll(/`([^\n`]+)`/g, (_, code) => tokenFor(tokens, `<code>${code}</code>`));
 
 	if (allowLinks) {
-		out = out.replaceAll(/\[([^\n\]]+)]\(([^\n)]+)\)/g, (match, label, href) => {
-			// Stryker disable next-line MethodExpression — safeUrl() trims internally, so this .trim() is redundant and removing it is unobservable.
-			const linked = linkHtml(href.trim(), renderInline(label, { allowLinks: false }));
+		// Consume incomplete links once, including any nested "[".
+		out = out.replaceAll(/\[([^\n\]]+)(?:]\(([^\n)]+)(\))?)?/g, (match, label, href, closed) => {
+			if (!closed) return match;
+			const linked = linkHtml(href, renderInline(label, { allowLinks: false }));
 			return tokenFor(tokens, linked || match);
 		});
 		out = out.replaceAll(/&lt;(https?:\/\/\S+?)&gt;/gi, (_, href) => {
@@ -108,7 +105,15 @@ function isFence(line) {
 
 /** @param {string} line */
 function headingMatch(line) {
-	return /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+	// Keep one character even for headings of just spaces or hashes.
+	const prefix = /^(#{1,6})\s+(.)/.exec(line);
+	if (!prefix?.[1]) return null;
+	const tail = line.slice(prefix[0].length).trimEnd();
+	let end = tail.length;
+	while (tail.endsWith("#", end)) end--;
+	const text = prefix[2] + tail.slice(0, end).trimEnd();
+	if (/[\u2028\u2029]/.test(text)) return null;
+	return { level: prefix[1].length, text };
 }
 
 /** @param {string} line */
@@ -119,14 +124,12 @@ function blockquoteMatch(line) {
 
 /** @param {string} line */
 function unorderedMatch(line) {
-	// Stryker disable next-line Regex — the trailing `$` is redundant with the greedy `.*` (single-line input), so dropping it is unobservable.
-	return /^ {0,3}[*-]\s+(.*)$/.exec(line);
+	return /^ {0,3}[*-]\s+((?:\S.*)?)$/.exec(line);
 }
 
 /** @param {string} line */
 function orderedMatch(line) {
-	// Stryker disable next-line Regex — the trailing `$` is redundant with the greedy `.*` (single-line input), so dropping it is unobservable.
-	return /^ {0,3}\d+\.\s+(.*)$/.exec(line);
+	return /^ {0,3}\d+\.\s+((?:\S.*)?)$/.exec(line);
 }
 
 /** @param {string} line */
@@ -195,9 +198,9 @@ function renderBlocks(escaped) {
 		}
 
 		const heading = headingMatch(line);
-		if (heading?.[1] && heading[2] !== undefined) {
-			const level = heading[1].length;
-			out.push(`<h${level}>${renderInline(heading[2])}</h${level}>`);
+		if (heading) {
+			const { level, text } = heading;
+			out.push(`<h${level}>${renderInline(text)}</h${level}>`);
 			i++;
 			continue;
 		}

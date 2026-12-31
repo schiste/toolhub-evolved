@@ -280,7 +280,10 @@ function urlErrors(value) {
 			}
 		}
 	}
-	if (value.icon && !/^https:\/\/commons\.wikimedia\.org\/wiki\/File:.+\..+$/.test(clean(value.icon))) {
+	if (
+		value.icon &&
+		!/^https:\/\/commons\.wikimedia\.org\/wiki\/File:.[^.\r\n\u2028\u2029]*\..+$/.test(clean(value.icon))
+	) {
 		errors.push("icon must be a Wikimedia Commons File: page URL.");
 	}
 	return errors;
@@ -335,7 +338,7 @@ function authorErrors(value) {
 		if (clean(author.url).length > 2047) {
 			errors.push(`Author URL for ${author.name} must be 2047 characters or fewer.`);
 		}
-		if (author.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(author.email)) {
+		if (author.email && !/^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(author.email)) {
 			errors.push(`Author email for ${author.name} is invalid.`);
 		}
 	}

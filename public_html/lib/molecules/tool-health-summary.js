@@ -115,7 +115,7 @@ function scoreText(value) {
 function fixedText(value) {
 	const n = num(value);
 	if (n === null) return "0";
-	return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.?0+$/, "");
+	return Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/\.00$|0$/, "");
 }
 
 /** @param {unknown} value */
