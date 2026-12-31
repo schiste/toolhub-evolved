@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { cardSearchParams } from "./card-search.js";
 import { reportFailure } from "./failures.js";
-import { normalizeTool, paginate } from "./api.js";
+import { paginate } from "./api.js";
+import { toolBatch } from "./tool-normalizer.js";
 import { normStr } from "./util.js";
 
 /** @param {{ url?: string | null, wikiUsername?: string | null } | null | undefined} profile */
@@ -37,7 +38,7 @@ export async function toolsByAuthor(name) {
 	const tools = await paginate(
 		"/search/tools/",
 		Object.fromEntries(cardSearchParams({ author__term: name, ordering: "-score" })),
-		{ pageSize: 100, maxPages: 50, map: normalizeTool }
+		{ pageSize: 100, maxPages: 50, createMapper: () => toolBatch().normalizeTool }
 	).catch(() => {
 		reportFailure("author-index");
 		return [];

@@ -2,7 +2,8 @@
 import { cardSearchParams } from "./card-search.js";
 import { reportFailure } from "./failures.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
-import { apiCached, apiGet, backendGetJson, normalizeTool } from "./api.js";
+import { apiCached, apiGet, backendGetJson } from "./api.js";
+import { toolBatch } from "./tool-normalizer.js";
 
 /** @typedef {Record<string,unknown>&{name:string}} LocalCandidate */
 /** @param {unknown} value @returns {value is LocalCandidate} */
@@ -73,9 +74,10 @@ export function requestSearchFacets(api) {
 /** @param {URLSearchParams} filters */
 export async function searchToolCards(filters) {
 	const liveData = await apiGet("/search/tools/", cardSearchParams(filters));
+	const batch = toolBatch();
 	return {
 		data: { count: liveData.count },
-		results: (liveData.results || []).map((tool) => normalizeTool(tool)),
+		results: (liveData.results || []).map((tool) => batch.normalizeTool(tool)),
 		canonicalFallback: false,
 		unavailable: false
 	};

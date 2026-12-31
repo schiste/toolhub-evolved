@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { cardSearchParams } from "./card-search.js";
-import { normalizeTool, paginate } from "./api.js";
+import { paginate } from "./api.js";
+import { toolBatch } from "./tool-normalizer.js";
 import { memoizeAsync, normStr } from "./util.js";
 
 export const loadAllTools = memoizeAsync(() =>
 	paginate("/search/tools/", Object.fromEntries(cardSearchParams()), {
 		pageSize: 100,
 		maxPages: 10,
-		map: normalizeTool
+		createMapper: () => toolBatch().normalizeTool
 	})
 );
 
@@ -195,7 +196,7 @@ export function nearestNeighbors(tool, index, k = 6) {
 	const sourceVec = vectorFor(tool, index);
 	// Stryker disable next-line ConditionalExpression: an empty source vector makes every cosine 0, which is filtered by the score <= 0 guard below, so the result is [] with or without this early return.
 	if (sourceVec.size === 0) return [];
-	/** @type {Array<{ tool: Tool, score: number, shared: string[] }>} */
+	/** @type {Array<{ tool: Tool, score: number }>} */
 	const out = [];
 	/** @type {Set<string>} */
 	const seen = new Set();
@@ -207,12 +208,12 @@ export function nearestNeighbors(tool, index, k = 6) {
 		if (!otherVec || otherVec.size === 0) continue;
 		const score = cosine(sourceVec, otherVec);
 		if (score <= 0) continue;
-		out.push({
-			tool: other,
-			score,
-			shared: sharedTermsForVector(sourceVec, other.name, index)
-		});
+		out.push({ tool: other, score });
 	}
 	out.sort((a, b) => b.score - a.score || (a.tool.title || a.tool.name).localeCompare(b.tool.title || b.tool.name));
-	return out.slice(0, k);
+	return out.slice(0, k).map(({ tool: other, score }) => ({
+		tool: other,
+		score,
+		shared: sharedTermsForVector(sourceVec, other.name, index)
+	}));
 }

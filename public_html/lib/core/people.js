@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { readRelationships } from "./tool-records.js";
 import { isJsonRecord, isJsonArray } from "./json.js";
-import { backendGetJson, normalizeTool } from "./api.js";
+import { backendGetJson } from "./api.js";
+import { toolBatch } from "./tool-normalizer.js";
 
 /** @param {unknown} value @returns {value is Record<string,unknown> & {id?:string,slug?:string}} */
 function hasIdentityFields(value) {
@@ -159,11 +160,12 @@ export async function personByHandle(query) {
 export function toolsForPerson(person) {
 	const tools = isJsonRecord(person) ? person.tools : null;
 	const rows = directoryRows(isJsonRecord(tools) ? tools.results : tools);
+	const batch = toolBatch();
 	return rows
 		.filter((row) => typeof row.name === "string" && row.name)
 		.map((row) => {
 			const summary = isJsonRecord(row.summary) ? row.summary : {};
-			const tool = normalizeTool({
+			const tool = batch.normalizeTool({
 				name: row.name,
 				title: row.name,
 				description: "",

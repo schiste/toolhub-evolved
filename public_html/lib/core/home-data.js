@@ -2,7 +2,8 @@
 import { cardSearchParams } from "./card-search.js";
 import { reportFailure } from "./failures.js";
 import { isJsonArray, isJsonRecord } from "./json.js";
-import { apiGet, backendGetJson, cachedCanonicalTools, normalizeTool, normalizeList, paginate } from "./api.js";
+import { apiGet, backendGetJson, cachedCanonicalTools, paginate } from "./api.js";
+import { toolBatch } from "./tool-normalizer.js";
 import { isAccountPerson } from "./tool-records.js";
 import { seedEvolvedSummaries } from "./signals.js";
 
@@ -16,6 +17,7 @@ export async function ownToolsForHome() {
 	// Shipped with the tools, so the score is present for the first render
 	// instead of arriving in a second round trip.
 	seedEvolvedSummaries(data.summaries || {});
+	const batch = toolBatch();
 	const tools = [];
 	const seen = new Set();
 	const person = isAccountPerson(data.person)
@@ -28,7 +30,7 @@ export async function ownToolsForHome() {
 		...(isJsonArray(data.possible) ? data.possible : [])
 	]) {
 		if (!isJsonRecord(item) || !isJsonRecord(item.tool)) continue;
-		const tool = normalizeTool(item.tool);
+		const tool = batch.normalizeTool(item.tool);
 		tool.accountRelationships = Array.isArray(item.relationships) ? item.relationships : [];
 		tool.accountPerson = person;
 		if (seen.has(tool.name)) continue;
@@ -40,19 +42,21 @@ export async function ownToolsForHome() {
 
 export async function featuredLists() {
 	const rawLists = await paginate("/lists/", { featured: "true" }, { pageSize: 30, maxPages: 10 });
-	return rawLists.map((list) => normalizeList(list));
+	const batch = toolBatch();
+	return rawLists.map((list) => batch.normalizeList(list));
 }
 
 export async function homeSnapshot() {
 	/** @type {Record<string,unknown>|null} */
 	const data = await backendGetJson("/v1/home/");
 	if (!data || !isJsonArray(data.lists)) return null;
+	const batch = toolBatch();
 	/** @type {ToolList[]} */
-	const lists = data.lists.filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
+	const lists = data.lists.filter((list) => isJsonRecord(list)).map((list) => batch.normalizeList(list));
 	/** @type {Tool[]} */
 	const recentTools = (isJsonArray(data.recentTools) ? data.recentTools : [])
 		.filter((tool) => isJsonRecord(tool))
-		.map((tool) => normalizeTool(tool));
+		.map((tool) => batch.normalizeTool(tool));
 	return {
 		lists,
 		recentTools,
@@ -94,10 +98,11 @@ export async function homeSections(filters) {
 	// Join the shared fallback before normalizing live records so fresh data
 	// wins in the tool index even when the cache responds last.
 	const fallbackTools = fallback ? await fallback : [];
+	const batch = toolBatch();
 	/** @type {ToolList[]} */
-	const lists = (flists.results || []).filter((list) => isJsonRecord(list)).map((list) => normalizeList(list));
-	const recentTools = (recent.results || []).map((tool) => normalizeTool(tool));
-	const filteredTools = (filteredToolsData?.results || []).map((tool) => normalizeTool(tool));
+	const lists = (flists.results || []).filter((list) => isJsonRecord(list)).map((list) => batch.normalizeList(list));
+	const recentTools = (recent.results || []).map((tool) => batch.normalizeTool(tool));
+	const filteredTools = (filteredToolsData?.results || []).map((tool) => batch.normalizeTool(tool));
 	return {
 		lists,
 		recentTools,
