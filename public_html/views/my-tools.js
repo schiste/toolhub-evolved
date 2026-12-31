@@ -4,13 +4,14 @@ import { accountTools } from "../lib/core/account-api.js";
 import { readRelationships } from "../lib/core/tool-records.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { esc, safeHttpUrl, textAttrs } from "../lib/core/dom.js";
-import { normalizeTool } from "../lib/core/api.js";
+import { toolBatch } from "../lib/core/tool-normalizer.js";
 import { relationshipLabel } from "../lib/core/claims.js";
 import { fmt, relativeTime, t, timeTag } from "../lib/core/i18n.js";
 import { toolHref } from "../lib/core/routing.js";
 import { USER } from "../lib/core/session.js";
 import { invalidUrlNotice } from "../lib/atoms/labels.js";
 import { accountEmptyState, accountWorkbenchPage } from "../lib/organisms/account-workbench.js";
+import { pagedGrid } from "../lib/organisms/grid.js";
 import { sourceAnalysisWorkspace } from "../lib/organisms/source-analysis.js";
 import { wikiUserScriptOwnerEditsWorkspace } from "../lib/organisms/wiki-user-script-owner-edits.js";
 import { buildToolinfoGeneratorEntries, toolinfoGeneratorWorkspace } from "../lib/organisms/toolinfo-generator.js";
@@ -74,12 +75,17 @@ function strongestAuthorClaimBadge(claims, verified) {
 	return { label: t("accountTools.unverifiedAuthorName", "Unverified author name"), className: "review-pending" };
 }
 
-/** @param {unknown} items @param {boolean} verified @param {Record<string, ToolinfoSource>} [sourcesByTool] */
-function resolvedTools(items, verified, sourcesByTool = {}) {
+/**
+ * @param {unknown} items
+ * @param {boolean} verified
+ * @param {Record<string, ToolinfoSource>} sourcesByTool
+ * @param {(row: unknown) => Tool} normalize
+ */
+function resolvedTools(items, verified, sourcesByTool, normalize) {
 	return (isJsonArray(items) ? items : [])
 		.map((item) => {
 			if (!isJsonRecord(item) || !isJsonRecord(item.tool)) return null;
-			const tool = normalizeTool(item.tool);
+			const tool = normalize(item.tool);
 			tool.authorVerified = verified;
 			tool.authorVerificationBadges = [strongestAuthorClaimBadge(item.claims, verified)];
 			tool.accountRelationships = readRelationships(item.relationships);
@@ -316,11 +322,12 @@ async function myTools(signal) {
 	}
 	const tools = /** @type {Tool[]} */ ([]);
 	const seen = new Set();
-	for (const tool of resolvedTools(data.verified, true, sourcesByTool)) {
+	const batch = toolBatch();
+	for (const tool of resolvedTools(data.verified, true, sourcesByTool, batch.normalizeTool)) {
 		tools.push(tool);
 		seen.add(tool.name);
 	}
-	for (const tool of resolvedTools(data.possible, false, sourcesByTool)) {
+	for (const tool of resolvedTools(data.possible, false, sourcesByTool, batch.normalizeTool)) {
 		if (seen.has(tool.name)) continue;
 		tools.push(tool);
 	}
@@ -352,14 +359,15 @@ export async function viewMyTools(signal) {
 			(typeof payload.username === "string" && payload.username) ||
 			USER.name
 	});
-	const content =
+	const records = pagedGrid("records", tools, (rows) =>
 		result.status === "failed"
 			? accountEmptyState({
 					iconName: "tools",
 					title: t("accountTools.loadFailedTitle", "Tools could not be loaded"),
 					body: t("accountTools.loadFailed", "Unable to load your Toolhub tools right now.")
 				})
-			: toolsTable(tools, generator.entryKeyByTool);
+			: toolsTable(rows, generator.entryKeyByTool)
+	);
 	const html = accountWorkbenchPage({
 		active: "tools",
 		title: t("accountTools.title", "My tools"),
@@ -369,12 +377,13 @@ export async function viewMyTools(signal) {
 			USER.name
 		),
 		className: "account-records account-tools at",
-		body: `${content}${wikiUserScripts.html}${generator.html}${registration.html}${sourceAnalysis.html}`
+		body: `${records.html}${wikiUserScripts.html}${generator.html}${registration.html}${sourceAnalysis.html}`
 	});
 	return {
 		title: t("accountTools.docTitle", "My tools - Toolhub"),
 		html,
 		mount() {
+			records.mount?.();
 			generator.mount();
 			registration.mount();
 			sourceAnalysis.mount();

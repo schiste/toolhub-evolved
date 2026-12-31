@@ -4,7 +4,7 @@ import { $, dirAttrs, esc, safeUrl } from "../lib/core/dom.js";
 import { authorProfileUrl, toolsByAuthor } from "../lib/core/author-index.js";
 import { fmt, t } from "../lib/core/i18n.js";
 import { identityQualityLabel, relationshipLabel } from "../lib/core/claims.js";
-import { normalizeTool } from "../lib/core/api.js";
+import { toolBatch } from "../lib/core/tool-normalizer.js";
 import { isJsonArray, isJsonRecord } from "../lib/core/json.js";
 import { directoryRows, personById, resolvePersonHandle, searchCommunity, toolsForPerson } from "../lib/core/people.js";
 import { peopleFromRelationships } from "../lib/core/relationship-people.js";
@@ -14,8 +14,8 @@ import { icon } from "../lib/atoms/icon.js";
 import { avatar } from "../lib/atoms/avatar.js";
 import { button } from "../lib/atoms/button.js";
 import { entityCard } from "../lib/organisms/entity-card.js";
-import { grid } from "../lib/organisms/grid.js";
-import { toolCard } from "../lib/organisms/tool-card.js";
+import { grid, pagedGrid } from "../lib/organisms/grid.js";
+import { cardSnapshot, toolCard } from "../lib/organisms/tool-card.js";
 import { renderPager } from "../lib/molecules/pager.js";
 import { communityHeader } from "./community.js";
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, positiveInteger, resolvePageSize } from "../lib/core/paging.js";
@@ -120,24 +120,32 @@ function relatedTools(tools, toolPage) {
 	const pageSize = Number(toolPage.pageSize) || Math.max(1, tools.length);
 	const first = tools.length > 0 ? (page - 1) * pageSize + 1 : 0;
 	const last = first + tools.length - 1;
+	const cards = pagedGrid(
+		"related",
+		tools,
+		(rows) => {
+			const snapshot = cardSnapshot();
+			return grid(
+				"grid-tools author-page__tool-grid",
+				rows,
+				(tool) =>
+					`<div class="author-tool-card">${toolCard(tool, {}, snapshot)}${"profileSummaryStatus" in tool && tool.profileSummaryStatus === "missing" ? `<p class="author-tool-card__summary-note">${t("authors.toolMetadataUnavailable", "Tool metadata is unavailable; relationships are shown from local evidence.")}</p>` : ""}</div>`
+			);
+		},
+		{ offset: first - 1, total: count }
+	);
 	const range =
 		tools.length > 0
 			? t("authors.showingRelatedTools", "Showing $1–$2 of $3", first, last, count)
 			: t("authors.noToolsOnPage", "No related tools on this page.");
-	return `<section class="author-page__tools" aria-labelledby="author-related-tools">
-		<div class="section-head"><div><h2 id="author-related-tools">${t("authors.relatedTools", "Related tools")}</h2><p class="muted" aria-live="polite">${esc(range)}</p></div><span class="muted">${count}</span></div>
-		${
-			tools.length > 0
-				? grid(
-						"grid-tools author-page__tool-grid",
-						tools,
-						(/** @type {Tool} */ tool) =>
-							`<div class="author-tool-card">${toolCard(tool)}${"profileSummaryStatus" in tool && tool.profileSummaryStatus === "missing" ? `<p class="author-tool-card__summary-note">${t("authors.toolMetadataUnavailable", "Tool metadata is unavailable; relationships are shown from local evidence.")}</p>` : ""}</div>`
-					)
-				: `<p class="empty">${t("authors.noToolsOnPage", "No related tools on this page.")}</p>`
-		}
+	return {
+		mount: cards.mount,
+		html: `<section class="author-page__tools" aria-labelledby="author-related-tools">
+		<div class="section-head"><div><h2 id="author-related-tools">${t("authors.relatedTools", "Related tools")}</h2>${cards.mount ? "" : `<p class="muted" aria-live="polite">${esc(range)}</p>`}</div><span class="muted">${count}</span></div>
+		${tools.length > 0 ? cards.html : `<p class="empty">${t("authors.noToolsOnPage", "No related tools on this page.")}</p>`}
 		<nav class="pager" data-person-tools-pager aria-label="${esc(t("authors.relatedToolsPagination", "Related tools pagination"))}">${renderPager(page, Number(toolPage.pageCount) || 1)}</nav>
-	</section>`;
+	</section>`
+	};
 }
 
 /** @param {DirectoryRow} activity @param {number} toolCount */
@@ -162,10 +170,9 @@ function renderPerson(person, tools, canonicalHref) {
 		? { count: tools.length, page: 1, pageSize: Math.max(1, tools.length), pageCount: 1 }
 		: person.tools;
 	const toolCount = Number(person.toolCount ?? toolPage.count ?? tools.length) || 0;
+	const section = toolCount > 0 ? relatedTools(tools, toolPage) : null;
 	const body =
-		toolCount > 0
-			? relatedTools(tools, toolPage)
-			: `<p class="empty">${t("authors.noToolsFound", "No tools found for this person.")}</p>`;
+		section?.html ?? `<p class="empty">${t("authors.noToolsFound", "No tools found for this person.")}</p>`;
 	const bio = profile.bio ? `<div class="prose author-page__bio">${esc(profile.bio)}</div>` : "";
 	const meta = [
 		profile.location,
@@ -198,6 +205,7 @@ function renderPerson(person, tools, canonicalHref) {
 			${body}
 		</div>`,
 		mount() {
+			section?.mount?.();
 			if (canonicalHref) globalThis.history.replaceState({}, "", canonicalHref);
 			$("[data-person-tools-pager]")?.addEventListener("click", (event) => {
 				const button = event.target instanceof Element ? event.target.closest("[data-page]") : null;
@@ -498,15 +506,15 @@ function toolMatchReason(item) {
 	return { label: labels[text(match.reason)] || t("authors.toolMatch", "Tool match"), value };
 }
 
-/** @param {DirectoryRow} item */
-function directoryToolResult(item) {
+/** @param {DirectoryRow} item @param {ReturnType<typeof cardSnapshot>} snapshot @param {(row: unknown) => Tool} normalize */
+function directoryToolResult(item, snapshot, normalize) {
 	const reason = toolMatchReason(item);
 	if (!isJsonRecord(item.tool)) return "";
-	const tool = normalizeTool(item.tool);
+	const tool = normalize(item.tool);
 	tool.relationshipPeople = peopleFromRelationships(item.relationships || []);
 	return `<div class="community-tool-result">
 		<p class="community-tool-result__reason"><strong>${esc(reason.label)}</strong>${reason.value ? ` <span${dirAttrs(reason.value)}>${esc(reason.value)}</span>` : ""}</p>
-		${toolCard(tool)}
+		${toolCard(tool, {}, snapshot)}
 	</div>`;
 }
 
@@ -704,9 +712,11 @@ function communityResultSummary(directory, state) {
 function directoryToolSection(section, title, intro, id) {
 	const results = section.results;
 	if (results.length === 0) return "";
+	const batch = toolBatch();
+	const snapshot = cardSnapshot();
 	return `<section class="community-result-section" aria-labelledby="${esc(id)}">
 		<div class="section-head"><div><h2 id="${esc(id)}">${esc(title)}</h2><p class="muted">${esc(intro)}</p></div><span class="muted">${fmt(section.count)}</span></div>
-		<ul class="card-grid grid-tools community-tool-results" role="list">${results.map((item) => `<li>${directoryToolResult(item)}</li>`).join("")}</ul>
+		<ul class="card-grid grid-tools community-tool-results" role="list">${results.map((item) => `<li>${directoryToolResult(item, snapshot, batch.normalizeTool)}</li>`).join("")}</ul>
 		${section.truncated ? `<p class="muted">${t("authors.sectionLimited", "Showing the strongest $1 results. Open a person or refine the search for the complete set.", results.length)}</p>` : ""}
 	</section>`;
 }

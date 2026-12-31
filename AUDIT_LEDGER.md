@@ -28,7 +28,7 @@ Baseline for Wave 1 discovery is `schiste/toolhub-evolved` at `6c63802077a27cd73
 - [x] #2 Memory leaks and resource cleanup (Yellow)
 - [x] #3 Data fetching and sequential I/O (Yellow)
 - [x] #6 Over-fetching and payload size (Green)
-- [ ] #10 CPU hot spots and render thrashing (Yellow)
+- [x] #10 CPU hot spots and render thrashing (Yellow)
 - [ ] #15 Cache invalidation, stampedes and memory bounds (Yellow)
 
 A records the read-only discovery manifest and exclusions. B proves a fast gate against a violation and passing control before fixes. C remediates confirmed findings in batches. D runs checks and tests, reviews contracts, races and error paths, and records the outcome before commit. Red requires a planner or human design review before implementation on a lightweight worker. Yellow stays within one module per turn.
@@ -1432,3 +1432,14 @@ No change to paced revision, identity, gadget or registry requests, validated re
 - Enable the two regex performance checks and synchronous method rule. Classified four callback findings after reviewing the three named store hooks. Simplify the 15 regex findings. Markdown output matched 40,000 generated comparisons. Retain the slash requirement for direct tool info URLs. Keeping explicitly lazy modules out of the shared fallback restores route budgets at the cost of more separate bundles, 41 total compared to 34. No increase to byte limits.
 - Passed 1,795 unit cases (95.18% lines, 84.55% branches), 46 build tests, 42 source and 16 production browser cases. Linked all 41 modules. Types, lint, dependency audit, budget, spelling, formatting, duplication and message checks passed. Reviewed stale worker replies, focus, route detach, locale ties and markup safety. Simulated operation counts do not measure production latency.
 - #806 CodeQL follow-up. At `public_html/lib/core/markdown.js:8` decoding ampersands before other entities changed a literal entity name in a link destination. A DOM assertion failed on the previous order. Decode ampersands last, preserving the original destination through rendering. The earlier differential testing compared against the original parser, so it did not identify this existing bug.
+
+#### Phase A addendum — Browser batches
+
+- Under public_html/views, home.js:121, my-tools.js:82,319,323, authors.js:505,709, search.js:124 and toolforms.js:1079 repeat draft reads while processing collections. Share one lazy snapshot per synchronous batch and start fresh after asynchronous reads. At tool.js:286 reuse a label index while preserving ambiguous matches.
+
+#### Phases B–D — Browser controls and cards
+
+- Added four CI checks for repeated catalog work, control updates, grid rendering and view batches. The first three flagged 17, 10 and 25 original sites respectively. Negative fixtures exercise all four. Clean integrated runs each took under half a second. A control check took 2.631 seconds during contention and 0.579 seconds in isolation.
+- In fixtures, ranking read context once instead of 145 times, draft reads dropped from 432 to one per key, and evidence reads from 6,400 to 40 for 80 authors. Key movement keeps palette nodes and focus. Review comparisons use sets. Generator updates reuse stable fields. Removed three test-only internal reexports after migrating consumers.
+- Above 100 cards, local pages limit mounted cards to 48. A 101-item test verifies 48, 48 and 5, focus, fresh account reads per page and signed-out behavior. Native controls keep server paging independent. The collection is still fetched and ranked in full and browser find covers the current page. These are operation counts, not field latency measurements.
+- Verification passed 1,852 JS tests, 46 build tests, 42 source and 16 packed Chromium tests, type checks, lint, dependency audit and bundle budgets. Reviewed draft ownership, stale renders and navigation. No public contract changes.
