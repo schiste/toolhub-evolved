@@ -39,6 +39,7 @@ class _Candidate(TypedDict):
 class _CacheEntry(TypedDict):
     expires_at: datetime
     payload: cache_json.PreparedJSON
+    stale: bool
 
 
 GRAPH_NODE_LIMITS = (250, 500, 1000, 2000, 4000)
@@ -105,6 +106,8 @@ _SPLIT_RE = re.compile(r"[\s_:/.-]+")
 _FACET_LIST_RE = re.compile(r"\s*[,;]\s*")
 _CACHE_LOCK = Lock()
 _CACHE: dict[str, _CacheEntry] = {}
+# A fixed set of normalized variants bounds lock storage independently of eviction.
+_BUILD_LOCKS = {f"{limit}:{group_by}": Lock() for limit in GRAPH_NODE_LIMITS for group_by in GROUP_BY_VALUES}
 _REFRESH_LOCK = Lock()
 _REFRESHING: set[str] = set()
 _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="graph-payload-cache")
@@ -535,15 +538,27 @@ def _cache_url(limit: int, group_by: str) -> str:
     return f"https://toolhub-evolved.local/v1/graph/?limit={limit}&groupBy={group_by}&version={GRAPH_CACHE_VERSION}"
 
 
-def _remember(cache_key: str, graph: cache_json.PreparedJSON) -> None:
-    """Keep a short-lived per-worker L1 copy in front of the shared cache."""
+def _remember(cache_key: str, graph: cache_json.PreparedJSON, *, stale: bool = False) -> None:
+    """Keep the most recently used variants in worker memory."""
     with _CACHE_LOCK:
-        if cache_key not in _CACHE and len(_CACHE) >= GRAPH_CACHE_MAX_ENTRIES:
+        _CACHE.pop(cache_key, None)
+        if len(_CACHE) >= GRAPH_CACHE_MAX_ENTRIES:
             _CACHE.pop(next(iter(_CACHE)))
         _CACHE[cache_key] = {
             "payload": graph,
             "expires_at": utcnow() + timedelta(seconds=GRAPH_MEMORY_FRESH_SECONDS),
+            "stale": stale,
         }
+
+
+def _remembered(cache_key: str, *, allow_stale: bool = True) -> cache_json.PreparedJSON | None:
+    """Promote hits without extending their expiry or losing a pending refresh."""
+    with _CACHE_LOCK:
+        entry = _CACHE.pop(cache_key, None)
+        if entry is None or entry["expires_at"] <= utcnow():
+            return None
+        _CACHE[cache_key] = entry
+        return entry["payload"] if allow_stale or not entry["stale"] else None
 
 
 def _shared_payload(limit: int, group_by: str) -> tuple[dict[str, object], bool] | None:
@@ -572,7 +587,10 @@ def _build_and_store(limit: int, group_by: str, cache_key: str) -> cache_json.Pr
 def _refresh_worker(limit: int, group_by: str, cache_key: str) -> None:
     """Refresh a stale shared payload without putting a user back on the loader."""
     try:
-        _build_and_store(limit, group_by, cache_key)
+        with _BUILD_LOCKS[cache_key]:
+            # A foreground fill may have overtaken this queued job.
+            if _remembered(cache_key, allow_stale=False) is None:
+                _build_and_store(limit, group_by, cache_key)
     except Exception:  # noqa: BLE001 - stale graph remains usable when a background refresh fails.
         report_failure("graph_payload.refresh_worker")
     finally:
@@ -603,18 +621,23 @@ def prepared(
     limit = _normalize_limit(limit)
     group_by = _normalize_group_by(group_by)
     cache_key = f"{limit}:{group_by}"
-    now = utcnow()
     if not force_refresh:
-        with _CACHE_LOCK:
-            cached = _CACHE.get(cache_key)
-            if cached is not None and now < cached["expires_at"]:
-                return cached["payload"]
+        cached = _remembered(cache_key)
+        if cached is not None:
+            return cached
+    with _BUILD_LOCKS[cache_key]:
+        if force_refresh:
+            return _build_and_store(limit, group_by, cache_key)
+        cached = _remembered(cache_key)
+        if cached is not None:
+            return cached
         shared = _shared_payload(limit, group_by)
-        if shared is not None:
-            graph, stale = shared
-            encoded = cache_json.prepare(graph)
-            _remember(cache_key, encoded)
-            if stale:
-                _queue_refresh(limit, group_by, cache_key)
-            return encoded
-    return _build_and_store(limit, group_by, cache_key)
+        if shared is None:
+            return _build_and_store(limit, group_by, cache_key)
+        graph, stale = shared
+        encoded = cache_json.prepare(graph)
+        _remember(cache_key, encoded, stale=stale)
+    # An executor may run the worker inline, acquiring the same variant lock.
+    if stale:
+        _queue_refresh(limit, group_by, cache_key)
+    return encoded
