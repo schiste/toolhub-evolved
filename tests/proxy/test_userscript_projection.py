@@ -317,7 +317,12 @@ def test_entries_are_ranked_by_demand_within_each_tier():
     for who in ["Ddd", "Eee", "Fff"]:
         loads(f"User:{who}/common.js", "User:Bbb/popular.js")
     loads("User:Ggg/common.js", "User:Ccc/some.js")
-    projection.project(FRWIKI)
+    with (
+        mock.patch.object(directory, "rank_by_demand", wraps=directory.rank_by_demand) as rank,
+        mock.patch.object(directory, "_demand_for", wraps=directory._demand_for) as count,
+    ):
+        projection.project(FRWIKI)
+    assert (rank.call_count, count.call_count) == (1, 3)
     assert entries(directory.TIER_ACTIVE) == [
         ("User:Bbb/popular.js", directory.TIER_ACTIVE, 3, 0, 1),
         ("User:Ccc/some.js", directory.TIER_ACTIVE, 1, 0, 2),

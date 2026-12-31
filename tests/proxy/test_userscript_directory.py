@@ -8,8 +8,11 @@ file filled in 472 times. Nothing but the name connects them, which is why the
 guard that stops the name rule from eating real scripts gets the most tests here.
 """
 
+import base64
 import sys
+from dataclasses import replace
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
@@ -224,6 +227,31 @@ def test_a_rewritten_body_is_not_a_near_copy():
         page("Lgd", "refErrors.js", fingerprint="b", body=script(200, name="z")),
     ]
     assert len(directory.collapse(pages, {})) == 2
+
+
+def _stored(*values):
+    return base64.b64encode(b"".join(value.to_bytes(8, "big") for value in values)).decode("ascii")
+
+
+def test_dense_neighborhood_decodes_once_per_original_and_scores_each_pair_once():
+    pages = [replace(page("Owner", f"{i}.js"), sketch=_stored(0, i)) for i in range(1, 101)]
+    with (
+        mock.patch.object(base64, "b64decode", wraps=base64.b64decode) as decode,
+        mock.patch.object(directory, "sketch_similarity", wraps=directory.sketch_similarity) as compare,
+    ):
+        origins = directory.collapse(pages, {})
+    assert len(origins) == len(pages)
+    assert (decode.call_count, compare.call_count) == (100, 4950)
+
+
+def test_equal_scores_at_cutoff_keep_the_first_original_and_skip_invalid_sketches():
+    # The first two share 8/10. Each shares 9/10 with C, exactly the cutoff.
+    a = replace(page("Owner", "A.js"), sketch=_stored(*range(9)))
+    b = replace(page("Owner", "B.js"), sketch=_stored(*range(1, 10)))
+    c = replace(page("Owner", "C.js"), sketch=_stored(*range(10)))
+    d = replace(page("Owner", "D.js"), sketch="invalid!")
+    origins = directory.collapse([d, c, b, a], {})
+    assert [origin.pages for origin in origins] == [[a, c], [b], [d]]
 
 
 def test_pages_stored_before_sketches_existed_fold_exactly_as_they_did():

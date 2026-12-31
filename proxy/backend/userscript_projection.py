@@ -327,8 +327,9 @@ def project(wiki: str) -> dict[str, str | int]:
         pages = candidates(session, wiki)
         loads = demand(session, wiki)
     origins = directory.collapse(pages, loads)
-    scores = {origin.original.title: score for origin, score in directory.rank_by_demand(origins, loads)}
-    tiers = directory.by_tier(origins, loads)
+    ranking = directory.rank_by_demand(origins, loads)
+    scores = {origin.original.title: score for origin, score in ranking}
+    tiers = directory.tiers_from_ranking(ranking)
     with db.session_scope() as session:
         counts = _write(session, wiki, tiers, scores, utcnow())
     return {
