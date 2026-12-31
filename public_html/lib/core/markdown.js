@@ -5,12 +5,13 @@ const LINK_ATTRS = 'target="_blank" rel="noopener nofollow"';
 
 /** @param {string} value */
 function decodeEscapedUrl(value) {
+	// Decode ampersands last so a literal entity name cannot be decoded again.
 	return value
-		.replaceAll("&amp;", "&")
 		.replaceAll("&lt;", "<")
 		.replaceAll("&gt;", ">")
 		.replaceAll("&quot;", '"')
-		.replaceAll("&#39;", "'");
+		.replaceAll("&#39;", "'")
+		.replaceAll("&amp;", "&");
 }
 
 /**

@@ -290,3 +290,10 @@ test("multiple distinct blocks are joined with newlines", () => {
 		"<h1>T</h1>\n<p>para</p>\n<ul><li>l1</li><li>l2</li></ul>\n<blockquote><p>q</p></blockquote>"
 	);
 });
+
+test("links preserve literal entity names in the destination", () => {
+	const url = "https://e.org/?value=&lt;&gt;&quot;&#39;&amp;";
+	const template = document.createElement("template");
+	template.innerHTML = renderMarkdown(`[link](${url})`);
+	assert.equal(template.content.querySelector("a").getAttribute("href"), url);
+});
