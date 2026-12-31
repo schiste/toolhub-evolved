@@ -10,6 +10,7 @@
 {"module":"public_html.lib.core.similarity","symbol":"Set","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:vspfsyzmah7xj3zsnjtropmobu","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"TERM_FACETS","kind":"global_variable","node_id":"global_variable:schiste/toolhub-evolved:qnsdbdf7eiuhif2m2hwa6aql4i","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"buildSimilarityIndex","kind":"function","node_id":"function:schiste/toolhub-evolved:exaea7l2ody3jablmp7byxlbnm","file":"public_html/lib/core/similarity.js"}
+{"module":"public_html.lib.core.similarity","symbol":"cardSearchParams","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:c6zb3cr73iii6z3qjcd2dn67xu","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"cosine","kind":"function","node_id":"function:schiste/toolhub-evolved:qwu3q65nalqo4bpld3e6ilxo3y","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"cosine","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ooak5ge2qkczwzqqx7rhbiigzy","file":"public_html/lib/core/similarity.js"}
 {"module":"public_html.lib.core.similarity","symbol":"df.get","kind":"unresolved_symbol","node_id":"unresolved_symbol:schiste/toolhub-evolved:ytiwlyrlg4d4t7omesiviazimq","file":"public_html/lib/core/similarity.js"}
