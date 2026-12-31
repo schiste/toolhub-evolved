@@ -62,27 +62,36 @@ export function userScriptHref(state, changes = {}) {
  * @param {Coverage[]} wikis
  */
 function aggregateCoverage(wikis) {
-	/** @param {keyof Coverage} key */
-	const sum = (key) => wikis.reduce((total, entry) => total + Number(entry[key] || 0), 0);
-	// ISO-8601 in UTC sorts lexicographically, so the first is the oldest. Wikis
-	// that have no such date yet are never-swept ones, disclosed by their own count.
-	const oldest = (/** @type {keyof Coverage} */ key) =>
-		wikis
-			.map((entry) => String(entry[key] || ""))
-			.filter(Boolean)
-			.sort()[0] || "";
-	return {
+	const summary = {
 		wiki: "",
-		wikis: wikis.filter((entry) => Number(entry.active || 0) + Number(entry.archive || 0) > 0).length,
+		wikis: 0,
 		roster: wikis.length,
-		pages: sum("pages"),
-		active: sum("active"),
-		archive: sum("archive"),
-		neverSwept: wikis.filter((entry) => !Number(entry.sweepsCompleted || 0)).length,
-		notEnumerated: wikis.filter((entry) => entry.enumerated === false).length,
-		currentTo: oldest("currentTo"),
-		computedAt: oldest("computedAt")
+		pages: 0,
+		active: 0,
+		archive: 0,
+		neverSwept: 0,
+		notEnumerated: 0,
+		currentTo: "",
+		computedAt: ""
 	};
+	for (const entry of wikis) {
+		const active = Number(entry.active || 0);
+		const archive = Number(entry.archive || 0);
+		summary.active += active;
+		summary.archive += archive;
+		summary.pages += Number(entry.pages || 0);
+		if (active + archive > 0) summary.wikis++;
+		if (!Number(entry.sweepsCompleted || 0)) summary.neverSwept++;
+		if (entry.enumerated === false) summary.notEnumerated++;
+		// UTC ISO dates compare lexically. Never-swept wikis have no date.
+		if (entry.currentTo && (!summary.currentTo || entry.currentTo < summary.currentTo)) {
+			summary.currentTo = entry.currentTo;
+		}
+		if (entry.computedAt && (!summary.computedAt || entry.computedAt < summary.computedAt)) {
+			summary.computedAt = entry.computedAt;
+		}
+	}
+	return summary;
 }
 
 /** @param {string} wiki @param {string} title */
@@ -335,8 +344,8 @@ export async function viewUserScripts(signal) {
 	// to open; a reader who wants one narrows to it from the roster above.
 	/** @type {string} */
 	let body;
-	const summary = aggregateCoverage(wikis);
-	let coverage = state.wiki ? wikis.find((entry) => entry.wiki === state.wiki) || null : summary;
+	const summary = state.wiki ? null : aggregateCoverage(wikis);
+	let coverage = summary ?? wikis.find((entry) => entry.wiki === state.wiki) ?? null;
 	if (roster.status === "failed") {
 		body = requestError();
 	} else if (wikis.length === 0) {
@@ -380,7 +389,7 @@ export async function viewUserScripts(signal) {
 						)
 			)}</p>
 			${wikis.length > 0 ? controls(state, wikis) : ""}
-			${roster.status === "failed" ? "" : state.wiki ? coverageStrip(coverage) : rosterStrip(summary)}
+			${roster.status === "failed" ? "" : summary ? rosterStrip(summary) : coverageStrip(coverage)}
 			<div data-userscript-results>${body}</div>
 		</div>`,
 		mount() {

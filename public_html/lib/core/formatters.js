@@ -15,3 +15,6 @@ export function createFormatters(locale) {
 		titles: new Intl.Collator(locale, { sensitivity: "base", numeric: true })
 	};
 }
+
+// Graph filters historically follow browser collation, with lexical digits.
+export const facetLabels = new Intl.Collator(undefined, { sensitivity: "base" });

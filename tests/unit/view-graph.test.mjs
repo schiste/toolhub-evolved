@@ -37,8 +37,8 @@ beforeEach(() => {
 test("viewGraph: a populated map renders the legend, truncated note, canvas, and mounts the force graph", async () => {
 	const g = {
 		nodes: [
-			{ id: "a", projects: ["Wikipedia"], languages: ["en"] },
-			{ id: "b", projects: ["Commons"], languages: ["fr"] }
+			{ id: "a", projects: ["Wikipedia", "Wikipédia", "Project 2"], languages: ["en"] },
+			{ id: "b", projects: ["Commons", "Wikipedia", "Project 10"], languages: ["fr"] }
 		],
 		edges: [],
 		truncated: true,
@@ -113,6 +113,10 @@ test("viewGraph: a populated map renders the legend, truncated note, canvas, and
 	assert.equal(handle.zoomOut.mock.calls.length, 1);
 	assert.equal(handle.fitView.mock.calls.length, 1);
 	const projectFilter = document.querySelector('[data-graph-filter="projects"]');
+	assert.deepEqual(
+		[...projectFilter.options].map((option) => option.value),
+		["", "Commons", "Project 10", "Project 2", "Wikipedia", "Wikipédia"]
+	);
 	projectFilter.value = "Commons";
 	projectFilter.dispatchEvent(new Event("change", { bubbles: true }));
 	assert.deepEqual(handle.setFilters.mock.calls[0], [{ projects: "Commons", languages: "" }]);

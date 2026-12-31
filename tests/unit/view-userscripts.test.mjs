@@ -319,7 +319,7 @@ test("choosing another wiki drops the previous wiki's filters", async () => {
 const roster = {
 	count: 4,
 	results: [
-		{ ...coverage, wiki: "aa.wikibooks.org", pages: 3, active: 0, archive: 1 },
+		{ ...coverage, wiki: "aa.wikibooks.org", pages: 3, active: 0, archive: 1, currentTo: null, computedAt: "" },
 		{ ...coverage, wiki: "ab.wikipedia.org", pages: 9, active: 0, archive: 13 },
 		{ ...coverage, wiki: "en.wikipedia.org", pages: 14331, active: 3277, archive: 4021 },
 		{ ...coverage, wiki: "fr.wikipedia.org", active: 412, archive: 983 }
@@ -413,7 +413,7 @@ test("the roster summary adds up what adds up and floors what does not", async (
 	const stale = {
 		count: 3,
 		results: [
-			{ ...coverage, wiki: "aa.wikibooks.org", pages: 3, active: 0, archive: 1 },
+			{ ...coverage, wiki: "aa.wikibooks.org", pages: 3, active: 0, archive: 1, currentTo: null, computedAt: "" },
 			{
 				...coverage,
 				wiki: "en.wikipedia.org",
@@ -422,7 +422,14 @@ test("the roster summary adds up what adds up and floors what does not", async (
 				archive: 30,
 				currentTo: "2026-07-02T00:00:00Z"
 			},
-			{ ...coverage, wiki: "fr.wikipedia.org", pages: 50, active: 5, archive: 4 }
+			{
+				...coverage,
+				wiki: "fr.wikipedia.org",
+				pages: 50,
+				active: 5,
+				archive: 4,
+				computedAt: "2026-07-01T00:00:00Z"
+			}
 		]
 	};
 	respond({ wikiList: stale, directory: { ...crossWiki, coverage: null } });
@@ -432,6 +439,7 @@ test("the roster summary adds up what adds up and floors what does not", async (
 	assert.match(view.html, /Wikis holding scripts<\/div><div class="meta__v"[^>]*>3 of 3</);
 	assert.match(view.html, /Every wiki current to at least/);
 	assert.match(view.html, /datetime="2026-07-02T00:00:00\.000Z"/);
+	assert.match(view.html, /datetime="2026-07-01T00:00:00\.000Z"/);
 	// A per-wiki sweep date is not a fact about a cross-wiki reading.
 	assert.doesNotMatch(view.html, /Last full sweep/);
 	assert.match(view.html, /In use \(25\)/);

@@ -4,6 +4,7 @@ import { actionHandler } from "../lib/core/failures.js";
 import { fetchToolGraph } from "../lib/core/graph-data.js";
 /** @import {GraphPayload,LegendEntry,GroupCoverage} from "../lib/core/graph-data.js" */
 import { esc } from "../lib/core/dom.js";
+import { facetLabels } from "../lib/core/formatters.js";
 import { formats, t } from "../lib/core/i18n.js";
 import { hasContext } from "../lib/core/signals.js";
 import { button, iconButton } from "../lib/atoms/button.js";
@@ -125,9 +126,7 @@ function graphToolbar() {
  * @returns {string[]}
  */
 function graphFacetValues(nodes, key) {
-	return [...new Set(nodes.flatMap((node) => node[key] ?? []))]
-		.filter(Boolean)
-		.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
+	return [...new Set(nodes.flatMap((node) => node[key] ?? []))].filter(Boolean).sort(facetLabels.compare);
 }
 
 /** @param {Array<{ projects?: string[], languages?: string[] }>} nodes */
