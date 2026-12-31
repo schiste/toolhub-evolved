@@ -211,8 +211,8 @@ export function setUserContext(ctx) {
 		reportFailure("context-save", true);
 	}
 }
-export function hasContext() {
-	const c = getUserContext();
+/** @param {UserContext} [c] */
+export function hasContext(c = getUserContext()) {
 	return Boolean(c.wiki || c.role);
 }
 // Wiki match is explicit: an exact id, or a "*.suffix" family entry (e.g.
@@ -237,18 +237,18 @@ export function fitsContext(t, ctx) {
 }
 
 /* ---- View helpers (shared by the card-grid views) ------------------------- */
-// Stable-sort tools so context-fitting ones lead, but only when a context is
-// set (otherwise the original order is preserved). Fit is computed once per tool.
-/** @param {Tool[]} tools */
-export function rankFitsFirst(tools) {
-	if (!hasContext()) return tools;
-	const fit = new Map(tools.map((t) => /** @type {[Tool, number]} */ ([t, fitsContext(t).fits ? 1 : 0])));
-	// Stryker disable ArithmeticOperator: the `a[1] - b[1]` index tiebreak only orders items within an equal-fit group by original position, which V8's stable sort already preserves; `a[1] + b[1]` (always >= 0) leaves that stable order intact, so it is equivalent.
-	return tools
-		.map((t, i) => /** @type {[Tool, number]} */ ([t, i]))
-		.sort((a, b) => (fit.get(b[0]) || 0) - (fit.get(a[0]) || 0) || a[1] - b[1])
-		.map((x) => x[0]);
-	// Stryker restore ArithmeticOperator
+// Partition by fit without changing the order within either group.
+/** @param {Tool[]} tools @param {UserContext} [ctx] */
+export function rankFitsFirst(tools, ctx = getUserContext()) {
+	if (!hasContext(ctx)) return tools;
+	const matches = [];
+	const rest = [];
+	for (const tool of tools) {
+		if (fitsContext(tool, ctx).fits) matches.push(tool);
+		else rest.push(tool);
+	}
+	for (const tool of rest) matches.push(tool);
+	return matches;
 }
 // Attach `.endorsement` to each tool from the (memoized) membership map.
 /**
@@ -257,8 +257,7 @@ export function rankFitsFirst(tools) {
  */
 export async function attachEndorsements(tools, opts = {}) {
 	if (opts.defer) {
-		const cached = readMembershipCache();
-		const initial = resolvedMemberships || cached?.map || new Map();
+		const initial = resolvedMemberships || readMembershipCache()?.map || new Map();
 		for (const tool of tools) tool.endorsement = endorsementOf(tool.name, initial);
 		// A cold membership cache must never hold up a route. listMemberships()
 		// deduplicates the crawl; repaint only if a badge visible on this route
@@ -269,9 +268,15 @@ export async function attachEndorsements(tools, opts = {}) {
 			listMemberships().then((fresh) => {
 				let changed = false;
 				for (const tool of tools) {
-					const before = endorsementOf(tool.name, initial);
 					const after = endorsementOf(tool.name, fresh);
-					if (endorsementFingerprint(before.lists) !== endorsementFingerprint(after.lists)) changed = true;
+					if (!changed && initial !== fresh) {
+						const before = initial.get(tool.name) || [];
+						changed =
+							before.length !== after.count ||
+							(after.count > 0 &&
+								before !== after.lists &&
+								endorsementFingerprint(before) !== endorsementFingerprint(after.lists));
+					}
 					tool.endorsement = after;
 				}
 				if (changed && typeof document !== "undefined") {

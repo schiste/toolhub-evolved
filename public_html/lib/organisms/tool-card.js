@@ -2,13 +2,15 @@
 import { dirAttrs, esc, textAttrs } from "../core/dom.js";
 import { t, updatedTimeTag } from "../core/i18n.js";
 import { authorHref, personHref, toolHref } from "../core/routing.js";
-import { peopleForRole, personForRelationshipLabel, relationshipsForRole } from "../core/relationship-people.js";
-import { completeness } from "../core/signals.js";
+import { peopleForRole, relationshipLabelLookup, relationshipsForRole } from "../core/relationship-people.js";
+import { completeness, getUserContext } from "../core/signals.js";
 import { signedIn } from "../core/session.js";
 import { toolIcon } from "../atoms/avatar.js";
 import { completenessMeter, endorsementChip, fitChip } from "../atoms/badges.js";
 import { wikiShort } from "../atoms/labels.js";
-import { favBtn } from "../organisms/save-controls.js";
+import { favNames } from "../core/store.js";
+import { renderFavoriteButton } from "../molecules/favbtn.js";
+import { grid } from "./grid.js";
 import { healthScoreChip, readToolSummary } from "../molecules/tool-health-summary.js";
 
 /** @typedef {ReturnType<typeof readToolSummary>} ToolSummary */
@@ -40,22 +42,47 @@ function relationshipPeople(tool, evolvedSummary) {
 	for (const person of [...summaryPeople, ...(tool.relationshipPeople || []), ...accountPerson]) {
 		if (!person.id) continue;
 		const previous = byId.get(person.id);
-		byId.set(person.id, {
-			...previous,
-			...person,
-			relationships: [...(previous?.relationships || []), ...person.relationships]
-		});
+		const relationships = previous?.relationships ?? [];
+		for (const row of person.relationships) relationships.push(row);
+		byId.set(person.id, { ...previous, ...person, relationships });
 	}
 	return [...byId.values()];
 }
 
-/** @param {Partial<Pick<Tool,"authorObjs">>} tool @param {string} name @param {RelationshipPerson[]} people */
-function authorLink(tool, name, people) {
-	const person = personForRelationshipLabel(people, name, "author");
-	if (person?.id) return personHref(person);
-	const record = (tool.authorObjs || []).find((author) => author.name.trim().toLowerCase() === name.toLowerCase());
-	const handle = String(record?.wikiUsername || record?.developerUsername || "").trim();
-	return handle ? authorHref(handle) : null;
+/** @typedef {{name:string, href:string | null}} CardAuthor */
+
+/** @param {Partial<Pick<Tool,"authorObjs">>} tool */
+function firstAuthorRecords(tool) {
+	/** @type {Map<string, AuthorObj>} */
+	const records = new Map();
+	for (const record of tool.authorObjs || []) {
+		const key = record.name.trim().toLowerCase();
+		if (!records.has(key)) records.set(key, record);
+	}
+	return records;
+}
+
+/** @param {Tool} tool @param {ToolSummary} evolvedSummary */
+function cardBylines(tool, evolvedSummary) {
+	const people = relationshipPeople(tool, evolvedSummary);
+	const lookup = relationshipLabelLookup(people, "author");
+	/** @type {Set<string>} */
+	const authorIds = new Set();
+	const records = firstAuthorRecords(tool);
+	const authors = authorNames(tool).map((name) => {
+		const person = lookup(name);
+		if (person) {
+			authorIds.add(person.id);
+			return { name, href: personHref(person) };
+		}
+		const record = records.get(name.toLowerCase());
+		const handle = String(record?.wikiUsername || record?.developerUsername || "").trim();
+		return { name, href: handle ? authorHref(handle) : null };
+	});
+	const maintainers = peopleForRole(people, "maintainer").filter((person) => !authorIds.has(person.id));
+	return [authorByline(tool, evolvedSummary, authors), maintainerByline(maintainers)]
+		.filter(Boolean)
+		.join("\n\t\t\t\t");
 }
 
 /** @param {string} value */
@@ -96,18 +123,18 @@ function hasConfirmedMaintainer(summary) {
 }
 
 /**
- * @param {Tool} tool
  * @param {ToolSummary} evolvedSummary
- * @param {string} author
+ * @param {CardAuthor} [entry]
  */
-function singleAuthorByline(tool, evolvedSummary, author) {
+function singleAuthorByline(evolvedSummary, entry) {
+	const author = entry?.name;
+	const href = entry?.href;
 	const confirmed = hasConfirmedMaintainer(evolvedSummary);
 	const maintainer = author || t("toolCard.unknownMaintainer", "Unknown");
 	const hasOwner = Boolean(author) && maintainer !== t("toolCard.unknownMaintainer", "Unknown");
 	const label = confirmed
 		? t("toolCard.maintainerConfirmed", "$1, confirmed maintainer", maintainer)
 		: t("toolCard.maintainerUnconfirmed", "$1, maintainer not confirmed yet", maintainer);
-	const href = hasOwner ? authorLink(tool, maintainer, relationshipPeople(tool, evolvedSummary)) : null;
 	const owner =
 		hasOwner && href
 			? `<a class="tcard__maint-name${confirmed ? " tcard__maint-name--confirmed" : ""}" href="${esc(href)}"${confirmed ? "" : ` title="${esc(label)}"`} aria-label="${esc(label)}"><span class="tcard__maint-text"${dirAttrs(maintainer)}>${esc(maintainer)}</span></a>`
@@ -117,16 +144,13 @@ function singleAuthorByline(tool, evolvedSummary, author) {
 	return `<div class="tcard__maint">${t("toolCard.by", "by")} ${owner}</div>`;
 }
 
-/** @param {Tool} tool @param {ToolSummary} evolvedSummary */
-function authorByline(tool, evolvedSummary) {
-	const names = authorNames(tool);
-	if (names.length <= 1) return singleAuthorByline(tool, evolvedSummary, names[0] || "");
-	const people = relationshipPeople(tool, evolvedSummary);
-	const count = names.length;
-	const compact = compactAuthorNames(names);
-	const links = names
-		.map((name) => {
-			const href = authorLink(tool, name, people);
+/** @param {Tool} tool @param {ToolSummary} evolvedSummary @param {CardAuthor[]} authors */
+function authorByline(tool, evolvedSummary, authors) {
+	if (authors.length <= 1) return singleAuthorByline(evolvedSummary, authors[0]);
+	const count = authors.length;
+	const compact = compactAuthorNames(authors.map(({ name }) => name));
+	const links = authors
+		.map(({ name, href }) => {
 			return href
 				? `<li><a href="${esc(href)}"${dirAttrs(name)}>${esc(name)}</a></li>`
 				: `<li><span${dirAttrs(name)}>${esc(name)}</span></li>`;
@@ -138,15 +162,8 @@ function authorByline(tool, evolvedSummary) {
 	</details>`;
 }
 
-/** @param {Tool} tool @param {ToolSummary} evolvedSummary */
-function maintainerByline(tool, evolvedSummary) {
-	const people = relationshipPeople(tool, evolvedSummary);
-	const authorIds = new Set(
-		authorNames(tool)
-			.map((name) => personForRelationshipLabel(people, name, "author")?.id)
-			.filter(Boolean)
-	);
-	const maintainers = peopleForRole(people, "maintainer").filter((person) => !authorIds.has(person.id));
+/** @param {ReturnType<typeof peopleForRole>} maintainers */
+function maintainerByline(maintainers) {
 	if (maintainers.length === 0) return "";
 	const visible = maintainers.slice(0, 2);
 	const links = visible
@@ -200,12 +217,25 @@ function cardTags(allk = []) {
 	);
 }
 
+// Read once for this synchronous render. Later pages see account changes.
+export function cardSnapshot() {
+	return { context: getUserContext(), favorites: signedIn() ? new Set(favNames()) : null };
+}
+
+/** @param {Tool[]} tools @param {boolean} [ranked] */
+export function toolGrid(tools, ranked = false) {
+	if (tools.length === 0) return "";
+	const snapshot = cardSnapshot();
+	return grid("grid-tools", tools, (tool, index) => toolCard(tool, ranked ? { rank: index + 1 } : {}, snapshot));
+}
+
 /**
  * @param {Tool} tool
  * @param {{ rank?: number; popular?: boolean }} [opts]
+ * @param {ReturnType<typeof cardSnapshot>} [snapshot]
  * @returns {string}
  */
-export function toolCard(tool, opts = {}) {
+export function toolCard(tool, opts = {}, snapshot = cardSnapshot()) {
 	const tags = cardTags(tool.keywords);
 	const rank = opts.rank ? `<span class="rankbadge" aria-hidden="true">${opts.rank}</span>` : "";
 	// (1) Top-right shows ONLY the real deprecated/experimental flags (genuine
@@ -223,17 +253,17 @@ export function toolCard(tool, opts = {}) {
 	const completeClass = complete.total && complete.filled === complete.total ? " tcard--complete" : "";
 	const endorsement = tool.endorsement;
 	const evolvedSummary = readToolSummary(tool.evolvedSummary);
-	const trustLine = fitChip(tool);
+	const trustLine = fitChip(tool, snapshot.context);
 	const metricLine =
 		completenessMeter(complete, { details: true, numeric: true }) +
 		cardHealthScore(evolvedSummary) +
 		endorsementChip(endorsement && endorsement.count, { compact: true });
 	const signalLine = `${trustLine ? `<div class="tcard__signal-row tcard__signal-row--trust">${trustLine}</div>` : ""}<div class="tcard__signal-row tcard__signal-row--metrics">${metricLine}</div>`;
-	const favorite = signedIn() ? favBtn(tool.name, { cls: "favbtn--sm favbtn--bare" }) : "";
+	const favorite = snapshot.favorites
+		? renderFavoriteButton(tool.name, snapshot.favorites.has(tool.name), { cls: "favbtn--sm favbtn--bare" })
+		: "";
 	const topRight = `${flag}${updatedTimeTag(tool.modified, "tcard__when")}${favorite}`;
-	const bylines = [authorByline(tool, evolvedSummary), maintainerByline(tool, evolvedSummary)]
-		.filter(Boolean)
-		.join("\n\t\t\t\t");
+	const bylines = cardBylines(tool, evolvedSummary);
 	return `
 	<article class="tcard${opts.popular ? " tcard--popular" : ""}${completeClass}${healthCornerClass(evolvedSummary)}" data-tool="${esc(tool.name)}">
 		<div class="tcard__topline">${topLeft}<span class="tcard__topmeta">${topRight}</span></div>

@@ -380,3 +380,73 @@ test("toolCard keeps valid signals beside malformed relationship rows", () => {
 	assert.ok(html.includes("Speed"));
 	assert.equal((html.match(/<li class="health-score__row/g) || []).length, 1);
 });
+
+test("card reads each author record and role evidence once and keeps the first handle fallback", () => {
+	let evidenceReads = 0;
+	let recordReads = 0;
+	const authors = Array.from({ length: 80 }, (_, i) => `Alias ${i}`);
+	const relationshipPeople = authors.slice(0, 40).map((label, index) => ({
+		id: `person-${index}`,
+		displayName: `Owner ${index}`,
+		relationships: [
+			{
+				requestedRelationship: "author",
+				evidence: [
+					{
+						get observedName() {
+							evidenceReads++;
+							return ` ${label.toUpperCase()} `;
+						}
+					},
+					{ observedName: label }
+				]
+			},
+			{ type: "maintainer", observedNames: ["Alias 70"] }
+		]
+	}));
+	const authorObjs = authors.slice(40).map((label, i) => ({
+		get name() {
+			recordReads++;
+			return label;
+		},
+		developerUsername: i === 0 ? "" : `dev-${i}`
+	}));
+	authorObjs.push({ name: " alias 40 ", wikiUsername: "late" }, { name: "alias 41", wikiUsername: "late" });
+	const html = toolCard({ ...base, authors, relationshipPeople, authorObjs });
+	assert.equal((html.match(/href="\/people\//g) || []).length, 40);
+	assert.ok(html.includes(">Alias 40</span>"));
+	assert.ok(html.includes('href="/by/dev-1"'));
+	assert.ok(!html.includes("/by/late"));
+	assert.ok(!html.includes("Maintained by"));
+	assert.equal(evidenceReads, 40);
+	assert.equal(recordReads, 40);
+});
+
+test("author evidence is unique per merged person and ambiguity survives repeated aliases", () => {
+	const html = toolCard({
+		...base,
+		authors: ["Shared", "Alias", "Unique"],
+		relationshipPeople: [
+			{
+				id: "p1",
+				displayName: "Shared",
+				identifiers: [{ value: "  Alias " }],
+				relationships: [{ type: "author" }]
+			},
+			{
+				id: "p1",
+				displayName: "Shared",
+				relationships: [{ type: "author", observedNames: ["Alias", "Unique"] }]
+			},
+			{
+				id: "p2",
+				displayName: "Other",
+				relationships: [{ type: "author", observedNames: ["SHARED", "Shared"] }]
+			},
+			{ id: "p3", displayName: "Unique", relationships: [{ type: "record_owner" }] }
+		]
+	});
+	assert.ok(html.includes(">Shared</span>"));
+	assert.equal((html.match(/href="\/people\/p1"/g) || []).length, 2);
+	assert.ok(!html.includes("/people/p2"));
+});

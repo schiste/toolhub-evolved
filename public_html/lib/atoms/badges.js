@@ -96,8 +96,8 @@ export function completenessList(complete) {
 		.join("");
 	return `<ul class="complete-list">${rows}</ul>`;
 }
-/** @param {Tool} tool */
-export function fitChip(tool) {
-	if (!fitsContext(tool, getUserContext()).fits) return "";
+/** @param {Tool} tool @param {UserContext} [context] */
+export function fitChip(tool, context = getUserContext()) {
+	if (!fitsContext(tool, context).fits) return "";
 	return `<span class="signal signal--fit">${icon("check")} ${t("badges.fitsYou", "Fits you")}</span>`;
 }
